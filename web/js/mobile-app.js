@@ -25,10 +25,12 @@ PFSEC.push({id:'mbo',order:95,load:async()=>{if(!ST.boot.agency)return null;awai
 const mboBio=why=>mboNat().nativePromise('BiometricAuthNative','internalAuthenticate',{reason:tr(why),cancelTitle:tr('Cancel'),allowDeviceCredential:true,iosFallbackTitle:tr('Use code'),androidTitle:tr(why)});
 const mboLocked=async()=>{let e=$('#mbolock');if(e)return;e=document.createElement('div');e.id='mbolock';e.innerHTML=`<div class="col">${ic('lock')}<h1>${esc(tr('The app is locked'))}</h1>${btn('Unlock',{v:'pri',act:'mboopen'})}</div>`;document.body.append(e);await ACT.mboopen()};
 ACT.mboopen=async()=>{try{await mboBio('Unlock the app');$('#mbolock')?.remove()}catch{}};
-const mboNative=async()=>{const c=mboNat();if(!c||MBO.nat)return;MBO.nat=1;const on=(p,e,f)=>c.addListener(p,e,f);if(store.get('mbolock')&&ST.boot?.me)mboLocked();let gone=0;
+const mboNative=async fresh=>{const c=mboNat();if(!c||MBO.nat||!ST.boot?.me)return;MBO.nat=1;const on=(p,e,f)=>c.addListener(p,e,f);if(store.get('mbolock')&&!fresh)mboLocked();let gone=0;
 on('PushNotifications','registration',t=>{const f=MBO.tok;MBO.tok=null;f?.(t.value)});on('PushNotifications','pushNotificationActionPerformed',a=>{const g=a.notification?.data?.go;if(g)mboOpen(g)});
 on('App','appUrlOpen',a=>{try{mboOpen(a.url)}catch{}});on('App','appStateChange',s=>{if(!s.isActive){gone=Date.now();return}if(store.get('mbolock')&&gone&&Date.now()-gone>60000)mboLocked();pulse().catch(()=>{})});on('App','backButton',()=>{if(mboTop())history.back();else if(history.length>1&&ST.route!==home())history.back();else c.nativePromise('App','minimizeApp',{}).catch(()=>{})});
 MBO.bio=await c.nativePromise('BiometricAuthNative','checkBiometry',{}).then(b=>b.isAvailable||b.deviceIsSecure,()=>false);await c.nativePromise('SplashScreen','hide',{}).catch(()=>{})};
+// Somebody who logs in after the start needs the same: links, news and the button back.
+if(mboNat())addEventListener('hashchange',()=>mboNative(1).catch(()=>{}));
 
 /* ---- A business card becomes a contact ---- */
 const mboCard=()=>{const f=$('#layer form .mb');if(!f||!f.querySelector('[name=name]'))return;f.insertAdjacentHTML('afterbegin',`<div class="mbocard"><label class="btn" id="mbocardb">${ic('id-card')}<span>Read a business card</span><input type="file" accept="image/*" capture="environment" data-ch="mbocard" aria-label="Read a business card"></label>${ntChip()}<span class="muted sm">Take a picture of it. The AI fills in the fields and you check them.</span></div>`)};

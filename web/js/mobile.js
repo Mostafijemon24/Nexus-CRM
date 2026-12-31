@@ -4,7 +4,7 @@ const mboNat=()=>window.Capacitor?.isNativePlatform?.()?window.Capacitor:null,mb
 const mboIos=/iPhone|iPad|iPod/.test(navigator.userAgent)||/Mac/.test(navigator.userAgent)&&navigator.maxTouchPoints>1,mboDroid=/Android/.test(navigator.userAgent);
 // A notification says which sub-account it belongs to: /?acc=ID#screen
 {const a=new URLSearchParams(location.search).get('acc');if(a){try{sessionStorage.setItem('nexus.acc',a)}catch{}history.replaceState(null,'',location.pathname+location.hash)}}
-const mboOpen=(url,x=new URL(url,location.origin))=>{if(x.origin!==location.origin)return;if(x.pathname!=='/')return void(location.href=x.href);const a=x.searchParams.get('acc');if(a&&a!==ST.acc?.id&&ST.boot?.accounts?.some(y=>y.id===a))useAcc(a);go(x.hash.slice(1)||home())};
+const mboOpen=url=>{if(typeof url!=='string')return;const x=new URL(url,location.origin);if(x.origin!==location.origin)return;if(x.pathname!=='/')return void(location.href=x.href);const a=x.searchParams.get('acc');if(a&&a!==ST.acc?.id&&ST.boot?.accounts?.some(y=>y.id===a))useAcc(a);go(x.hash.slice(1)||home())};
 navigator.serviceWorker?.addEventListener('message',e=>e.data?.mbo==='open'&&ST.boot?.me&&mboOpen(e.data.u));
 
 /* ---- What the phone keeps ----

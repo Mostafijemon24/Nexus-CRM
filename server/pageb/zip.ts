@@ -1,7 +1,8 @@
 // Opens a ZIP file that somebody sent. It never trusts what the file says about itself: how much comes out is limited while it is unpacked.
 import { inflateRawSync } from 'node:zlib';
-import { fail } from '../http.ts';
 
+// It runs in a thread of its own (server/apart.ts), so it takes nothing from the rest of the program.
+const fail = (status: number, message: string): never => { throw Object.assign(new Error(message), { status }) };
 export const isZip = (b: Buffer) => b.length > 22 && b.readUInt32LE(0) === 0x04034b50;
 const bad = (): never => fail(400, 'This ZIP file is damaged');
 /** Every file in it by its name. Names that lead out of the folder, hidden files and folders are left out. */

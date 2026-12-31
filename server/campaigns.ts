@@ -103,4 +103,4 @@ export async function deliveries() {
   await Promise.all(Array.from({ length: Math.min(6, l.length) }, async () => { while (i < l.length) await one(l[i++]).catch(e => console.error('delivery:', e.message)) }));
 }
 /** Once an hour: what nobody needs any more. */
-export const tidy = () => tx(SYS, async q => { await q.all(`delete from deliveries where status in ('Sent', 'Failed') and at < now() - interval '30 days'`); await q.all(`delete from workflow_runs where test and started_at < now() - interval '14 days'`) });
+export const tidy = () => tx(SYS, async q => { await q.all(`delete from deliveries where status in ('Sent', 'Failed') and at < now() - interval '30 days'`); await q.all(`delete from sign_ups where status = 'Open' and created_at < now() - interval '14 days'`); await q.all(`delete from workflow_runs where test and started_at < now() - interval '14 days'`) });

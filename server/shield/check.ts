@@ -20,7 +20,7 @@ export const CAPTCHAS = {
 
 /** What the check protects. The first match counts. */
 const GUARDED: [RegExp, string][] = [
-  [/^\/api\/auth\/(login|forgot|signup)$/, 'login'], [/^\/api\/public\/(join|my\/[^/]+)$/, 'login'], [/^\/unlock\/(form\/)?[^/]+$/, 'login'], [/^\/partner\/([^/]+\/)?(login|join)$/, 'login'], [/^\/api\/public\/portal\/[^/]+\/(login|code|link|password)$/, 'login'],
+  [/^\/api\/auth\/(login|forgot|signup)$/, 'login'], [/^\/api\/public\/(join|join\/confirm\/[^/]+|my\/[^/]+)$/, 'login'], [/^\/unlock\/(form\/)?[^/]+$/, 'login'], [/^\/partner\/([^/]+\/)?(login|join)$/, 'login'], [/^\/api\/public\/portal\/[^/]+\/(login|code|link|password)$/, 'login'],
   [/^\/api\/public\/(form\/[^/]+|page\/[^/]+\/\d+\/[^/]+)$/, 'form'], [/^\/api\/public\/chat\/[^/]+$/, 'chat'], [/^\/api\/public\/(book\/[^/]+|event\/[^/]+\/(book|wait)|menu\/[^/]+\/table|rent\/[^/]+|webinar\/[^/]+\/join)$/, 'booking'],
   [/^\/api\/public\/(shop\/[^/]+\/checkout|menu\/[^/]+\/order|pay\/[^/]+|order\/[^/]+\/\d+\/[^/]+)$/, 'shop'], [/^\/(r\/[^/]+|vr\/[^/]+|api\/public\/shop\/[^/]+\/review\/[^/]+)$/, 'review'], [/^\/api\/public\/portal\/(lessons\/[^/]+\/comments|groups\/[^/]+\/posts(\/[^/]+\/comments)?)$/, 'comment'], [/^\/api\/public\/(help\/[^/]+\/ask|check-in\/[^/]+|sign\/[^/]+|form\/[^/]+\/code)$/, 'form'], [/^\/api\/public\/(waiting|once|poll|meet)\/[^/]+$/, 'booking'],
   // Asked for again and again while somebody fills in a page. A person only waits when a code is tried or an email goes out.
