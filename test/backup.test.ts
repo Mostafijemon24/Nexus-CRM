@@ -34,7 +34,7 @@ test('each level gets its own schedule without anybody setting it up', async () 
 });
 
 test('a copy is locked, holds only its own account, and opens with the recovery key alone', async () => {
-  const b = await manual(), f = E.fileOf(b.id), raw = readFileSync(f); assert.ok(!raw.includes('Grace')); assert.deepEqual(b.counts, { custom_fields: 1, contacts: 2, notes: 1, pipelines: 0, stages: 0, deals: 0, tasks: 0, calendars: 0, appointments: 0, appointment_people: 0, conversations: 0, messages: 0, files: 0, snippets: 0 });
+  const b = await manual(), f = E.fileOf(b.id), raw = readFileSync(f); assert.ok(!raw.includes('Grace')); assert.deepEqual(b.counts, { ...Object.fromEntries(E.TABLES.map(x => [x, 0])), custom_fields: 1, contacts: 2, notes: 1 });
   const key = (await A.b.post(K + '/key')).json.key, out = execFileSync('node', ['scripts/open-backup.ts', f, '--key', key], { encoding: 'utf8', env: { PATH: process.env.PATH } }); assert.match(out, /Grace/); assert.match(out, /বাংলা নোট/); assert.ok(!/Elsewhere|Zed/.test(out));
   assert.throws(() => execFileSync('node', ['scripts/open-backup.ts', f, '--key', (key as string).replace(/^./, c => c === 'A' ? 'B' : 'A')], { stdio: 'pipe' }));
   const bad = Buffer.from(raw); bad[bad.length - 40]! ^= 1; writeFileSync(f, bad); const j = await restore(b.id, { mode: 'test' }); eq(j.status, 'Failed'); assert.match(j.error, /damaged/); eq(await total(), 2); writeFileSync(f, raw); eq((await restore(b.id, { mode: 'test' })).status, 'Completed');
