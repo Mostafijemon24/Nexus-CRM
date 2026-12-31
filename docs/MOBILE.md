@@ -112,7 +112,7 @@ When Apple says no, read the number of the rule and answer in the same place. Co
 
 - **4.2 only a web page:** show notifications, the lock and the camera in a short video.
 - **4.2.6 template:** the account must belong to the company of the app.
-- **5.1.1(v) deleting an account:** if people can sign up in the app, they must be able to ask for deletion in it. In the client app, turn off self sign-up, or tell people on the support page how to ask for it. There is no delete button in the client app today.
+- **5.1.1(v) deleting an account:** people find "Delete my account" on their profile page in the client app. Their login and access end at once, and your team gets a notice to delete the rest that does not have to be kept.
 - **3.1.1 buying:** digital courses that are sold inside an iPhone app may need Apple's own payment. Do not sell courses inside the client app for the App Store.
 
 ## 9. Updates

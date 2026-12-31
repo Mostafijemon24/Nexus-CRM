@@ -72,6 +72,11 @@ test('a phone rings when somebody calls', async () => {
   const d = last(np); eq(d.t, 'Incoming call'); assert.match(d.b, /Ann Lee, \+15125550111/); assert.match(d.u, /#calls$/); const h = to(np).at(-1)!.headers; eq(h.urgency, 'high'); eq(h.ttl, '30'); await good(nora.put(P + '/report/notify', { kinds: [{ kind: 'call.ringing', app: true, mail: false, push: false }] })); eq(await ringing(at, [noraId], { name: 'Ann', call: 'c2' }), 0);
 });
 
+test('a call over WhatsApp reaches the phone too', async () => {
+  const { callNews } = await import('../server/meta/calls.ts'), c = to(np).length, news = { ours: '99', body: { contacts: [{ profile: { name: 'Ann' }, wa_id: '15125550111' }], calls: [{ id: 'wacid.1', from: '15125550111', event: 'connect', direction: 'USER_INITIATED', timestamp: String(Math.floor(Date.now() / 1000)), session: { sdp: 'v=0' } }] } } as any;
+  await good(nora.put(P + '/report/notify', { kinds: [{ kind: 'call.ringing', app: true, mail: false, push: true }] })); await tx({ scope: 'account', ...at }, x => callNews(x, at, news)); for (let i = 0; i < 40 && to(np).length === c; i++) await new Promise(ok => setTimeout(ok, 50)); eq(to(np).length, c + 1); eq(last(np).t, 'Incoming call'); assert.match(last(np).b, /Ann/);
+});
+
 test('devices of other people stay out of reach, and a dead one is forgotten', async () => {
   await bad(mia.put('/api/mobile/devices/' + dev, { hide: true }), 404); await bad(mia.post(`/api/mobile/devices/${dev}/test`), 404); await good(mia.del('/api/mobile/devices/' + dev)); eq((await good(nora.get('/api/mobile/push'))).rows.length, 1); eq((await good(mia.get('/api/mobile/push'))).rows.length, 0); eq((await good(Z.b.get('/api/mobile/push'))).rows.length, 0);
   eq((await tx({ scope: 'agency', agency: A.id }, x => x.all('select * from mb_devices'))).length, 0, 'not readable from an account or an agency'); await bad(plat.get('/api/mobile/push'), 404);
