@@ -20,6 +20,8 @@ x-app: &app
     LICENCE_SERVER: ${LICENCE_SERVER:-}
     MEDIA_QUOTA_MB: ${MEDIA_QUOTA_MB:-}
     MEDIA_FILE_MB: ${MEDIA_FILE_MB:-}
+    HOSTER_KEY: ${HOSTER_KEY:-}
+    HOSTER_ZONE: ${HOSTER_ZONE:-}
     TRUST_PROXY: "on"
     VIDEO_DOMAIN: ${VIDEO_DOMAIN:-}
     VIDEO_API: ${VIDEO_API:-}
@@ -57,8 +59,31 @@ services:
     restart: unless-stopped
     ports: ["80:80", "443:443", "443:443/udp"]
     environment: { INTERNAL_KEY: "${INTERNAL_KEY}", VIDEO_DOMAIN: "${VIDEO_DOMAIN:-video.invalid}" }
-    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "caddy:/data"]
+    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "caddy:/data", "wpgate:/wpgate:ro"]
     depends_on: { app: { condition: service_healthy } }
+    logging: *log
+    networks: [default, wpfront]
+  # WordPress hosting. Off until ./scripts/wordpress-hosting.sh on. The only part with access to Docker; the internet cannot reach it.
+  hoster:
+    profiles: [wordpress]
+    build: ./hoster
+    image: nexus-hoster:local
+    restart: unless-stopped
+    environment: { HOSTER_KEY: "${HOSTER_KEY:-}", HOSTER_ZONE: "${HOSTER_ZONE:-sites.${BASE_DOMAIN}}", HOSTER_DB_MEMORY: "${HOSTER_DB_MEMORY:-1024}" }
+    volumes: ["/var/run/docker.sock:/var/run/docker.sock", "hoster:/data", "wpgate:/wpgate"]
+    networks: [default, wpfront]
+    logging: *log
+  # The fence around the websites: they reach the internet, but not this server and not the CRM.
+  hoster-fence:
+    profiles: [wordpress]
+    build: ./hoster
+    image: nexus-hoster:local
+    restart: unless-stopped
+    command: ["./fence.sh"]
+    healthcheck: { disable: true }
+    network_mode: host
+    cap_drop: [ALL]
+    cap_add: [NET_ADMIN, NET_RAW]
     logging: *log
 
   # ---- Video meetings: only with ./install.sh video. See docs/VIDEO.md. ----
@@ -101,4 +126,5 @@ services:
     depends_on: { video-redis: { condition: service_started }, app: { condition: service_started } }
     logging: *log
 
-volumes: { db: {}, data: {}, caddy: {}, video: {} }
+volumes: { db: {}, data: {}, caddy: {}, video: {}, hoster: {}, wpgate: { name: nexus_wpgate } }
+networks: { wpfront: { name: nexus_wpfront } }

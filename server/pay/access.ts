@@ -6,7 +6,7 @@ const fail = (status: number, message: string): never => { throw new Fail(status
 /** The parts of the program that a plan can leave out. Contacts are always there. */
 export const FEATURES = ['inbox', 'calendar', 'deals', 'flows', 'sites', 'phone', 'money', 'ai', 'members', 'marketing', 'reputation', 'care'] as const;
 const PATHS: [RegExp, typeof FEATURES[number]][] = [[/^(conversations|messages|snippets)/, 'inbox'], [/^(calendars|appointments|blocks)/, 'calendar'], [/^(deals|pipelines)/, 'deals'], [/^(flows|campaigns|keywords|mail-rules|target)/, 'flows'], [/^(forms|sites|domains)/, 'sites'], [/^calls/, 'phone'], [/^money(?!\/(billing|wallet))/, 'money'], [/^ai/, 'ai']];
-export type Access = { id: string; plan: string | null; name: string | null; status: string; late_at: string | null; until: string | null; free: boolean; features: string[] | null; off: string[]; limits: { people?: number | null; contacts?: number | null; accounts?: number | null } } | null;
+export type Access = { id: string; plan: string | null; name: string | null; status: string; late_at: string | null; until: string | null; free: boolean; features: string[] | null; off: string[]; limits: { people?: number | null; contacts?: number | null; accounts?: number | null; wp?: number | null } } | null;
 export const missing = (a: Access) => FEATURES.filter(f => a?.off.includes(f) || (a?.features && !a.features.includes(f)));
 const days = (s: string | null) => s ? (Date.now() - Date.parse(s)) / 86400_000 : 0;
 /** What an unpaid bill means right now. Nothing is ever deleted. */
