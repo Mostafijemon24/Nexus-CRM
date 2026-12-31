@@ -1,7 +1,7 @@
 // Websites, funnels, surveys and quizzes: the lists, what belongs to a whole site or funnel, and what the answers say together.
 const siPart=(a,b)=>b?`${Math.min(100,Math.round(a/b*1000)/10)}%`:'–',siState=x=>tag(x.is_on?x.changed?'Changes not online':'Online':'Draft'),siNum=n=>`<span class="num" data-no-tr>${new Intl.NumberFormat(loc()).format(n||0)}</span>`;
 const siDays=l=>l.map(x=>new Intl.DateTimeFormat(loc(),{day:'numeric',month:'short',timeZone:'UTC'}).format(new Date(x.d+'T12:00:00Z')));
-const siAdd=k=>btn(k==='funnel'?'Build with AI':/survey|quiz/.test(k)?'Create with AI':'Build with AI',{i:'sparkles',act:'siai:'+k})+btn('From template',{i:'layout-template',act:'sitpls:'+k});
+const siAdd=k=>btn(k==='funnel'?'Build with AI':/survey|quiz/.test(k)?'Create with AI':'Build with AI',{i:'sparkles',act:'siai:'+k})+btn('From template',{i:'layout-template',act:'sitpls:'+k})+(/survey|quiz/.test(k)?btn('Import',{i:'upload',act:'fximp'}):'');
 ACT.sitpls=k=>{ST.tab.siTpl=Object.keys(SIKIND).find(x=>SIKIND[x]===k);go('designs')};
 const siHost=x=>x.host?`<span data-no-tr>${esc(x.host)}</span>${x.domain_ok===false?' '+tag('Waiting'):''}`:`<span class="muted">${'Your agency address'}</span>`;
 Object.assign(ROUTES,{'si-site':{lv:'sub',g:'Websites and forms',l:'Website',i:'panels-top-left',par:'websites'},'si-funnel':{lv:'sub',g:'Websites and forms',l:'Funnel',i:'list-filter',par:'funnels'},'si-results':{lv:'sub',g:'Websites and forms',l:'Results',i:'chart-line',par:'surveys'}});

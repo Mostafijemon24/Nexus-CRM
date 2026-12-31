@@ -98,7 +98,7 @@ type Measure = { n: string; from: string; at: string; val: string; f?: Fmt; w?: 
 const CT = 'join contacts c on c.id = x.contact_id', A = 'from appointments x ' + CT, D = 'from deals x left join contacts c on c.id = x.contact_id', MS = 'from messages x ' + CT;
 export const MEASURES: Record<string, Measure> = {
   leads: { n: 'New contacts', from: 'from contacts c', at: 'c.created_at', val: 'count(*)', w: 'c.deleted_at is null', g: ['source', 'owner', 'tag', 'class', 'campaign'] },
-  forms: { n: 'Form answers', from: 'from form_entries x left join contacts c on c.id = x.contact_id', at: 'x.at', val: 'count(*)', g: ['form', 'source', 'owner'] },
+  forms: { n: 'Form answers', from: `from (select * from form_entries where state = 'ok') x left join contacts c on c.id = x.contact_id`, at: 'x.at', val: 'count(*)', g: ['form', 'source', 'owner'] },
   booked: { n: 'Bookings made', from: A, at: 'x.created_at', val: 'count(*)', w: 'x.calendar_id is not null', g: ['calendar', 'source', 'owner'] },
   kept: { n: 'Visits kept', from: A, at: 'x.starts_at', val: 'count(*)', w: `x.calendar_id is not null and x.status = 'Showed'`, g: ['calendar', 'source', 'owner'] },
   noshow: { n: 'Visits missed', from: A, at: 'x.starts_at', val: 'count(*)', w: `x.calendar_id is not null and x.status = 'No-show'`, g: ['calendar', 'source', 'owner'] },

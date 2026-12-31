@@ -70,7 +70,7 @@ test('asking again for a new password does not spoil the link that is on its way
 test('a reset link that an owner made by hand dies when the person joins another agency', async () => {
   await join_(A.b, 'alpha.crm.test', '/api/agency/team', 'omar@alpha.example', 'staff'); const t = (await A.b.get('/api/agency/team')).json.people.find((p: any) => p.email === 'omar@alpha.example'), l = await A.b.post(`/api/agency/team/${t.id}/reset`); assert.equal(l.status, 200);
   const inv = await B.b.post('/api/agency/team', { email: 'omar@alpha.example', role: 'admin' }); assert.equal((await browser('beta.crm.test').post('/api/auth/accept', { token: tok(inv.json.link), password: PW })).status, 200);
-  assert.equal((await browser('alpha.crm.test').post('/api/auth/reset', { token: tok(l.json.link), password: 'taken over by a 1' })).status, 403); assert.equal((await login(browser('beta.crm.test'), 'omar@alpha.example')).json.step, 'ok');
+  assert.equal((await browser('alpha.crm.test').post('/api/auth/reset', { token: tok(l.json.link), password: 'taken over by a 1' })).status, 404); // joining ends the link; without that the reset itself would refuse it assert.equal((await login(browser('beta.crm.test'), 'omar@alpha.example')).json.step, 'ok');
 });
 
 test('an address that a visitor writes into X-Forwarded-For is not believed', async () => {
