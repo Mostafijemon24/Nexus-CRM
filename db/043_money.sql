@@ -43,3 +43,32 @@ declare h numeric; d numeric; begin
       or (d is not null and (select count(*) from messages where agency_id = app_agency() and channel = 'Call' and is_out and at > now() - interval '1 day') >= d);
 end $$;
 revoke all on function calls_over() from public; grant execute on function calls_over() to nexus_app;
+/* A "no" belongs to the address, not to one entry in the list. Whoever said STOP and is added again, by a form, an import, the API or a second entry, stays on "no". A deleted entry counts too. */
+create function same_phone(a text, b text) returns boolean language sql immutable as $$
+  select case when a is null or b is null or length(x) < 7 or length(y) < 7 then false when length(x) < 9 or length(y) < 9 then x = y else right(x, 9) = right(y, 9) and (x like '%' || y or y like '%' || x) end
+    from (select ltrim(regexp_replace(a, '\D', '', 'g'), '0') as x, ltrim(regexp_replace(b, '\D', '', 'g'), '0') as y) z
+$$;
+/* Only those who said no are looked up, so adding many contacts at once stays fast. */
+create index contacts_no_mail on contacts (account_id, lower(email)) where no_email;
+create index contacts_no_phone on contacts (account_id, right(regexp_replace(phone, '\D', '', 'g'), 9)) where no_sms or no_calls or no_wa;
+create function keep_no() returns trigger language plpgsql security definer set search_path = public set enable_seqscan = off as $$
+declare e boolean; s boolean; c boolean; w boolean; begin
+  if new.email is not null and (tg_op = 'INSERT' or lower(new.email) is distinct from lower(old.email)) then
+    select bool_or(no_email) into e from contacts where account_id = new.account_id and lower(email) = lower(new.email) and no_email and id <> new.id; new.no_email := new.no_email or coalesce(e, false);
+  end if;
+  if new.phone is not null and (tg_op = 'INSERT' or new.phone is distinct from old.phone) then
+    select bool_or(no_sms), bool_or(no_calls), bool_or(no_wa) into s, c, w from contacts where account_id = new.account_id and right(regexp_replace(phone, '\D', '', 'g'), 9) = right(regexp_replace(new.phone, '\D', '', 'g'), 9) and same_phone(phone, new.phone) and (no_sms or no_calls or no_wa) and id <> new.id;
+    new.no_sms := new.no_sms or coalesce(s, false); new.no_calls := new.no_calls or coalesce(c, false); new.no_wa := new.no_wa or coalesce(w, false);
+  end if; return new;
+end $$;
+create trigger a_keep_no before insert or update of email, phone on contacts for each row execute function keep_no();
+/* And what one entry says from now on, yes or no, the others with the same address say too. */
+create function spread_no() returns trigger language plpgsql security definer set search_path = public as $$ begin
+  if pg_trigger_depth() > 1 then return null; end if;
+  if new.email is not null and new.no_email <> old.no_email then update contacts set no_email = new.no_email where account_id = new.account_id and lower(email) = lower(new.email) and id <> new.id and no_email <> new.no_email; end if;
+  if new.phone is not null and (new.no_sms <> old.no_sms or new.no_calls <> old.no_calls or new.no_wa <> old.no_wa) then
+    update contacts set no_sms = case when new.no_sms <> old.no_sms then new.no_sms else no_sms end, no_calls = case when new.no_calls <> old.no_calls then new.no_calls else no_calls end, no_wa = case when new.no_wa <> old.no_wa then new.no_wa else no_wa end
+      where account_id = new.account_id and right(regexp_replace(phone, '\D', '', 'g'), 9) = right(regexp_replace(new.phone, '\D', '', 'g'), 9) and same_phone(phone, new.phone) and id <> new.id;
+  end if; return null;
+end $$;
+create trigger z_spread_no after update of no_email, no_sms, no_calls, no_wa on contacts for each row when (new.no_email <> old.no_email or new.no_sms <> old.no_sms or new.no_calls <> old.no_calls or new.no_wa <> old.no_wa) execute function spread_no();

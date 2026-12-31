@@ -5,6 +5,7 @@ import { AiError } from '../ai/client.ts';
 import { fillers } from '../ai/voice.ts';
 import { homeOf } from '../fill.ts';
 import type { At } from '../talk.ts';
+import { taped } from '../twilio.ts';
 
 export type Turn = { text: string; do: '' | 'end' | 'transfer'; broken?: string };
 export class Mind {
@@ -14,13 +15,13 @@ export class Mind {
   /** The agent takes the call that this message is about. */
   static async take(at: At, a: { id: string; name: string; live: any }, m: { id: string; contact_id: string; ours: string | null; theirs: string | null; is_out: boolean }, o: { via?: string; why?: string } = {}) {
     const x = new Mind(at, a), d = a.live; x.out = m.is_out; await x.tx(async q => {
-      x.hello = d.greeting || `${(await homeOf(q, at)).name}.`; x.first = [d.record && d.notice, d.say_ai && x.w.ai, x.hello].filter(Boolean).join(' ');
+      x.hello = d.greeting || `${(await homeOf(q, at)).name}.`; x.first = [d.record && (d.notice || taped(d.voice?.lang)), d.say_ai && x.w.ai, x.hello].filter(Boolean).join(' ');
       x.id = (await q.one(`insert into ai_talks (agency_id, account_id, agent_id, contact_id, channel, message_id, out, data) values ($1, $2, $3, $4, 'Call', $5, $6, $7) on conflict (message_id) where message_id is not null do update set updated_at = now() returning id`, [at.agency, at.account, a.id, m.contact_id, m.id, m.is_out, { ours: m.ours, theirs: m.theirs, turn: 0, ...(o.via ? { via: o.via } : {}), ...(o.why ? { why: o.why.slice(0, 1000) } : {}) }]))!.id;
       await q.all(`update messages set auto = 'AI agent' where id = $1`, [m.id]);
     }); return x;
   }
   /** A call that Twilio carries: the talk is there already, with its first words. */
-  static async open(at: At, id: string) { return await tx({ scope: 'account', ...at }, async q => { const t = await q.one(`select t.*, g.name, g.live from ai_talks t join ai_agents g on g.id = t.agent_id where t.id = $1 and t.channel = 'Call'`, [id]); if (!t) return null; const x = new Mind(at, t as any), d = t.live; x.id = id; x.out = t.out; x.hello = d.greeting || `${(await homeOf(q, at)).name}.`; x.first = [d.record && d.notice, d.say_ai && x.w.ai, x.hello].filter(Boolean).join(' '); x.told = (t.lines || []).length > 0; return x }) }
+  static async open(at: At, id: string) { return await tx({ scope: 'account', ...at }, async q => { const t = await q.one(`select t.*, g.name, g.live from ai_talks t join ai_agents g on g.id = t.agent_id where t.id = $1 and t.channel = 'Call'`, [id]); if (!t) return null; const x = new Mind(at, t as any), d = t.live; x.id = id; x.out = t.out; x.hello = d.greeting || `${(await homeOf(q, at)).name}.`; x.first = [d.record && (d.notice || taped(d.voice?.lang)), d.say_ai && x.w.ai, x.hello].filter(Boolean).join(' '); x.told = (t.lines || []).length > 0; return x }) }
   get late() { return Date.now() - this.began > this.doc.longest * 60_000 }
   /** Writes down what was said, in the order in which it was said. */
   wrote(r: 'us' | 'them', x: string) { x = x.trim().slice(0, 4000); if (!x) return this.line; const l = JSON.stringify([{ r, x, at: new Date().toISOString() }]); return this.line = this.line.then(() => this.tx(q => q.all('update ai_talks set lines = lines || $2::jsonb, updated_at = now() where id = $1', [this.id, l]))).then(() => {}, e => console.error('call agent:', e.message)) }

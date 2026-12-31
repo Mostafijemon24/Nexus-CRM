@@ -37,6 +37,7 @@ export const recording = (l: Login, sid: string, range?: string, two = false) =>
 export const hookUrl = (hook: string, what: string, q: Record<string, string> = {}) => { const s = new URLSearchParams(q).toString(), o = /^(telnyx|plivo|vonage)-(\w+)$/.exec(hook); return `${urlFor(baseHost)}/hooks/${o ? o[1] : 'twilio'}/${o ? o[2] : hook}/${what}${s ? '?' + s : ''}` };
 /** The rule is the one in Twilio's own library: HMAC-SHA1 of the address and all fields in order, with and without the port. */
 export function signed(token: string, header: string, path: string, body: Record<string, string>) {
+  if (!token || !header) return false; // Without a secret anybody could sign.
   const tail = Object.keys(body).sort().map(k => k + body[k]).join(''), full = urlFor(baseHost), bare = full.replace(/:\d+$/, ''), port = /:\d+$/.exec(full)?.[0] || (full.startsWith('https') ? ':443' : ':80');
   return [bare, bare + port].some(b => same(Buffer.from(createHmac('sha1', token).update(b + path + tail).digest('base64')), Buffer.from(header)));
 }

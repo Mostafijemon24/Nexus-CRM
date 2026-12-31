@@ -99,7 +99,9 @@ export async function limit(key: string, max: number, minutes: number) {
   });
 }
 /** `field` is the key in the form, when it is not the same as the words in the message. */
-export const text = (v: unknown, name: string, max = 200, min = 1, field = name) => { const s = typeof v === 'string' ? v.trim() : ''; if (s.length < min) fail(400, `Enter ${name}`, field); if (s.length > max) fail(400, 'This text is too long', field); return s };
+/** A web address in a name. Our emails greet people by name, so a stranger could send advertising to anybody that way. */
+export const linky = (s: string) => /https?:|www\.|\/\/|[\p{L}\d-]\.[a-z]{2,}\/|\[[^\]]*\]\(/iu.test(s);
+export const text = (v: unknown, name: string, max = 200, min = 1, field = name) => { const s = typeof v === 'string' ? v.trim() : ''; if (s.length < min) fail(400, `Enter ${name}`, field); if (s.length > max) fail(400, 'This text is too long', field); if (name === 'your name' && linky(s)) fail(400, 'Write your name without a web address', field); return s };
 export const maybe = (v: unknown, name: string, max = 200) => { const s = typeof v === 'string' ? v.trim() : ''; if (s.length > max) fail(400, 'This text is too long', name); return s || null };
 export const email = (v: unknown, name = 'email') => { const s = text(v, name, 254).toLowerCase(); return /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[^\s@<>"',;]{2,}$/.test(s) ? s : fail(400, 'Enter a full email address', name) };
 export const oneOf = <T extends string>(v: unknown, list: readonly T[], name: string): T => list.includes(v as T) ? v as T : fail(400, `Choose ${name}`, name);

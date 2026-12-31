@@ -43,11 +43,11 @@ test('a payment link and the stock are never sold too often', async () => {
 });
 
 const at = { agency: A.id, account: acc }, hook = async (what: string, body: Record<string, string>, path = '') => { path ||= `/hooks/twilio/${await one(`select hook from channels where kind = 'twilio'`)}/${what}`; return await server.inject({ method: 'POST', url: path, headers: { host: 'crm.test', 'content-type': 'application/x-www-form-urlencoded', 'x-twilio-signature': sig('https://crm.test' + path, body) }, payload: new URLSearchParams(body).toString() }) };
-const add = async (name: string, x: object = {}) => (await good(A.b.post(P + '/contacts', { name, ...x }))).id as string;
+const add = async (name: string, x: object = {}) => (await good(A.b.post(P + '/contacts', { name, force: true, ...x }))).id as string;
 
 test('nobody gets into the customer page of another person with an address that was only said', async () => {
-  const vera = await add('Vera Victim', { phone: '+15125550188' }), site = (await good(A.b.post(P + '/sites', { name: 'Site', url: 'https://river.example' }))); void site; await good(A.b.put(P + '/portal/settings', { on: true, signup: false })).catch(() => {});
-  const L = '/api/public/portal/' + acc, evil = browser(H), login = async (email: string) => { outbox.length = 0; const r = await good(evil.post(L + '/login', { email })); await tick(); await idle(); const m = outbox.find(x => x.to === email); return { ticket: r.ticket, code: m && /^(\d{6})/.exec(m.subject)?.[1] } };
+  const vera = await add('Vera Victim', { phone: '+15125550188' });
+  const L = '/api/public/portal/' + acc, evil = browser(H), login = async (email: string) => { outbox.length = 0; const r = await good(evil.post(L + '/login', { email })); let m; for (let i = 0; i < 80 && !m; i++) { await tick(); await idle(); m = outbox.find(x => x.to === email); if (!m) await new Promise(ok => setTimeout(ok, 25)) } return { ticket: r.ticket, code: m && /^(\d{6})/.exec(m.subject)?.[1] } };
   // Somebody types the phone number of Vera into the chat, and tells the AI agent another email address. The same with a false caller number.
   for (const known of [false, true]) {
     const mail = known ? 'thief2@evil.example' : 'thief@evil.example', doc = agent.agentDoc(known ? 'voice' : 'chat', { act: { save: true } }), c = await tx({ scope: 'account', ...at }, q => agent.context(q, at, { kind: known ? 'voice' : 'chat', name: 'Ava', doc }, { channel: known ? 'Call' : 'Chat', contact: vera, known }));
@@ -74,4 +74,51 @@ test('expensive countries, and texts and calls without end', async () => {
 
 test('nobody is recorded without hearing it first', async () => {
   const m = (await good(A.b.post(P + '/calls', { number: '+15125550173', record: true }))).id, me = (await A.b.get('/api/boot')).json.me.id as string, x = await hook('out', { CallSid: 'CArec1', From: `client:a${acc.replaceAll('-', '')}_${me.replaceAll('-', '')}`, m }); assert.match(x.body, /record="record-from-answer-dual"/, x.body); const u = /url="https:\/\/crm\.test(\/hooks\/twilio\/\w+\/notice[^"]*)"/.exec(x.body.replaceAll('&#38;', '&')); assert.ok(u, 'the other side hears a sentence first'); assert.match((await hook('', { CallSid: 'CArec2' }, u![1]!)).body, /This call is recorded/);
+});
+
+test('a stranger does not learn the name behind an email address, and cannot send advertising with a name', async () => {
+  const mail = 'hidden@home.example'; await add('Secret Realname', { email: mail, company: 'Secret Clinic' }); await good(A.b.post(P + '/calendars', { name: 'Visit', minutes: 30, notice_min: 0, hours: Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map(d => [d, [['09:00', '17:00']]])), people: [(await A.b.get('/api/boot')).json.me.id] }));
+  const g = browser('alpha.crm.test'), S1 = '/api/public/book/' + await one(`select slug from calendars where name = 'Visit' order by created_at desc limit 1`), day = (n: number) => new Date(Date.now() + n * 86400_000).toISOString().slice(0, 10), flat: string[] = await good(g.get(`${S1}/times?from=${day(1)}&to=${day(12)}`));
+  assert.ok(flat.length > 3); const b = await good(g.post(S1, { name: 'Curious', email: mail, start: flat[0] })), seen = await good(g.get('/api/public/booking/' + b.token)); eq(seen.name, 'Curious'); assert.ok(!/Secret/.test(JSON.stringify(seen)));
+  eq(await one('select contact_id from appointments order by created_at desc limit 1'), await one('select id from contacts where email = $1', [mail]), 'the team still sees who it is');
+  for (const name of ['Win https://evil.example now', 'www.evil.example', 'evil.example/win']) await bad(g.post(S1, { name, email: 'target@else.example', start: flat[2] }), 400, 'name');
+  const code = await one(`insert into orders (agency_id, account_id, number, contact_id, items, currency, subtotal, total) select agency_id, account_id, 'X-1', id, '[{"name":"Tip","qty":1,"price":500}]', 'USD', 500, 500 from contacts where email = $1 returning code`, [mail]); await q(`update contacts set created_at = now() - interval '2 days' where email = $1`, [mail]);
+  const page = String((await g.get('/order/' + code)).raw.body); assert.match(page, /X-1/); assert.match(page, /hidden@home\.example/); assert.ok(!/Secret/.test(page), 'no name on the page of an order that anybody could make');
+});
+
+test('STOP stays STOP when the person is added again', async () => {
+  await add('Stopper', { phone: '(512) 555-0166' }); await hook('sms', { MessageSid: 'SMstop9', From: '+15125550166', To: '+15125550140', Body: 'STOP' }); const no = (id: string) => q('select no_sms, no_calls, no_email from contacts where id = $1', [id]).then(x => x[0]!);
+  const again = await add('Stopper again', { phone: '+1 512 555 0166' }); eq((await no(again)).no_sms, true); eq((await A.b.post(P + '/messages', { contact_id: again, channel: 'SMS', body: 'Hi' })).status, 409);
+  await q(`update contacts set deleted_at = now() where phone like '%0166'`); const third = await add('Third', { phone: '512-555-0166' }); eq((await no(third)).no_sms, true, 'also after the first entry was deleted');
+  const late = await add('Late', {}); await q(`update contacts set phone = '+15125550166' where id = $1`, [late]); eq((await no(late)).no_sms, true);
+  await hook('sms', { MessageSid: 'SMstart9', From: '+15125550166', To: '+15125550140', Body: 'START' }); eq((await no(third)).no_sms, false); eq((await no(late)).no_sms, false, 'a yes counts for all of them');
+  const m1 = await add('Mail one', { email: 'both@home.example' }), other = await add('Other number', { phone: '+15125550167' }); await q('update contacts set no_email = true where id = $1', [m1]); eq((await no(await add('Mail two', { email: 'Both@home.example' }))).no_email, true); eq((await no(other)).no_sms, false);
+  const Z = await newAccount(A.b, 'Elsewhere'), z = (await good(A.b.post(`/api/accounts/${Z}/contacts`, { name: 'Same person', email: 'both@home.example' }))).id; eq((await tx({ scope: 'account', agency: A.id, account: Z }, x => x.one('select no_email from contacts where id = $1', [z])))!.no_email, false, 'another business is another business');
+});
+
+test('free days are given once, also when somebody tries twenty times at once', async () => {
+  await good(A.b.post('/api/agency/pay', { key: SK })); const plan = (await good(A.b.post('/api/agency/plans', { name: 'Trial plan', month: 5000, trial: 14, card_first: false, features: ['inbox'], limits: {} }))).id, sys = (s: string, v?: any[]) => tx({ scope: 'system' }, x => x.all(s, v));
+  const join = (email: string, i: number) => browser('alpha.crm.test').post('/api/public/join', { plan, business: 'Try ' + i, name: 'Tim Try', email, password: 'correct horse 2' }), clear = () => tx({ scope: 'auth' }, x => x.all('delete from attempts')); await clear();
+  await Promise.all(Array.from({ length: 6 }, (_, i) => join(i % 2 ? `tim+${i}@try.example` : 'tim@try.example', i))); eq((await sys(`select 1 from plan_subs where plan_id = $1 and status = 'Trial'`, [plan])).length, 1); await clear();
+  const r = await good(join('tim+again@try.example', 9)); assert.ok(S.session(r.url), 'the next one pays'); eq(S.session(r.url)!.body.subscription_data.trial_period_days, undefined); await clear(); await good(join('new@try.example', 10)); eq((await sys(`select 1 from plan_subs where plan_id = $1 and status = 'Trial'`, [plan])).length, 2);
+});
+
+test('a form that takes money cannot be sent for nothing', async () => {
+  const f = (t: string, id: string, l: string, x: object = {}) => ({ id, t, l, w: 'full', ...x }), form = async (name: string, more: object[]) => { const F = await good(A.b.post(P + '/forms', { name, draft: { th: {}, after: { msg: 'Thanks', pay: true }, pages: [{ t: '', f: [f('email', 'e', 'Email', { r: 1 }), ...more] }] } })); await good(A.b.post(`${P}/forms/${F.id}/publish`, { on: true })); return '/api/public/form/' + (await good(A.b.get(`${P}/forms/${F.id}`))).slug };
+  const send = (u: string, answers: object) => browser(H).post(u, { answers: { e: 'form@home.example', ...answers } }), orders = () => one('select count(*)::int from orders'), one_ = await form('Order', [f('product', 'p', 'What', { r: 1, o: ['Whitening = $120.50'] })]), n0 = await orders() as number;
+  for (const p of ['Whitening = $120.50', 'Whitening = $120.50\0', ['Whitening = $120.50\0'], ' Whitening = $120.50\0 ']) { const r = await good(send(one_, { p })); assert.ok(r.next, JSON.stringify(p)); eq(S.session(r.next)!.body.line_items[0].price_data.unit_amount, '12050') } await bad(send(one_, { p: 'Whitening = $0.01' }), 422); eq(await orders(), n0 + 4);
+  const many = await form('Many', [f('number', 'a', 'Pieces', { r: 1 }), f('number', 'b', 'Nights', { r: 1 }), f('calc', 'c', 'Total', { calc: 'mult' })]); await bad(send(many, { a: '-3', b: '5' }), 422); await bad(send(many, { a: '-3', b: '-5' }), 422); await bad(send(many, { a: '1e20', b: '5' }), 400); assert.ok((await good(send(many, { a: '3', b: '5' }))).next);
+});
+
+test('news that nobody signed is refused at every door, also when a secret is missing', async () => {
+  const tw = await one(`select hook from channels where kind = 'twilio'`), pay = (await q(`select hook, kind from pay_logins where kind = 'Stripe'`))[0]!.hook, before = await one('select count(*)::int from messages');
+  const doors = [`/hooks/twilio/${tw}/sms`, `/hooks/twilio/${tw}/voice`, `/hooks/pay/${pay}`, '/hooks/pay/' + 'a'.repeat(40), '/hooks/flow/' + 'a'.repeat(40), '/hooks/books/quickbooks/platform', '/hooks/books/xero/platform', '/hooks/books/shopify/platform', '/hooks/books/shop/00000000-0000-0000-0000-000000000000', '/hooks/books/woo-keys', '/hooks/meta/app/00000000-0000-0000-0000-000000000000', '/hooks/tiktok/00000000-0000-0000-0000-000000000000', '/hooks/video', '/hooks/video/00000000-0000-0000-0000-000000000000', '/hooks/file/abc.def', '/hooks/sound/abc.def', '/hooks/tune/abc.def'];
+  const wrong: Record<string, string> = { 'x-twilio-signature': 'x', 'stripe-signature': `t=${Math.floor(Date.now() / 1000)},v1=00`, 'x-hub-signature-256': 'sha256=00', 'intuit-signature': 'AA==', 'x-xero-signature': 'AA==', 'x-shopify-hmac-sha256': 'AA==', 'x-wc-webhook-signature': 'AA==', 'tiktok-signature': 't=1,s=00', authorization: 'Bearer a.b.c' };
+  for (const url of doors) for (const h of [{}, wrong]) { const get = /file|sound|tune/.test(url), r = await server.inject({ method: get ? 'GET' : 'POST', url, headers: { host: 'crm.test', ...(get ? {} : { 'content-type': 'application/json' }), ...h }, ...(get ? {} : { payload: '{"id":"evt_1","type":"checkout.session.completed","From":"+15125550199","Body":"hi"}' }) }); assert.ok(r.statusCode >= 400 && r.statusCode < 500, `${url}: ${r.statusCode} ${r.body.slice(0, 80)}`) } eq(await one('select count(*)::int from messages'), before);
+  const { signed } = await import('../server/twilio.ts'), { createHmac } = await import('node:crypto'); eq(signed('', createHmac('sha1', '').update('https://crm.test/hooks/x').digest('base64'), '/hooks/x', {}), false, 'a login without a secret believes nobody');
+});
+
+test('money back, twenty times at once, never gives back more than was paid', async () => {
+  const u = (await good(browser(H).post(await link(await thing('Chair', 4000)), who('back')))).url; S.pay(u); await openTriesNow(); const p = await one(`select x.id from payments x join contacts c on c.id = x.contact_id where c.email = 'guestback@home.example'`), n = S.refunds.length;
+  for (const amount of [-100, 0, 4001, 0.5, 1e18]) await bad(A.b.post(`${M}/transactions/${p}/refund`, { amount }), 400); const r = await twenty(() => A.b.post(`${M}/transactions/${p}/refund`, { amount: 1500 })); eq(r.ok.length, 2); eq(S.refunds.length, n + 2); eq(Number(await one('select refunded from payments where id = $1', [p])), 3000);
 });

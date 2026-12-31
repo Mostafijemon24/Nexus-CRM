@@ -91,6 +91,7 @@ const STATE: Record<string, string> = { ring: 'ringing', cancel: 'canceled', can
 const same = (a: string, l: string) => l.split(',').some(x => { const y = Buffer.from(x.trim()), z = Buffer.from(a); return y.length === z.length && timingSafeEqual(y, z) });
 /** The rules of plivo/utils/signature_v3.py, and for texts also of the older V2. */
 function signed(a: Ask) {
+  if (!a.me.s.token) return false;
   const u = new URL(new URL(hookUrl('a', 'b')).origin + a.path), h = (k: string) => String(a.headers[k] || ''), n = h('x-plivo-signature-v3-nonce'), hmac = (s: string) => createHmac('sha256', a.me.s.token).update(s).digest('base64'), base = u.origin + decodeURIComponent(u.pathname);
   if (n) {
     const f = a.method === 'POST' ? a.b as Record<string, string> : {}, keys = Object.keys(f).sort(), q = new Map<string, string>(); for (const [k, v] of u.searchParams) if (!q.has(k)) q.set(k, v);

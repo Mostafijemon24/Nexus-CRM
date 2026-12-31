@@ -16,7 +16,7 @@ import { desks, placeOf, readDone, secretOf, settle, start, SYS, type Desk } fro
 import { acc, accountNews, cardPage, cart, changeSub, conf, dropped, given, invoice, isSub, makeOrder, openOf, payOrder, quote, type Item } from '../pay/money.ts';
 import { againText, invoicePage, joinPage, linkPage, lookOf, orderPage, paperPage, portalDoor, portalPage, say, sumRows, sumsHtml } from '../pay/pages.ts';
 import { note, sign, signersOf } from '../pay/papers.ts';
-import { open, planNews, ready, room } from '../pay/plans.ts';
+import { hadTrial, open, planNews, ready, room } from '../pay/plans.ts';
 import { signedBy } from '../pay/stripe.ts';
 import { answer } from '../pay/licence.ts';
 import { came } from '../registry.ts';
@@ -83,8 +83,9 @@ export default async function (app: FastifyInstance) {
     }); p.header('set-cookie', `${mine}=${seal({ k: 'paying', l: x.id, o: o.m.order.id }, 7200_000)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=7200${config.https ? '; Secure' : ''}`);
     return { url: await payOrder(x.at, o.h, o.m.order, o.m.s, { provider: b.provider, email: mail, lang: o.h.lang, cancel: `${o.h.base}/pay/${o.k.slug}`, autoTax: o.c.auto_tax }) };
   });
+  /* Whoever pays with the address of somebody we know sees that address again, but not the name that we have. */
   app.get('/order/:code', (r, p) => show(p, async () => { const x = await by(r, 'orders', (r.params as any).code); return await tx(x.scope, async q => {
-    const o = (await q.one('select o.*, c.name as contact, c.company, c.email from orders o left join contacts c on c.id = o.contact_id where o.id = $1', [x.id]))!, k = o.link_id ? await q.one('select thanks, next_url from pay_links where id = $1', [o.link_id]) : null, L = await lookOf(q, x.at), links = await q.all('select name, link from products where id = any($1::uuid[]) and link is not null', [(o.items as Item[]).map(i => i.product).filter(isId)]); return orderPage(L, { ...o, links }, k?.thanks || null, k?.next_url || null, `/my/${x.at.account}`) }) }));
+    const o = (await q.one('select o.*, c.name as contact, c.company, c.email, c.created_at as met from orders o left join contacts c on c.id = o.contact_id where o.id = $1', [x.id]))!, k = o.link_id ? await q.one('select thanks, next_url from pay_links where id = $1', [o.link_id]) : null, L = await lookOf(q, x.at), old = o.email && +o.met < +o.created_at - 60_000, links = await q.all('select name, link from products where id = any($1::uuid[]) and link is not null', [(o.items as Item[]).map(i => i.product).filter(isId)]); return orderPage(L, { ...o, links, ...(old ? { contact: o.email, company: null, email: null } : {}) }, k?.thanks || null, k?.next_url || null, `/my/${x.at.account}`) }) }));
 
   /** Back from the payment page. What the address says is not believed: the provider is asked. */
   app.get('/done/:token', async (r, p) => {
@@ -114,8 +115,10 @@ export default async function (app: FastifyInstance) {
       const u = await q.one('select s.password_hash from users u join user_secrets s on s.user_id = u.id where u.email = $1', [mail]); if (u && !await checkPassword(pw, u.password_hash)) fail(401, 'This email already has a login. Use its password.', 'password'); if (x.ag) await room(q, x.ag.id, null, 'accounts'); let z = 'UTC'; try { z = zone(b.zone) } catch {}
       const root = business.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 34); let at = root.length > 2 ? root : 'agency-' + root; try { at = goodSlug(at) } catch { at = `${at}-agency`.slice(0, 40) }
       return (await q.one('insert into sign_ups (agency_id, plan_id, unit, data, password_hash) values ($1, $2, $3, $4, $5) returning id', [x.ag?.id || null, p.id, unit, { business, name, email: mail, timezone: z, lang, slug: at, ...(x.ag && ref ? { ref } : {}) }, await hashPassword(pw)]))!.id as string });
-    if (price > 0 && p.card_first) return { url: await start(x.ag ? { agency: x.ag.id } : {}, { what: 'signup', ref: id, amount: price, currency: p.currency, name: `${x.name}: ${p.name}`, email: mail, lang, base, back: `${base}/join/ready`, cancel: `${base}/join`, data: { plan: p.id, unit }, sub: { lines: [{ name: p.name, amount: price, qty: 1, every: 1, unit }], trial: p.trial } }) };
-    const made = await tx(SYS, async q => { const s = (await q.one('select * from sign_ups where id = $1', [id]))!; const m = await open(q, s); await q.all(`insert into plan_subs (agency_id, account_id, plan_id, unit, status, until) values ($1, $2, $3, $4, $5, case when $5 = 'Trial' then now() + $6 * interval '1 day' end) on conflict do nothing`, [m.agency, m.account, p.id, unit, price > 0 ? 'Trial' : 'Active', p.trial]); return m }); void made; await ready(id); return { url: `${base}/join/ready` };
+    // Free days are given once to a person at one seller. Whoever had them pays from the first day.
+    const again = price > 0 && p.trial > 0 && await tx(SYS, async q => hadTrial(q, x.ag?.id || null, mail)), days = again ? 0 : p.trial;
+    if (price > 0 && (p.card_first || again)) return { url: await start(x.ag ? { agency: x.ag.id } : {}, { what: 'signup', ref: id, amount: price, currency: p.currency, name: `${x.name}: ${p.name}`, email: mail, lang, base, back: `${base}/join/ready`, cancel: `${base}/join`, data: { plan: p.id, unit }, sub: { lines: [{ name: p.name, amount: price, qty: 1, every: 1, unit }], trial: days } }) };
+    const made = await tx(SYS, async q => { const s = (await q.one('select * from sign_ups where id = $1', [id]))!; if (price > 0 && p.trial > 0 && await hadTrial(q, x.ag?.id || null, mail)) fail(409, 'This email address already has an account here. Log in with it.'); const m = await open(q, s); await q.all(`insert into plan_subs (agency_id, account_id, plan_id, unit, status, until) values ($1, $2, $3, $4, $5, case when $5 = 'Trial' then now() + $6 * interval '1 day' end) on conflict do nothing`, [m.agency, m.account, p.id, unit, price > 0 ? 'Trial' : 'Active', p.trial]); return m }); void made; await ready(id); return { url: `${base}/join/ready` };
   });
   app.get('/join/ready', async (r, p) => { const s = await site(r), l = langIn(r); if (s.kind === 'pages') return missing(p); return html(p, notice(l, 'Your account is ready', s.kind === 'agency' ? 'Log in with your email and the password you chose.' : 'We have sent you an email with the address of your agency. You can also log in here to find it.', `<p><a class="b" href="/" style="color:#fff;text-decoration:none">${esc(t(l, 'Log in'))}</a></p>`)) });
 
