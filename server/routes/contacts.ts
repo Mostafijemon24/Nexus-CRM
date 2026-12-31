@@ -5,26 +5,30 @@ import { tx, type Q } from '../db.ts';
 import { account, audit, email, fail, id, isId, maybe, text } from '../http.ts';
 import { room } from '../pay/plans.ts';
 import { csvCell, parseCsv } from '../csv.ts';
+import { check, checkAll, rulesOf, tidy } from '../people/clean.ts';
 
-type Field = { key: string; label: string; type: string; options: string[] };
+export type Field = { key: string; label: string; type: string; options: string[] };
 const fields = (q: Q) => q.all<Field>('select key, label, type, options from custom_fields order by position, created_at');
 const tags = (v: unknown) => [...new Set((Array.isArray(v) ? v : String(v ?? '').split(/[,;]/)).map(x => String(x).trim().slice(0, 40)).filter(Boolean))].slice(0, 50);
 const day = (s: string) => /^\d{4}-\d\d-\d\d$/.test(s) && !isNaN(Date.parse(s));
 /** Turns what was typed into the type of the field. Returns undefined when it does not fit. */
-const cast = (f: Field, v: unknown) => { const s = String(v ?? '').trim(); if (f.type === 'toggle') return v === true || /^(true|yes|1|on)$/i.test(s); if (!s) return null; if (f.type === 'number') { const n = Number(s.replace(/,/g, '')); return Number.isFinite(n) ? n : undefined } if (f.type === 'date') return day(s) ? s : undefined; if (f.type === 'select') return f.options.find(o => o.toLowerCase() === s.toLowerCase()); return s.slice(0, 2000) };
+export const cast = (f: Field, v: unknown) => { const s = String(v ?? '').trim(); if (f.type === 'toggle') return v === true || /^(true|yes|1|on)$/i.test(s); if (!s) return null; if (f.type === 'number') { const n = Number(s.replace(/,/g, '')); return Number.isFinite(n) ? n : undefined } if (f.type === 'date') return day(s) ? s : undefined; if (f.type === 'select') return f.options.find(o => o.toLowerCase() === s.toLowerCase()); return s.slice(0, 2000) };
 const custom = (fs: Field[], b: any) => { const o: any = {}; for (const f of fs) if (b && f.key in b) { const v = cast(f, b[f.key]); if (v === undefined) fail(400, 'This does not fit the field', f.key); if (v !== null) o[f.key] = v } return o };
-const SORT: Record<string, string> = { new: 'c.created_at desc, c.id', name: 'lower(c.name), c.id', updated: 'c.updated_at desc, c.id' };
+const SORT: Record<string, string> = { score: 'c.score desc, c.id', new: 'c.created_at desc, c.id', name: 'lower(c.name), c.id', updated: 'c.updated_at desc, c.id' };
 const MINE = '($1::uuid is null or c.owner_id = $1)';
+/** The contacts that a search and its filters mean. Bulk actions use the same, so that both always mean the same people. */
+export const pick = (z: any, mine: string | null) => {
+  const v: unknown[] = [mine], w = [MINE, z.deleted ? 'c.deleted_at is not null' : 'c.deleted_at is null'], add = (sql: string, x: unknown) => { v.push(x); w.push(sql.replace('?', '$' + v.length)) };
+  for (const t of String(z.q || '').toLowerCase().slice(0, 100).split(/\s+/).filter(Boolean).slice(0, 5)) add('c.search like ?', `%${t.replace(/[\\%_]/g, '\\$&')}%`);
+  if (z.tag) add('c.tags @> array[?]', String(z.tag)); if (z.owner === 'none') w.push('c.owner_id is null'); else if (z.owner && isId(z.owner)) add('c.owner_id = ?', z.owner); if (isId(z.company)) add('c.company_id = ?', z.company);
+  if (z.score !== undefined && z.score !== '' && Number.isFinite(Number(z.score))) add('c.score >= ?', Math.max(-2e9, Math.min(2e9, Math.round(Number(z.score))))); return { v, w: w.join(' and ') };
+};
 
 export default async function (app: FastifyInstance) {
   const B = '/api/accounts/:acc/contacts';
   const owner = async (q: Q, v: unknown) => { if (!v) return null; if (!isId(v) || !(await q.one('select 1 from memberships where user_id = $1', [v]))) fail(400, 'Choose somebody from the team', 'owner_id'); return v as string };
-  const read = async (q: Q, b: any) => ({ name: text(b?.name, 'name', 160), email: b.email ? email(b.email) : null, phone: maybe(b.phone, 'phone', 40), company: maybe(b.company, 'company', 160), source: maybe(b.source, 'source', 80), tags: tags(b.tags), custom: custom(await fields(q), b.custom), no: [!!b.no_sms, !!b.no_email, !!b.no_calls] });
-  const filter = (r: any, mine: string | null) => {
-    const v: unknown[] = [mine], w = [MINE, r.query.deleted ? 'c.deleted_at is not null' : 'c.deleted_at is null'], add = (sql: string, x: unknown) => { v.push(x); w.push(sql.replace('?', '$' + v.length)) };
-    for (const t of String(r.query.q || '').toLowerCase().slice(0, 100).split(/\s+/).filter(Boolean).slice(0, 5)) add('c.search like ?', `%${t.replace(/[\\%_]/g, '\\$&')}%`);
-    if (r.query.tag) add('c.tags @> array[?]', String(r.query.tag)); if (r.query.owner && isId(r.query.owner)) add('c.owner_id = ?', r.query.owner); return { v, w: w.join(' and ') };
-  };
+  const read = async (q: Q, b: any) => { const rules = await rulesOf(q); return { ...tidy({ name: text(b?.name, 'name', 160), phone: maybe(b.phone, 'phone', 40), company: maybe(b.company, 'company', 160), source: maybe(b.source, 'source', 80) }, rules), email: b.email ? email(b.email) : null, tags: tags(b.tags), custom: custom(await fields(q), b.custom), no: [!!b.no_sms, !!b.no_email, !!b.no_calls], rules } };
+  const filter = (r: any, mine: string | null) => pick(r.query, mine);
 
   app.get('/api/accounts/:acc/dashboard', async r => {
     const c = await account(r), mine = c.onlyMine ? c.me.id : null, totp = await tx({ scope: 'auth' }, q => q.one('select totp_on from user_secrets where user_id = $1', [c.me.id]));
@@ -41,7 +45,7 @@ export default async function (app: FastifyInstance) {
     const c = await account(r), p = r.query as any, f = filter(r, c.onlyMine ? c.me.id : null), page = Math.min(Math.max(parseInt(p.page) || 1, 1), 2000);
     return await tx(c.scope, async q => ({
       total: (await q.one(`select count(*)::int n from contacts c where ${f.w}`, f.v)).n, page,
-      rows: await q.all(`select c.id, c.name, c.email, c.phone, c.company, c.source, c.tags, c.created_at, c.deleted_at, u.name as owner from contacts c left join users u on u.id = c.owner_id where ${f.w} order by ${SORT[p.sort] || SORT.new} limit 50 offset ${(page - 1) * 50}`, f.v),
+      rows: await q.all(`select c.id, c.name, c.email, c.phone, c.company, c.source, c.tags, c.score, c.created_at, c.deleted_at, u.name as owner from contacts c left join users u on u.id = c.owner_id where ${f.w} order by ${SORT[p.sort] || SORT.new} limit 50 offset ${(page - 1) * 50}`, f.v),
       tags: (await q.all('select distinct unnest(tags) t from contacts where deleted_at is null order by 1 limit 200')).map(x => x.t),
       people: await q.all('select distinct u.id, u.name from users u join memberships m on m.user_id = u.id order by u.name'),
     }));
@@ -53,14 +57,14 @@ export default async function (app: FastifyInstance) {
   });
   app.get(B + '/:id', async r => {
     const c = await account(r), mine = c.onlyMine ? c.me.id : null; return await tx(c.scope, async q => {
-      const x = await q.one(`select c.id, c.name, c.email, c.phone, c.company, c.source, c.tags, c.custom, c.owner_id, c.created_at, c.updated_at, c.deleted_at, c.no_sms, c.no_email, c.no_calls, u.name as owner from contacts c left join users u on u.id = c.owner_id where ${MINE} and c.id = $2`, [mine, id((r.params as any).id)]); if (!x) return fail(404, 'Not found');
+      const x = await q.one(`select c.id, c.name, c.email, c.phone, c.company, c.company_id, c.score, c.source, c.tags, c.custom, c.owner_id, c.created_at, c.updated_at, c.deleted_at, c.no_sms, c.no_email, c.no_calls, u.name as owner from contacts c left join users u on u.id = c.owner_id where ${MINE} and c.id = $2`, [mine, id((r.params as any).id)]); if (!x) return fail(404, 'Not found');
       return { ...x, fields: await fields(q), people: await q.all('select distinct u.id, u.name from users u join memberships m on m.user_id = u.id order by u.name'), notes: await q.all('select n.id, n.body, n.created_at, u.name as who from notes n left join users u on u.id = n.user_id where n.contact_id = $1 order by n.created_at desc limit 200', [x.id]),
         deals: await q.all(`select d.id, d.name, d.value::float8 as value, d.status, s.name as stage from deals d join stages s on s.id = d.stage_id where d.contact_id = $2 and ($1::uuid is null or d.owner_id = $1) order by d.status = 'Open' desc, d.created_at desc limit 100`, [mine, x.id]), tasks: await tasksOf(q, mine, c.account.timezone, 'contact_id', x.id), bookings: await bookingsOf(q, mine, c.account.timezone, x.id) };
     });
   });
   app.post(B, async r => {
     const c = await account(r), b = r.body as any; return await tx(c.scope, async q => {
-      const x = await read(q, b), o = c.onlyMine ? c.me.id : await owner(q, b.owner_id);
+      const x = await read(q, b), o = c.onlyMine ? c.me.id : await owner(q, b.owner_id); await check(q, x.rules, { ...x, owner_id: o });
       if (!b.force) { const d = await q.one(`select c.id, c.name from contacts c where ${MINE} and deleted_at is null and ((email is not null and lower(email) = $2) or (length($3) > 6 and regexp_replace(phone, '\\D', '', 'g') = $3)) limit 1`, [c.onlyMine ? c.me.id : null, x.email, (x.phone || '').replace(/\D/g, '')]); if (d) return { duplicate: d } }
       await room(q, c.agency.id, c.account.id, 'contacts');
       return await q.one('insert into contacts (agency_id, account_id, name, email, phone, company, source, tags, custom, owner_id) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning id', [c.agency.id, c.account.id, x.name, x.email, x.phone, x.company, x.source, x.tags, x.custom, o]);
@@ -68,7 +72,7 @@ export default async function (app: FastifyInstance) {
   });
   app.put(B + '/:id', async r => {
     const c = await account(r), b = r.body as any; await tx(c.scope, async q => {
-      const x = await read(q, b), o = await owner(q, b.owner_id);
+      const x = await read(q, b), o = await owner(q, b.owner_id), own = c.onlyMine ? c.me.id : o; await check(q, x.rules, { ...x, owner_id: own }, id((r.params as any).id));
       if (!(await q.one(`update contacts c set name = $3, email = $4, phone = $5, company = $6, source = $7, tags = $8, custom = $9, owner_id = case when $1::uuid is null then $10 else owner_id end, no_sms = $11, no_email = $12, no_calls = $13, updated_at = now() where ${MINE} and c.id = $2 returning id`, [c.onlyMine ? c.me.id : null, id((r.params as any).id), x.name, x.email, x.phone, x.company, x.source, x.tags, x.custom, o, ...x.no]))) fail(404, 'Not found');
     }); return {};
   });
@@ -94,7 +98,7 @@ export default async function (app: FastifyInstance) {
   app.post(B + '/import', { bodyLimit: 15 * 1024 * 1024 }, async r => {
     const c = await account(r, 'admin'), b = r.body as any, rows = parseCsv(String(b?.csv || '')), headRow = rows.shift() || []; if (!rows.length) fail(400, 'This file has no rows', 'csv'); if (rows.length > 50000) fail(400, 'Import up to 50,000 rows at a time', 'csv');
     return await tx(c.scope, async q => {
-      const fs = await fields(q), known = ['name', 'first', 'last', 'email', 'phone', 'company', 'source', 'tags', ...fs.map(f => 'c.' + f.key)];
+      const fs = await fields(q), R = await rulesOf(q), known = ['name', 'first', 'last', 'email', 'phone', 'company', 'source', 'tags', ...fs.map(f => 'c.' + f.key)];
       if (!b.map) { const alias: [RegExp, string][] = [[/^(full.?)?name$|^contact$/i, 'name'], [/first/i, 'first'], [/last|surname/i, 'last'], [/e-?mail/i, 'email'], [/phone|mobile|tel/i, 'phone'], [/company|business|organi/i, 'company'], [/source/i, 'source'], [/tag/i, 'tags']]; return { columns: headRow, sample: rows.slice(0, 3), total: rows.length, guess: headRow.map(h => fs.find(f => f.label.toLowerCase() === h.trim().toLowerCase()) ? 'c.' + fs.find(f => f.label.toLowerCase() === h.trim().toLowerCase())!.key : alias.find(([x]) => x.test(h.trim()))?.[1] || ''), fields: fs } }
       const map: string[] = headRow.map((_, i) => known.includes(b.map[i]) ? b.map[i] : ''), extra = tags(b.tags), good: any[] = [], bad: { row: number; why: string }[] = [], seen = new Set<string>(); let twice = 0;
       rows.forEach((row, i) => {
@@ -102,8 +106,9 @@ export default async function (app: FastifyInstance) {
         if (!name) return void bad.push({ row: i + 2, why: 'No name, email or phone' }); if (mail && !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]{2,}$/.test(mail)) return void bad.push({ row: i + 2, why: 'This email address is not complete' });
         const keys = [mail && 'e' + mail, digits.length > 6 && 'p' + digits].filter(Boolean) as string[]; if (keys.some(k => seen.has(k))) return void twice++; keys.forEach(k => seen.add(k));
         const cu: any = {}; for (const f of fs) { const v = map.includes('c.' + f.key) ? cast(f, g('c.' + f.key)) : null; if (v !== null && v !== undefined) cu[f.key] = v }
-        good.push({ name, email: mail || null, phone: phone || null, digits: digits.length > 6 ? digits : null, company: g('company').slice(0, 160) || null, source: g('source').slice(0, 80) || 'Import', tags: [...new Set([...tags(g('tags')), ...extra])], custom: cu });
+        const t = tidy({ name, phone: phone || null, company: g('company').slice(0, 160) || null, source: g('source').slice(0, 80) || 'Import' }, R); good.push({ row: i + 2, name: t.name, email: mail || null, phone: t.phone, digits: digits.length > 6 ? digits : null, company: t.company, source: t.source, tags: [...new Set([...tags(g('tags')), ...extra])], custom: cu });
       });
+      const wrong = await checkAll(q, R, good, { formats: !!b.update }); if (wrong.size) { for (const [i, w] of wrong) bad.push({ row: good[i].row, why: w.why }); for (const i of [...wrong.keys()].sort((x, y) => y - x)) good.splice(i, 1) }
       // A list that is brought in is not news: nobody wants 5,000 welcome messages by accident. It can be asked for.
       if (!b.news) await q.all(`select set_config('app.quiet', 'on', true)`);
       const from = `from jsonb_to_recordset($1::jsonb) as n(name text, email text, phone text, digits text, company text, source text, tags text[], custom jsonb)`, hit = `exists (select 1 from contacts c where c.account_id = app_account() and lower(c.email) = n.email) or exists (select 1 from contacts c where c.account_id = app_account() and regexp_replace(c.phone, '\\D', '', 'g') = n.digits)`;
@@ -114,8 +119,9 @@ export default async function (app: FastifyInstance) {
         added += (await q.all(`insert into contacts (agency_id, account_id, name, email, phone, company, source, tags, custom) select app_agency(), app_account(), n.name, n.email, n.phone, n.company, n.source, n.tags, n.custom ${from} where not (${hit}) returning id`, [part])).length;
       }
       if (added) await room(q, c.agency.id, c.account.id, 'contacts', 0); // when it is too many, nothing of the list stays
+      const skipped = good.length + twice - added - updated; await q.all(`insert into bulk_jobs (agency_id, account_id, name, kind, data, status, total, done, failed, skipped, created_by, finished_at) values ($1, $2, 'Contacts', 'import-csv', '{"from":"CSV"}', 'Completed', $3, $4, $5, $6, $7, now())`, [c.agency.id, c.account.id, rows.length, added + updated, bad.length, skipped, c.me.id]);
       await audit(q, r, c.me, 'Imported contacts', String(added), { agency: c.agency.id, account: c.account.id });
-      return { added, updated, skipped: good.length + twice - added - updated, bad: bad.slice(0, 100), badTotal: bad.length };
+      return { added, updated, skipped, bad: bad.slice(0, 100), badTotal: bad.length };
     });
   });
 }
