@@ -11,7 +11,7 @@ export const TELE: Tele = { on: false, consent: 'warn', reg: 'warn', cap: null, 
 export type Law = { set: Tele; rules: Map<string, Rule[]>; days: Set<string>; own: string; business: string; lang: string };
 export type Verdict = { stop?: string; wait?: Date; why?: string; warn?: string[]; state?: string };
 
-export const teleOf = async (q: Q): Promise<Tele> => ({ ...TELE, ...(await q.one(`select doc->'tele' as t from lw_set limit 1`))?.t });
+export const teleOf = async (q: Q): Promise<Tele> => { const x = (await q.one(`select (select doc->'tele' from lw_set limit 1) as t, lw_new(app_account()) as fresh`))!; return { ...TELE, on: x.fresh, ...x.t } };
 /** null: this account has not turned the rules on. */
 export async function lawOf(q: Q, account: string, look = false): Promise<Law | null> {
   const set = await teleOf(q); if (!set.on && !look) return null; const a = (await q.one('select name, timezone, profile from accounts where id = $1', [account]))!, rules = new Map<string, Rule[]>();

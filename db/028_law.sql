@@ -43,11 +43,10 @@ create table lw_set (
   foreign key (account_id, agency_id) references accounts (id, agency_id) on delete cascade);
 select tenant('lw_set', true);
 create policy find on lw_set for select using (app_scope() in ('auth', 'agency') and (app_scope() = 'auth' or agency_id = app_agency()));
-/* A new account in the USA starts with the rules on. Older ones are asked on the screen. */
-create function lw_new() returns trigger language plpgsql security definer set search_path = public as $$ begin
-  insert into lw_set (agency_id, account_id, doc) values (new.agency_id, new.id, case when new.timezone ~ '^(America/(New_York|Chicago|Denver|Los_Angeles|Phoenix|Anchorage|Detroit|Boise|Juneau|Adak|Nome|Sitka|Menominee|Metlakatla|Yakutat|Indiana/.*|Kentucky/.*|North_Dakota/.*)|Pacific/Honolulu|US/.*)$' then '{"tele": {"on": true}}'::jsonb else '{}' end) on conflict do nothing; return null; end $$;
-create trigger lw_new after insert on accounts for each row execute function lw_new();
-insert into lw_set (agency_id, account_id) select agency_id, id from accounts;
+/** A new account in the USA starts with the rules on. Older ones are asked on the screen. */
+insert into settings (key, value) values ('law_since', to_jsonb(now())) on conflict do nothing;
+create function lw_new(ac uuid) returns boolean language sql stable security definer set search_path = public as $$
+  select coalesce((select a.created_at > (s.value#>>'{}')::timestamptz and a.timezone ~ '^(America/(New_York|Chicago|Denver|Los_Angeles|Phoenix|Anchorage|Detroit|Boise|Juneau|Adak|Nome|Sitka|Menominee|Metlakatla|Yakutat|Indiana/.*|Kentucky/.*|North_Dakota/.*)|Pacific/Honolulu|US/.*)$' from accounts a, settings s where a.id = ac and s.key = 'law_since'), false) $$;
 
 /* What the messages of an automation are for. No row: the program looks at what starts it. */
 create table lw_purposes (
@@ -176,7 +175,7 @@ create trigger lw_quiet before insert or update of body on mb_pushes for each ro
 alter table rp_requests drop constraint rp_requests_kind_check, drop constraint rp_requests_status_check;
 alter table rp_requests add constraint rp_requests_kind_check check (kind in ('Copy', 'Deletion', 'Correction', 'Objection')), add constraint rp_requests_status_check check (status in ('Unconfirmed', 'Open', 'Done', 'Refused')),
   add column email text, add column phone text, add column details text, add column answer text, add column source text not null default 'By hand' check (source in ('By hand', 'Page')), add column law text not null default 'GDPR' check (law in ('GDPR', 'US state', 'HIPAA', 'Other')),
-  add column checked_at timestamptz, add column checked_how text, add column longer boolean not null default false, add column hash bytea unique, add column lang text, add column told text, add column kept jsonb;
+  add column checked_at timestamptz, add column checked_how text, add column longer boolean not null default false, add column lang text, add column told text, add column kept jsonb;
 create policy work on rp_requests using (app_scope() = 'system');
 
 /* ---- Logging in ---- */
@@ -230,5 +229,5 @@ declare s sessions; o jsonb; t boolean; m uuid; begin
 create function lw_idle(usr uuid) returns int language sql stable security definer set search_path = public as $$
   select min((h->>'idle')::int) from (select lw_hipaa(a.id) as h from memberships m join accounts a on a.agency_id = m.agency_id and (m.account_id = a.id or (m.account_id is null and m.role <> 'staff')) where m.user_id = usr
     and (exists (select 1 from lw_set s where s.account_id = a.id and (s.doc#>>'{hipaa,on}')::boolean) or exists (select 1 from agency_opts o where o.agency_id = a.agency_id and o.key = 'hipaa' and (o.value->>'force')::boolean))) x where h is not null $$;
-do $$ declare f text; begin foreach f in array array['lw_hipaa(uuid)', 'lw_agreed(uuid, text)', 'lw_seen(uuid, uuid, uuid, text, text, text, text, uuid, text, text)', 'lw_views_old()', 'lw_must(uuid, uuid, uuid)', 'lw_must_all(uuid, uuid)', 'lw_gate(uuid, uuid, inet, uuid, uuid)', 'lw_idle(uuid)', 'lw_emergency(uuid, uuid)', 'lw_may(uuid, uuid, text)'] loop
+do $$ declare f text; begin foreach f in array array['lw_hipaa(uuid)', 'lw_agreed(uuid, text)', 'lw_seen(uuid, uuid, uuid, text, text, text, text, uuid, text, text)', 'lw_views_old()', 'lw_must(uuid, uuid, uuid)', 'lw_must_all(uuid, uuid)', 'lw_gate(uuid, uuid, inet, uuid, uuid)', 'lw_idle(uuid)', 'lw_emergency(uuid, uuid)', 'lw_may(uuid, uuid, text)', 'lw_new(uuid)'] loop
   execute format('revoke all on function %s from public', f); execute format('grant execute on function %s to nexus_app', f); end loop; end $$;
