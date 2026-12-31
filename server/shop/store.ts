@@ -22,6 +22,8 @@ const FROM = `products p left join sh_goods g on g.product_id = p.id left join l
 /** $1: currency, $2: every product, $3: the chosen collections. */
 const IN = `p.is_on and p.deleted_at is null and coalesce(g.shown, true) and p.currency = $1 and ($2 or exists (select 1 from sh_in_collection i where i.product_id = p.id and i.collection_id = any($3::uuid[])))`;
 const args = (s: any, c: string) => [c, s.every_product, (s.sh_ids || []).filter(isId)];
+/** Products of a shop for a page that somebody designed. */
+export const goodsFor = async (q: Q, s: any, c: string, o: { sort?: string; n: number; words?: string[] }) => { const a: unknown[] = args(s, c), w = [IN]; for (const x of o.words || []) { a.push(`%${x.replace(/[\\%_]/g, '\\$&')}%`); w.push(`lower(p.name || ' ' || coalesce(p.about, '')) like $${a.length}`) } return await q.all(`select ${CARD} from ${FROM} where ${w.join(' and ')} order by ${SORT[o.sort || ''] || SORT.new} limit ${Math.max(1, Math.min(24, o.n))}`, a) };
 const SORT: Record<string, string> = { new: 'p.created_at desc', cheap: 'coalesce(v.low, p.price), p.name', dear: 'coalesce(v.high, p.price) desc, p.name', best: 'p.sold desc, p.name', name: 'lower(p.name)' };
 
 /** The lines of a cart with what they are now. Prices, names and stock never come from the browser. */

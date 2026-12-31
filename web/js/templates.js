@@ -9,7 +9,7 @@ const Nb=(t,x,o={})=>({id:did(),t,x:x??'',...o}),Z=(lay,o,...cols)=>({id:did(),l
 const own=x=>{const b=TB(),t=new Date(Date.now()+12096e5),q=s=>JSON.stringify(String(s||'')).slice(1,-1);return JSON.parse(JSON.stringify(x).replaceAll('§B',q(b.name)).replaceAll('§A',q([b.address,b.city].filter(Boolean).join(', ')||'Your address')).replaceAll('§F',q([b.name,b.address,b.city].filter(Boolean).join(', '))).replaceAll('§T',t.toISOString().slice(0,10)).replaceAll('§D',q(new Intl.DateTimeFormat(loc(),{day:'numeric',month:'long'}).format(t))))};
 /** The business the texts are about: from the open design, or from what the gallery has loaded. */
 const TB=()=>D.business?.name?D.business:{name:ST.acc?.name||'Your business'};
-const mk=t=>{const[x,o]=DNEW[t]||[t],b=own(Nb(t,x,structuredClone(o||{})));if(t==='Button'&&DS.k==='email'){delete b.do;b.url='{{booking_link}}'}return b};
+const mk=t=>{if(Object.hasOwn(PXNEW,t))return own(pxMake(t));const[x,o]=DNEW[t]||[t],b=own(Nb(t,x,structuredClone(o||{})));if(t==='Button'&&DS.k==='email'){delete b.do;b.url='{{booking_link}}'}return b};
 const DPAL=[['Bright','#2f5bff','#161a2b','#ffffff'],['Coral','#d9431b','#2a1712','#fffaf7'],['Berry','#a8246f','#2b1424','#fffafd'],['Ocean','#04738c','#0c2530','#f8fdff'],['Sunny','#ffbe0b','#221d10','#fffdf5'],['Night','#8ea6ff','#eef0fb','#141829']];
 const tH=(x,o)=>Nb('Headline',x,o),tX=(x,o)=>Nb('Text',x,o),Bt=(x,o)=>Nb('Button',x,{do:'book',...o}),Be=(x,o)=>Nb('Button',x,{url:'{{booking_link}}',...o}),Im=(sc,o)=>Nb('Image','',{sc,...o}),tI=(t,it,o={})=>Nb(t,o.x||'',{...o,it});
 const DSECS={page:{

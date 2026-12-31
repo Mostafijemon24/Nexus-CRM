@@ -4,6 +4,7 @@ import { baseHost, urlFor } from './config.ts';
 import { sha, sign, unsign } from './crypto.ts';
 import type { Q } from './db.ts';
 import { draw, esc } from './draw.ts';
+import { moreParts, nowOf, withParts } from './pageb/live.ts';
 import { agencyHost } from './http.ts';
 import { bookingToken } from './calendar.ts';
 import { moment, t } from './words.ts';
@@ -41,8 +42,11 @@ export async function values(q: Q, at: At, contact: string, data: any = {}, home
 }
 const TOKEN = /\{\{\s*([\w.]+(?::[\w-]+)?)\s*(?:\|([^{}]*))?\}\}/g;
 export const merge = (s: string, v: Values) => String(s || '').replace(TOKEN, (_m, k, or) => v[k] || (or || '').trim());
+/** Parts of an email with a condition stand between two marks. The answers were worked out for this person when the message was made (mailOf, when). Without an answer the part stays out. */
+const PART = /<!--(px_[a-z0-9]+):([\w-]*)-->((?:(?!<!--px_)[\s\S])*?)<!--\/\1-->/g;
+const shown = (s: string, v: Values) => { for (let n = 0; n < 12 && s.includes('<!--px_'); n++) s = s.replace(PART, (_m, k, _c, x) => v[k] === '1' ? x : ''); return s };
 /** The same inside a finished page: values are escaped, and an address must be a real one. */
-export const mergeHtml = (s: string, v: Values) => s.replace(/href="\{\{\s*([\w.]+(?::[\w-]+)?)\s*(?:\|[^{}"]*)?\}\}"/g, (_m, k) => `href="${/^(https?:|mailto:|tel:)/i.test(v[k] || '') ? esc(v[k]) : '#'}"`).replace(TOKEN, (_m, k, or) => esc(v[k] || (or || '').trim()));
+export const mergeHtml = (s: string, v: Values) => shown(s, v).replace(/href="\{\{\s*([\w.]+(?::[\w-]+)?)\s*(?:\|[^{}"]*)?\}\}"/g, (_m, k) => `href="${/^(https?:|mailto:|tel:)/i.test(v[k] || '') ? esc(v[k]) : '#'}"`).replace(TOKEN, (_m, k, or) => esc(v[k] || (or || '').trim()));
 /** Custom values and tracked links inside a page or form that everybody sees. Other names in braces stay as they are. */
 export function fillOwn<T>(x: T, h: Home): T {
   if (typeof x === 'string') return (x.includes('{{') ? x.replace(TOKEN, (m, k) => k.startsWith('link:') ? h.tracked?.some(l => 'link:' + l.code === k) ? `${h.base}/l/${k.slice(5)}` : m : h.own && k in h.own ? x.includes('<') ? esc(h.own[k]) : h.own[k]! : m) : x) as T;
@@ -59,9 +63,12 @@ export const liveOf = (h: Home, lang: string, mail: boolean) => ({ base: h.base,
   cal: (b: any) => { const c = h.calendars.find(x => x.id === b.cal) || h.calendars[0]; return c ? `${h.base}/book/${c.slug}` : '' } });
 /** Keeps the finished design once and returns its number together with the plain words. The names are filled in when it is sent. */
 export async function mailOf(q: Q, at: At, design: any, subject: string, h: Home) {
-  const lang = design.meta?.lang || h.lang, html = draw.mailHTML({ ...design, meta: { ...design.meta, subject } }, { live: liveOf(h, lang, true) }), key = sha(html);
+  design = await withParts(q, design); const every = draw.pxFlat(design.steps?.[0]?.s), more = await moreParts(q, at, h, every, design.meta?.lang || h.lang, '', true);
+  const lang = design.meta?.lang || h.lang, html = draw.mailHTML({ ...design, meta: { ...design.meta, subject } }, { live: { ...liveOf(h, lang, true), ...more } }), key = sha(html);
+  const when = (v: Values): Values => { const now = nowOf(h, undefined, { id: '', tags: String(v.tags || '').split(', ').filter(Boolean), v }, lang), o: Values = {}; for (const [, k, c] of html.matchAll(/<!--(px_[a-z0-9]+):([\w-]+)-->/g)) o[k!] = draw.pxShow(JSON.parse(Buffer.from(c!, 'base64url').toString()), now) === true ? '1' : ''; return o };
   const id = (await q.one('insert into mail_bodies (agency_id, account_id, sha, html) values ($1, $2, $3, $4) on conflict (account_id, sha) do update set sha = excluded.sha returning id', [at.agency, at.account, key, html]))!.id as string;
-  return { id, html, text: draw.mailText({ ...design, steps: design.steps }), vars: (v: Values) => { const u = used(html); return Object.fromEntries(Object.entries(v).filter(([k]) => u.has(k))) } };
+  return { id, html, text: draw.mailText({ ...design, steps: design.steps }), when,
+    vars: (v: Values) => { const u = used(html); return { ...Object.fromEntries(Object.entries(v).filter(([k]) => u.has(k))), ...when(v) } } };
 }
 
 /* Links in emails that say who opened, clicked or wants no more. They are signed, so nobody can make them up. */

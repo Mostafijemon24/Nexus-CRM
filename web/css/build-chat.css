@@ -1,0 +1,8 @@
+/* The chat inside the builders: beside the design on a computer, below it on a phone. */
+.bcp{position:fixed;inset-block:0;inset-inline-end:0;width:350px;z-index:46;display:flex;flex-direction:column;background:var(--surface);border-inline-start:1px solid var(--line);box-shadow:var(--sh)}
+.bch{display:flex;align-items:center;gap:4px;padding:12px 10px 12px 18px;border-bottom:1px solid var(--line)}[dir=rtl] .bch{padding:12px 18px 12px 10px}.bch h2{flex:1;display:flex;align-items:center;gap:9px;font-size:17px;min-width:0}.bch h2 svg{width:19px;height:19px;color:var(--pri)}
+.bcp .msgs{min-height:0;padding:16px}.bcp .m{max-width:94%}.bchi{display:grid;gap:14px}.bchi p{margin:0}.bchi .col{gap:8px;align-items:flex-start}.bchi .btn{text-align:start;justify-content:flex-start;height:auto;white-space:normal}
+.bcdone{gap:8px;justify-content:space-between;margin-top:4px;min-height:34px}.bcdone .btn{margin:0}.bcleft{margin:6px 0 0;padding-inline-start:18px;font-size:14px;color:var(--muted)}
+.bcf{display:grid;gap:10px;padding:14px 16px 16px;border-top:1px solid var(--line)}.bcf textarea{min-height:76px}.bcf>div:empty{display:none}.bcpic img{height:44px;width:60px;object-fit:cover;border-radius:7px}.bcpicd{display:inline-flex;align-items:center;gap:8px;margin-bottom:4px}.bcpicd img{max-height:120px;max-width:100%;border-radius:8px;display:block}.bcpicd svg{width:18px;height:18px}
+@media(min-width:1181px){body.bcon .bld,body.bcon .fb{padding-inline-end:350px}body.bcon .phead{padding-inline-end:366px}}
+@media(max-width:860px){.bcp{inset-block:auto 0;inset-inline:0;width:auto;height:min(62dvh,560px);border-inline-start:0;border-top:1px solid var(--line);border-radius:18px 18px 0 0;overflow:hidden}.bcf textarea{min-height:52px;height:52px}.bch{padding-block:8px}}
