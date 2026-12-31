@@ -1,7 +1,6 @@
 // Approvals: the limits, the list of what waits, and going on after a yes.
 import type { FastifyInstance } from 'fastify';
-import { audience } from '../flows.ts';
-import { fill } from '../campaigns.ts';
+import { fill, getters } from '../campaigns.ts';
 import { at } from '../crud.ts';
 import { tx } from '../db.ts';
 import { draw } from '../draw.ts';
@@ -22,7 +21,7 @@ async function go(a: At, x: any): Promise<string | null> {
     if (x.kind === 'Deal') { if (!await q.one(`update deals set status = 'Won', lost_reason = null, closed_at = case when status = 'Won' then closed_at else now() end, updated_at = now() where id = $1 returning id`, [x.ref])) fail(409, 'It is gone') }
     else {
       const c = await q.one('select * from campaigns where id = $1 for update', [x.ref]); if (!c) return fail(409, 'It is gone'); if (c.status !== 'Draft') return;
-      const when = o.when && +new Date(o.when) > Date.now() ? new Date(o.when) : null, n = when ? (await audience(q, c.audience, c.channel)).length : await fill(q, a, c);
+      const when = o.when && +new Date(o.when) > Date.now() ? new Date(o.when) : null, n = when ? (await getters(q, c)).length : await fill(q, a, c);
       if (n > x.size * 1.1 + 5) fail(409, 'The campaign now reaches many more people than when it was asked'); if (!n) fail(409, 'Nobody gets this campaign any more');
       await q.all(`update campaigns set status = $2, send_at = coalesce($3, now()), next_at = coalesce($3, now()), started_at = case when $3::timestamptz is null then now() end where id = $1`, [c.id, when ? 'Scheduled' : 'Sending', when]);
     }

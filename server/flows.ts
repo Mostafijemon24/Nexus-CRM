@@ -19,6 +19,8 @@ type Log = { status: 'Done' | 'Waiting' | 'Skipped' | 'Failed'; text: string; me
 type Result = { log?: Log; next?: string | null; wait?: any; wake?: Date; stop?: string; data?: object };
 const SYS = { scope: 'system' } as const, MAX_STEPS = 500, UNIT: Record<string, number> = { minutes: 1, hours: 60, days: 1440, weeks: 10080 };
 const mins = (w: any) => Math.max(0, Math.min(Number(w?.n) || 0, 100000)) * (UNIT[w?.u] || 1440);
+/** What modules add. SAME: a start under another name, for one channel. SEEN: reads more about an event before anybody looks at it. FACTS: things a condition can ask. WAITS: kinds of waiting. */
+export const SAME: Record<string, { t: string; channel?: string; fits?: (n: any, d: any) => boolean }> = {}, SEEN: ((q: Q, kind: string, d: any, contact: string) => Promise<void>)[] = [], FACTS: Record<string, (c: { q: Q; at: At; r: any }) => Promise<string[]>> = {}, WAITS: Record<string, (c: any) => Promise<any>> = {};
 export const BRANCH = new Set(['if', 'split', 'loop', 'ai_if']), SENDS = new Set(['sms', 'email']);
 
 /* ---- The plan ---- */
@@ -28,12 +30,14 @@ export { STARTS };
 export const CLOCK = new Set(['date', 'schedule', 'quiet', 'stale']);
 /** A row of emails is the same thing as waiting and sending, one after the other. */
 export const asFlow = (kind: string, d: any): Doc => kind === 'emails' ? { trig: d.trig || [], set: d.set || {}, nodes: (d.mails || []).flatMap((m: any) => [...(m.wait?.k === 'before' || m.wait?.k === 'after' ? [{ id: m.id + '-w', t: 'wait', k: 'date', field: 'appointment', side: m.wait.k, n: m.wait.n, u: m.wait.u, late: 'skip' }] : Number(m.wait?.n) > 0 ? [{ id: m.id + '-w', t: 'wait', k: 'time', n: m.wait.n, u: m.wait.u }] : []), { id: m.id, t: 'email', subject: m.subject, body: m.body, design: m.design }]) } : { trig: d.trig || [], nodes: d.nodes || [], set: d.set || {} };
-type Place = { node: Node; list: Node[]; i: number; up: Node | null; side: 'yes' | 'no' | '' };
-const index = (d: Doc) => { const m = new Map<string, Place>(), walk = (list: Node[], up: Node | null, side: Place['side']) => list.forEach((node, i) => { m.set(node.id, { node, list, i, up, side }); if (node.yes) walk(node.yes, node, 'yes'); if (node.no) walk(node.no, node, 'no') }); walk(d.nodes, null, ''); return m };
+type Place = { node: Node; list: Node[]; i: number; up: Node | null; side: string };
+/** The rows inside a step: yes and no, or one for each answer. */
+const inner = (n: Node): [string, Node[]][] => [...(n.yes ? [['yes', n.yes]] : []), ...(n.no ? [['no', n.no]] : []), ...(n.ways && (n.t !== 'wait' || n.k === 'answer') ? Object.entries(n.ways).filter(x => Array.isArray(x[1])) : [])] as [string, Node[]][];
+const index = (d: Doc) => { const m = new Map<string, Place>(), walk = (list: Node[], up: Node | null, side: Place['side']) => list.forEach((node, i) => { m.set(node.id, { node, list, i, up, side }); for (const [k, l] of inner(node)) walk(l, node, k) }); walk(d.nodes, null, ''); return m };
 export const every = (d: Doc) => [...index(d).values()].map(p => p.node);
 /** The step after this one: the next in the row, else what follows the fork it is in. The rounds of a loop lead back to the loop. */
-const after = (m: Map<string, Place>, id: string, skip = 0): string | null => { let p = m.get(id); while (p) { const n = p.list[p.i + 1 + skip]; if (n) return n.id; if (!p.up) return null; if (p.up.t === 'loop' && p.side === 'yes') return p.up.id; skip = 0; p = m.get(p.up.id) } return null };
-const waits = (n: Node) => n.t === 'wait' && n.k === 'event' ? [n.ev] : n.t === 'goal' ? [n.ev] : [];
+export const after = (m: Map<string, Place>, id: string, skip = 0): string | null => { let p = m.get(id); while (p) { const n = p.list[p.i + 1 + skip]; if (n) return n.id; if (!p.up) return null; if (p.up.t === 'loop' && p.side === 'yes') return p.up.id; skip = 0; p = m.get(p.up.id) } return null };
+const waits = (n: Node) => n.t === 'wait' && n.k === 'answer' ? ['replied'] : (n.t === 'wait' && n.k === 'event') || n.t === 'goal' ? [STARTS[n.ev] || n.ev] : [];
 /** What an automation wants to hear about. inside: only what matters to people who are already on their way. */
 export const listens = (d: Doc, inside = false) => [...new Set([...(inside ? [] : d.trig.map(t => STARTS[t.t]).filter(Boolean) as string[]), ...every(d).flatMap(waits), ...(d.set.stop_reply ? ['replied'] : []), ...(d.set.stop_book ? ['booked'] : []), 'moved', 'visit'])];
 
@@ -55,7 +59,7 @@ export async function refresh(q: Q, id: string) {
 const list = (v: unknown) => (Array.isArray(v) ? v : String(v ?? '').split(',')).map(x => String(x).trim().toLowerCase()).filter(Boolean);
 /** Whether something that happened is what this start is waiting for. An empty choice means any. */
 export function fits(n: Node, kind: string, d: any): boolean {
-  if ((STARTS[n.t] || n.ev || n.t) !== kind) return false; const is = (a: unknown, b: unknown) => !a || String(a).toLowerCase() === String(b ?? '').toLowerCase(), words = list(n.words), said = String(d.text || d.url || '').toLowerCase();
+  if ((STARTS[n.t] || n.ev || n.t) !== kind) return false; const same = SAME[n.t]; if (same) { n = { ...n, channel: same.channel || n.channel }; if (same.fits && !same.fits(n, d)) return false } if (n.ours && d.ours && n.ours !== d.ours) return false; const is = (a: unknown, b: unknown) => !a || String(a).toLowerCase() === String(b ?? '').toLowerCase(), words = list(n.words), said = String(d.text || d.url || '').toLowerCase();
   switch (kind) {
     case 'contact_new': return is(n.source, d.source); case 'contact_changed': return !n.field || (d.fields || []).includes(n.field); case 'tag_added': case 'tag_removed': return !n.tag || list(d.tags).includes(String(n.tag).toLowerCase()); case 'opted_out': return is(n.channel, d.channel);
     case 'replied': return is(n.channel, d.channel) && (!words.length || words.some(w => n.exact ? said.trim() === w : said.includes(w))); case 'call': return is(n.status, d.status) && (!n.way || (n.way === 'out') === !!d.out); case 'form': return !n.form || [d.form, d.page].includes(n.form); case 'clicked': return !words.length || words.some(w => said.includes(w));
@@ -80,16 +84,16 @@ const end = (q: Q, id: string, status: string, reason: string | null) => q.all(`
 
 /** One thing that happened: it can stop people, wake them up, take them to a goal, and start new ones. */
 async function onEvent(q: Q, at: At, e: any) {
-  const d = e.data, k = e.kind as string;
+  const d = e.data, k = e.kind as string; for (const f of SEEN) await f(q, k, d, e.contact_id);
   for (const r of await q.all<Run>(`select * from workflow_runs where contact_id = $1 and status = 'Active' and started_at <= $2 for update`, [e.contact_id, e.at])) {
     const doc = await docOf(q, r); if (!doc) { await end(q, r.id, 'Stopped', 'This version is gone'); continue } const mine = d.appointment && r.about === d.appointment;
     if (k === 'replied' && doc.set.stop_reply) { await end(q, r.id, 'Stopped', 'They replied'); continue }
     if (k === 'booked' && doc.set.stop_book && r.about !== d.appointment) { await end(q, r.id, 'Stopped', 'They booked a time'); continue }
     if (k === 'visit' && mine && d.status === 'Cancelled' && doc.set.stop_cancel !== false && r.data.status !== 'Cancelled') { await end(q, r.id, 'Stopped', 'The booking was cancelled'); continue }
-    const m = index(doc), goal = every(doc).find(n => n.t === 'goal' && n.ev === k && fits({ ...n, t: k }, k, d) && n.id !== r.step && !(r.data.goals || []).includes(n.id));
+    const m = index(doc), goal = every(doc).find(n => n.t === 'goal' && STARTS[n.ev] === k && fits({ ...n, t: n.ev }, k, d) && n.id !== r.step && !(r.data.goals || []).includes(n.id));
     if (goal) { await q.all(`update workflow_runs set step = $2, wait = null, wake_at = now(), n = n + 1, data = data || $3 where id = $1`, [r.id, goal.id, { goals: [...(r.data.goals || []), goal.id] }]); await log(q, r, r.n + 1, goal, { status: 'Done', text: 'Reached this goal' }); continue }
     const w = r.wait && r.step ? m.get(r.step)?.node : null; if (!w || r.wait.for === 'window') continue;
-    if (w.k === 'event' && fits({ ...w, t: k }, k, d)) await q.all(`update workflow_runs set wake_at = now(), wait = wait || '{"hit":true}', data = data || $2 where id = $1`, [r.id, d.text ? { text: d.text } : {}]);
+    if ((w.k === 'event' && fits({ ...w, t: w.ev }, k, d)) || (w.k === 'answer' && k === 'replied' && (!w.channel || w.channel === d.channel))) await q.all(`update workflow_runs set wake_at = now(), wait = wait || '{"hit":true}', data = data || $2 where id = $1 and not wait ? 'hit'`, [r.id, { ...(d.text ? { text: d.text } : {}), ...(w.k === 'answer' ? { tap: d.tap || '', title: d.title || '' } : {}) }]);
     else if (k === 'moved' && mine && w.k === 'date') await q.all('update workflow_runs set wake_at = now() where id = $1', [r.id]); // the time is worked out again
   }
   const live = await q.all('select id, version from workflows where is_on and deleted_at is null and listens @> array[$1] order by created_at', [k]);
@@ -146,7 +150,7 @@ const money = (s: string) => { const n = Number(s.replace(/[^\d.-]/g, '')); retu
 /** The value of one field in a condition. */
 async function fact(c: Ctx, f: string): Promise<string[]> {
   const { q, r } = c, one = async (sql: string, v: unknown[] = [r.contact_id]) => { const x = await q.one(sql, v); return x ? [String(Object.values(x)[0] ?? '')] : [''] }, yes = async (sql: string, v: unknown[] = [r.contact_id]) => [await q.one(sql, v) ? 'yes' : 'no'];
-  if (f === 'tag') return (await q.one('select tags from contacts where id = $1', [r.contact_id]))!.tags; if (f === 'waited') return [r.data.waited || 'no'];
+  if (FACTS[f]) return FACTS[f](c); if (f === 'tag') return (await q.one('select tags from contacts where id = $1', [r.contact_id]))!.tags; if (f === 'waited') return [r.data.waited || 'no'];
   if (f === 'booked') return yes(`select 1 from appointments where contact_id = $1 and calendar_id is not null and status = 'Confirmed' and starts_at > now()`); if (f === 'replied') return yes(`select 1 from messages where contact_id = $1 and not is_out and channel <> 'Call' and at > $2`, [r.contact_id, r.started_at]);
   if (f === 'visit') return r.data.appointment ? one('select status from appointments where id = $1', [r.data.appointment]) : one('select status from appointments where contact_id = $1 and calendar_id is not null order by starts_at desc limit 1');
   if (f === 'opened' || f === 'clicked') return yes(`select 1 from messages where run_id = $1 and ${f}_at is not null`, [r.id]); if (f === 'no_sms' || f === 'no_email') return yes(`select 1 from contacts where id = $1 and ${f}`);
@@ -180,6 +184,7 @@ const DO: Record<string, (c: Ctx) => Promise<Result>> = {
     return ok('Told ' + l.map(p => p.name).join(', '));
   },
   async wait(c) {
+    if (WAITS[c.n.k]) return await WAITS[c.n.k]!(c);
     const { q, r, n, m } = c, zone = (await q.one('select timezone from accounts where id = $1', [r.account_id]))!.timezone;
     if (r.wait) { // here again: the time is over, or what was awaited has happened
       if (n.k === 'event') return { ...(r.wait.hit ? ok('It happened, so this goes on') : ok('It did not happen in time')), data: { waited: r.wait.hit ? 'yes' : 'no' } };
@@ -227,7 +232,7 @@ const DO: Record<string, (c: Ctx) => Promise<Result>> = {
   },
   async visit({ q, at, r, n }) { const a = r.data.appointment ? await q.one('select * from appointments where id = $1', [r.data.appointment]) : await q.one(`select * from appointments where contact_id = $1 and calendar_id is not null and status = 'Confirmed' order by starts_at > now() desc, abs(extract(epoch from starts_at - now())) limit 1`, [r.contact_id]); if (!a) return skip('There is no booking'); if (!['Confirmed', 'Showed', 'No-show', 'Cancelled'].includes(n.status)) return skip('No status was chosen'); await setStatus(q, at, a as any, n.status, n.tell !== false); return ok('Booking is now: ' + n.status) },
   async talk({ q, r, n }) { await q.all('update conversations set closed = case $2 when $$close$$ then true when $$open$$ then false else closed end, starred = case $2 when $$star$$ then true when $$unstar$$ then false else starred end, unread = case $2 when $$read$$ then 0 when $$unread$$ then greatest(unread, 1) else unread end where contact_id = $1', [r.contact_id, n.do]); return ok('Changed the conversation') },
-  async optout({ q, r, n }) { const c = n.channel === 'Email' ? 'no_email' : 'no_sms'; await q.all(`update contacts set ${c} = $2, updated_at = now() where id = $1`, [r.contact_id, n.do !== 'allow']); return ok(n.do === 'allow' ? 'Messages are allowed again' : 'No more messages of this kind') },
+  async optout({ q, r, n }) { const c = ({ Email: 'no_email', WhatsApp: 'no_wa', Messenger: 'no_dm' } as any)[n.channel] || 'no_sms'; await q.all(`update contacts set ${c} = $2, updated_at = now() where id = $1`, [r.contact_id, n.do !== 'allow']); return ok(n.do === 'allow' ? 'Messages are allowed again' : 'No more messages of this kind') },
   /* Payments. When something goes wrong while sending, the half-made invoice or document goes away again. */
   async invoice({ q, at, r, n, v }) {
     const x = await v(), h = await homeOf(q, at), c = h.profile.currency || 'USD', price = draw.mread(merge(n.amount, x), c), p = isId(n.product) ? await q.one('select id, name, about, price, taxed, currency from products where id = $1 and deleted_at is null', [n.product]) : null; if (!p && !price) return skip('There was no amount'); const est = n.kind === 'Estimate', days = Math.min(Math.max(Number(n.days) || 0, 0), 365);
@@ -256,6 +261,13 @@ export const tagsOf = (v: unknown) => [...new Set((Array.isArray(v) ? v : String
 /** Something for the world outside that is not a message to the customer. The key makes sure it is written down once. */
 export const deliver = (q: Q, at: At, kind: 'mail' | 'webhook', key: string | null, payload: object, o: { run?: string; files?: unknown[] } = {}) => q.one('insert into deliveries (agency_id, account_id, kind, key, payload, run_id, files) values ($1, $2, $3, $4, $5, $6, $7) on conflict (account_id, key) do nothing returning id', [at.agency, at.account, kind, key, payload, o.run || null, o.files?.length ? JSON.stringify(o.files) : null]);
 
+/** A test that only looks: the step is done, what it would have sent is read, and then everything of this step is taken back. */
+async function dry(c: Ctx, work: (c: Ctx) => Promise<Result>): Promise<Result> {
+  const { q, r, n } = c, out = () => q.all(`select id::text, channel, theirs, subject, body, extra from messages where contact_id = $1 and is_out and status in ('Waiting', 'Scheduled')`, [r.contact_id]); if (n.t === 'ai_call') return ok('Would let the AI agent call'); if (n.t === 'manual') return ok('Would put this down for a person to do');
+  const old = new Set((await out()).map(x => x.id)); await q.all('savepoint dry'); const x = await work(c), l = (await out()).filter(m => !old.has(m.id)), far = await q.all(`select payload->>'to' as to, payload->>'url' as url, payload->>'text' as text from deliveries where run_id = $1`, [r.id]), meta = await q.all(`select kind, data->>'text' as text from meta_jobs where run_id = $1`, [r.id]); if (!l.length && !far.length && !meta.length) { await q.all('release savepoint dry'); return x }
+  await q.all('rollback to savepoint dry'); const buttons = (e: any) => (e?.buttons || e?.list?.rows || (e?.link ? [e.link] : [])).map((b: any) => `[${b.title}]`).join(' ');
+  const text = [...l.map(m => `Would send on ${m.channel} to ${m.theirs}: ${[m.subject, m.extra?.template ? `(${m.extra.template.name})` : '', m.body, buttons(m.extra)].filter(Boolean).join(' ')}`), ...far.map(d => d.url ? `Would call ${d.url}` : `Would write to ${d.to}: ${d.text || ''}`), ...meta.map(j => j.kind === 'block' ? 'Would block or unblock this person' : `Would answer the comment: ${j.text}`)].join('\n'); return { ...ok(text), ...(x.next !== undefined ? { next: x.next } : {}) };
+}
 /* ---- On the way ---- */
 type Went = 'again' | 'rests' | 'gone';
 async function step(at: At, id: string): Promise<Went> {
@@ -271,7 +283,7 @@ async function step(at: At, id: string): Promise<Went> {
       if (+o.t > +o.now) { await q.all('update workflow_runs set wake_at = $2, wait = $3 where id = $1', [id, o.t, { for: 'window' }]); return 'rests' }
     }
     if (r.wait?.for === 'window' || r.wait?.for === 'retry') r.wait = null; let vals: Promise<Values> | null = null;
-    const x = await (DO[n.t] || STEPS[n.t] || (async () => skip('This step is not known')))({ q, at, r, n, doc, m, v: () => vals ??= values(q, at, r.contact_id, r.data) });
+    const c: Ctx = { q, at, r, n, doc, m, v: () => vals ??= values(q, at, r.contact_id, r.data) }, work = DO[n.t] || STEPS[n.t] || (async () => skip('This step is not known')), x = r.test && r.data.dry ? await dry(c, work) : await work(c);
     if (x.log) await log(q, r, r.n + 1, n, x.log); const count = r.n + (x.log ? 1 : 0), data = x.data ? { ...r.data, ...x.data } : r.data;
     if (x.wake) { await q.all('update workflow_runs set wake_at = $2, wait = $3, n = $4, data = $5, tries = 0 where id = $1', [id, x.wake, x.wait || {}, count, data]); return 'rests' }
     const next = x.stop ? null : x.next !== undefined ? x.next : after(m, n.id);

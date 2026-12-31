@@ -9,18 +9,22 @@ import { canMail, mail } from './mail.ts';
 import { asHtml, outside, sendMail, type MailLogin } from './mailbox.ts';
 import { channel, queue, secret } from './talk.ts';
 import { e164 } from './twilio.ts';
+import { waFill, waPart, waReach } from './meta/flows-campaign.ts';
 
 const SYS = { scope: 'system' } as const;
 /** So many at a time, so many seconds apart. */
 export const pace = (perHour: number) => { const gap = Math.max(20, Math.ceil(3600 / perHour)); return { gap, n: Math.max(1, Math.round(perHour * gap / 3600)) } };
+/** The people who can get it. */
+export const getters = async (q: Q, c: any): Promise<string[]> => c.channel === 'WhatsApp' ? (await waReach(q, c)).ok : await audience(q, c.audience, c.channel);
 /** Writes down who gets it. From here on the list does not change any more. */
-export async function fill(q: Q, at: At, c: any) { const l = await audience(q, c.audience, c.channel); await q.all('insert into campaign_people (agency_id, account_id, campaign_id, contact_id, n) select $1, $2, $3, x, o from unnest($4::uuid[]) with ordinality as u(x, o) on conflict do nothing', [at.agency, at.account, c.id, l]); return l.length }
+export async function fill(q: Q, at: At, c: any) { if (c.channel === 'WhatsApp') return await waFill(q, at, c); const l = await audience(q, c.audience, c.channel); await q.all('insert into campaign_people (agency_id, account_id, campaign_id, contact_id, n) select $1, $2, $3, x, o from unnest($4::uuid[]) with ordinality as u(x, o) on conflict do nothing', [at.agency, at.account, c.id, l]); return l.length }
 async function part(at: At, id: string) {
   return await tx({ scope: 'account', ...at }, async q => {
     const c = await q.one(`select * from campaigns where id = $1 and status in ('Scheduled', 'Sending') and coalesce(next_at, send_at) <= now() for update skip locked`, [id]); if (!c) return 0;
     const stop = (why: string) => q.all(`update campaigns set status = 'Paused', error = $2 where id = $1`, [id, why]), h = await homeOf(q, at), a = c.audience;
     if (a.from && a.to) { const o = (await q.one('select open_until(now(), 0, $1::jsonb, $2) as t, now() as now', [JSON.stringify(Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map(d => [d, [[a.from, a.to]]]))), h.timezone]))!; if (+o.t > +o.now) { await q.all('update campaigns set next_at = $2 where id = $1', [id, o.t]); return 0 } }
     if (c.status === 'Scheduled') { await fill(q, at, c); await q.all(`update campaigns set status = 'Sending', started_at = coalesce(started_at, now()), error = null where id = $1`, [id]) }
+    if (c.channel === 'WhatsApp') return await waPart(q, at, c, pace(c.per_hour));
     const ch = await channel(q, c.channel === 'SMS' ? 'twilio' : 'email'), nums = c.channel === 'SMS' ? await q.all('select id, phone from numbers where sms order by is_main desc, created_at') : [], from = nums.find(n => n.id === c.number_id) || nums[0]; if (!ch || (c.channel === 'SMS' && !from)) { await stop(c.channel === 'SMS' ? 'Text messages are not connected' : 'Email is not connected'); return 0 }
     // Many failures in a row mean that something is wrong with the connection, not with the people.
     const bad = (await q.one(`select count(*)::int n, count(*) filter (where status = 'Failed')::int f from (select status from messages where campaign_id = $1 and status not in ('Waiting', 'Sending') order by at desc limit 20) x`, [id]))!; if (bad.n >= 20 && bad.f >= 16 && !a.anyway) { await stop('Most of the last messages were not delivered. Look at them before you go on.'); return 0 }

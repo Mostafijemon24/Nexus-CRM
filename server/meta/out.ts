@@ -1,6 +1,6 @@
 // Sending on WhatsApp, Messenger and Instagram. queueNet puts a message in line; the background program sends it with sendNet, like every other message.
 import { tx, type Q } from '../db.ts';
-import { merge, values } from '../fill.ts';
+import { merge, values, type Home } from '../fill.ts';
 import { clean, fileLink, queue, type At, type NewFile } from '../talk.ts';
 import { CLOSED, freeNow, humanNow, isNet, NETS, pageToken, waToken, wayTo, type Net, type Way } from './base.ts';
 import { graph, MetaError } from './graph.ts';
@@ -22,14 +22,14 @@ export function fileAs(net: Net, type: string, size: number): { as: string; why?
   return { as: t.startsWith('image/') ? 'image' : t.startsWith('video/') ? 'video' : t.startsWith('audio/') ? 'audio' : 'file', why: too(25) };
 }
 
-export type Send = { contact: string; net: Net; body?: string; extra?: Extra; files?: NewFile[]; ours?: string | null; user?: string | null; auto?: string | null; when?: Date | null; bulk?: boolean; quiet?: boolean; flow_id?: string | null; step?: string | null; run_id?: string | null; campaign_id?: string | null; reply?: string | null; way?: Way };
+export type Send = { contact: string; net: Net; body?: string; extra?: Extra; files?: NewFile[]; ours?: string | null; user?: string | null; auto?: string | null; when?: Date | null; bulk?: boolean; quiet?: boolean; flow_id?: string | null; step?: string | null; run_id?: string | null; campaign_id?: string | null; variant?: string | null; reply?: string | null; way?: Way };
 /** Puts a message in line. Returns its ID, or why it cannot go out. Text and files are single messages there, so one call can make several; the ID is the first. */
 export async function queueNet(q: Q, at: At, m: Send): Promise<{ id: string } | { why: string }> {
   const w = m.way || await wayTo(q, m.contact, m.net, m.ours); if ('why' in w) return w; const x = m.extra || {}, body = String(m.body || '').trim();
   if (!x.template && !x.comment && !m.when && !freeNow(w) && !(m.user && humanNow(m.net, w))) return { why: CLOSED[m.net] };
   if (body.length > (x.buttons || x.link ? 1024 : MAXLEN[m.net]) || (m.net === 'Instagram' && Buffer.byteLength(body) > 1000)) return { why: `A message on this channel may have ${(x.buttons || x.link ? 1024 : MAXLEN[m.net]).toLocaleString('en-US')} characters` };
   for (const f of m.files || []) { const a = fileAs(m.net, f.type, f.data.length); if (a.why) return { why: a.why } }
-  const base = { contact: m.contact, channel: m.net, ours: w.ours, theirs: w.theirs, user: m.user, auto: m.auto, when: m.when, bulk: m.bulk, quiet: m.quiet, flow_id: m.flow_id, step: m.step, run_id: m.run_id, campaign_id: m.campaign_id, reply: m.reply }, files = m.files || [];
+  const base = { contact: m.contact, channel: m.net, ours: w.ours, theirs: w.theirs, user: m.user, auto: m.auto, when: m.when, bulk: m.bulk, quiet: m.quiet, flow_id: m.flow_id, step: m.step, run_id: m.run_id, campaign_id: m.campaign_id, variant: m.variant, reply: m.reply }, files = m.files || [];
   // WhatsApp shows a text under a picture, a video or a document. Everywhere else the text is a message of its own.
   const under = m.net === 'WhatsApp' && files.length > 0 && body.length <= 1024 && !m.extra && fileAs(m.net, files[0]!.type, 0).as !== 'audio'; let first = '';
   if (!under && (body || m.extra)) first = await queue(q, at, { ...base, body, extra: m.extra || null });
@@ -47,12 +47,12 @@ export function varsOf(parts: any[]): { key: string; name: string; example: stri
 }
 /** The words that somebody sees, for our own list of messages. */
 export function wordsOf(parts: any[], v: Record<string, string>) { const f = (p: any) => String(p.text || '').replace(/\{\{\s*(\w+)\s*\}\}/g, (m, n) => v[`${String(p.type).toLowerCase()}.${n}`] ?? m), g = (t: string) => parts.find(p => String(p.type).toUpperCase() === t), h = g('HEADER'), b = g('BODY'), o = g('FOOTER'); return [h?.text && f(h), b && f(b), o?.text].filter(Boolean).join('\n\n') }
-export type TemplateSend = Omit<Send, 'net' | 'body' | 'extra'> & { template: string; values?: Record<string, string>; data?: any };
+export type TemplateSend = Omit<Send, 'net' | 'body' | 'extra'> & { template: string; values?: Record<string, string>; data?: any; /** the number to use when the person has not written to another one of ours */ prefer?: string | null; home?: Home; /** more names that can stand in the values */ own?: Record<string, string> };
 /** An approved template to one person, with the names and dates filled in. Works at any time. */
 export async function queueTemplate(q: Q, at: At, m: TemplateSend): Promise<{ id: string } | { why: string }> {
   const t = await q.one('select * from wa_templates where id = $1', [m.template]); if (!t) return { why: 'This template is gone' }; if (t.status !== 'APPROVED') return { why: 'WhatsApp has not approved this template' };
-  const w = m.way || await wayTo(q, m.contact, 'WhatsApp', m.ours); if ('why' in w) return w; if (t.kind === 'MARKETING' && w.no_ads) return { why: 'This person has turned off marketing messages from this business in WhatsApp' };
-  const v = await values(q, at, m.contact, m.data || {}), got: Record<string, string> = {}, vars = varsOf(t.parts);
+  const w = m.way || await wayTo(q, m.contact, 'WhatsApp', m.ours || m.prefer); if ('why' in w) return w; if (t.kind === 'MARKETING' && w.no_ads) return { why: 'This person has turned off marketing messages from this business in WhatsApp' };
+  const v = { ...await values(q, at, m.contact, m.data || {}, m.home), ...m.own }, got: Record<string, string> = {}, vars = varsOf(t.parts);
   // WhatsApp refuses empty values, line breaks, tabs and more than four spaces in a row.
   for (const x of vars) { const s = merge(m.values?.[x.key] ?? t.fills?.[x.key] ?? '', v).replace(/[\n\r\t]+/g, ' ').replace(/ {4,}/g, '   ').trim().slice(0, 600); if (!s) return { why: `The value for {{${x.name}}} is empty for this person` }; got[x.key] = s }
   const head = t.parts.find((p: any) => String(p.type).toUpperCase() === 'HEADER'), media = head && ['IMAGE', 'VIDEO', 'DOCUMENT'].includes(String(head.format).toUpperCase()) ? String(head.format).toLowerCase() : null; if (media && !t.asset_id) return { why: 'Choose the picture of this template first' };
@@ -82,7 +82,7 @@ export function waBody(m: { body: string; extra: Extra | null; theirs: string; p
 }
 export function dmBody(net: Net, m: { body: string; extra: Extra | null; user_id: string | null }, free: boolean, file?: { as: string; url: string }): any {
   const x = m.extra || {}, b = x.buttons || x.list?.rows;
-  return { ...(free || x.comment ? { messaging_type: 'RESPONSE' } : { messaging_type: 'MESSAGE_TAG', tag: 'HUMAN_AGENT' }), message: file ? { attachment: { type: file.as, payload: { url: file.url } } } : x.link ? { attachment: { type: 'template', payload: { template_type: 'button', text: m.body.slice(0, 640), buttons: [{ type: 'web_url', url: x.link.url, title: cut(x.link.title, 20) }] } } } : { text: m.body, ...(b?.length ? { quick_replies: b.slice(0, 13).map(r => ({ content_type: 'text', title: cut(r.title, 20), payload: r.id.slice(0, 1000) })) } : {}) } };
+  return { ...(free || x.comment ? { messaging_type: 'RESPONSE' } : { messaging_type: 'MESSAGE_TAG', tag: 'HUMAN_AGENT' }), message: file ? { attachment: { type: file.as, payload: { url: file.url } } } : x.link ? { attachment: { type: 'template', payload: { template_type: 'button', text: m.body.slice(0, 640), buttons: [{ type: 'web_url', url: x.link.url, title: cut(x.link.title, 20) }] } } } : { text: m.body, ...(x.ask === 'phone' && net === 'Facebook' ? { quick_replies: [{ content_type: 'user_phone_number' }] } : b?.length ? { quick_replies: b.slice(0, 13).map(r => ({ content_type: 'text', title: cut(r.title, 20), payload: r.id.slice(0, 1000) })) } : {}) } };
 }
 /** What has to be read from the database before sending: with the tokens. Runs in the scope of the account. */
 export async function readyNet(q: Q, at: At, m: any): Promise<{ way: any; token: string; via: string; parts: any[]; asset: File | null }> {

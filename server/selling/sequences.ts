@@ -7,19 +7,22 @@ import { account, audit, fail, id, isId, limit, maybe, oneOf, text } from '../ht
 import { contactOf, PEOPLE } from '../routes/deals.ts';
 import { channel, queue } from '../talk.ts';
 import { e164 } from '../twilio.ts';
+import { waChoices } from '../meta/flows-campaign.ts';
+import { queueTemplate } from '../meta/out.ts';
 
-type Step = { id: string; t: 'Email' | 'SMS' | 'Call' | 'Task' | 'Wait'; n?: number; unit?: 'hours' | 'days'; subject?: string; body?: string };
-const KINDS = ['Email', 'SMS', 'Call', 'Task', 'Wait'] as const, WORK = JSON.stringify(Object.fromEntries([1, 2, 3, 4, 5].map(d => [d, [['09:00', '17:00']]])));
+type Step = { id: string; t: 'Email' | 'SMS' | 'WhatsApp' | 'Call' | 'Task' | 'Wait'; template?: string; vals?: Record<string, string>; n?: number; unit?: 'hours' | 'days'; subject?: string; body?: string };
+const KINDS = ['Email', 'SMS', 'WhatsApp', 'Call', 'Task', 'Wait'] as const, WORK = JSON.stringify(Object.fromEntries([1, 2, 3, 4, 5].map(d => [d, [['09:00', '17:00']]])));
 const read = (v: unknown): Step[] => (Array.isArray(v) ? v : []).slice(0, 40).map((s: any, i: number) => {
   const t = oneOf(s?.t, KINDS, 'what happens'), k = /^(?!undefined|null)[a-z0-9]{4,12}$/.test(s.id) ? s.id : Math.random().toString(36).slice(2, 10).padEnd(6, '0'), f = 'step' + i;
   if (t === 'Wait') { const n = Number(s.n), unit = s.unit === 'hours' ? 'hours' : 'days'; if (!(Number.isInteger(n) && n >= 1 && n <= (unit === 'days' ? 180 : 72))) fail(400, 'Enter how long to wait', f); return { id: k, t, n, unit } }
+  if (t === 'WhatsApp') return { id: k, t, template: isId(s.template) ? s.template : fail(400, 'Choose a template', f), vals: Object.fromEntries(Object.entries(s.vals || {}).filter(([x]) => /^(header|body|button)\.\w{1,60}$/.test(x)).slice(0, 60).map(([x, y]) => [x, String(y ?? '').slice(0, 600)])) };
   return { id: k, t, ...(t === 'Email' ? { subject: text(s.subject, 'a subject', 200, 1, f) } : {}), body: t === 'Call' ? maybe(s.body, f, 2000) || '' : text(s.body, t === 'Task' ? 'what to do' : 'a message', t === 'SMS' ? 1200 : 10000, 1, f) };
 });
 /** Puts people into a sequence. Whoever is already on the way, was deleted or wants no messages is left out. Returns how many came in. */
 export async function enroll(q: Q, a: At, i: string, ids: string[], by: string | null): Promise<number> {
   const s = await q.one('select * from sequences where id = $1 and deleted_at is null for update', [i]); if (!s) return fail(404, 'Not found'); if (s.status !== 'Active') fail(409, 'Turn this sequence on first');
   const people = s.sender === 'people' ? (await q.all('select distinct user_id from memberships where user_id = any($1::uuid[])', [s.people])).map(x => x.user_id as string) : []; let n = 0;
-  const all = await q.all('select id, owner_id from contacts where id = any($1::uuid[]) and deleted_at is null and not (no_email and no_sms) and not exists (select 1 from sequence_people p where p.sequence_id = $2 and p.contact_id = contacts.id and p.status = $3)', [ids, i, 'Active']);
+  const all = await q.all('select id, owner_id from contacts where id = any($1::uuid[]) and deleted_at is null and not (no_email and no_sms and (no_wa or not $4)) and not exists (select 1 from sequence_people p where p.sequence_id = $2 and p.contact_id = contacts.id and p.status = $3)', [ids, i, 'Active', (s.steps as Step[]).some(x => x.t === 'WhatsApp')]);
   const have = new Map((await q.all(`select user_id, count(*)::int n from sequence_people where sequence_id = $1 and status = 'Active' group by 1`, [i])).map(x => [x.user_id as string, x.n as number]));
   for (const k of all) {
     const who = people.length ? people.includes(k.owner_id) ? k.owner_id : people.reduce((x, y) => (have.get(y) || 0) < (have.get(x) || 0) ? y : x) : k.owner_id || by; if (who) have.set(who, (have.get(who) || 0) + 1);
@@ -36,6 +39,10 @@ async function walk(q: Q, a: At, p: any) {
     if (s.workdays) { const o = (await q.one('select open_until(now(), 0, $1::jsonb, $2) as t, now() as now', [WORK, h.timezone]))!; if (+o.t > +o.now) return void await q.all('update sequence_people set step = $2, next_at = $3 where id = $1', [p.id, n, o.t]) }
     if (!v) { const u = p.user_id ? await q.one('select name, email from users where id = $1', [p.user_id]) : null; v = { ...await values(q, a, k.id, {}, h), sender: u?.name || h.name, sender_email: u?.email || h.profile.email || '' } }
     if (x.t === 'Call' || x.t === 'Task') { const title = x.t === 'Call' ? `Call ${k.name}` : merge(x.body!, v).slice(0, 200); await q.all('insert into tasks (agency_id, account_id, title, note, due_on, assignee_id, contact_id) values ($1, $2, $3, $4, (now() at time zone $5)::date, $6, $7)', [a.agency, a.account, title, x.t === 'Call' ? merge(x.body || '', v) || null : null, h.timezone, p.user_id, k.id]); await log(x, 'Done') }
+    else if (x.t === 'WhatsApp') {
+      if (!await channel(q, 'whatsapp')) return void await q.all(`update sequence_people set step = $2, next_at = now() + interval '1 hour', why = $3 where id = $1`, [p.id, n, 'WhatsApp is not connected']);
+      const m = await queueTemplate(q, a, { contact: k.id, template: x.template!, values: x.vals, own: v, home: h, auto: 'Sequence' }); if ('why' in m) await log(x, 'Skipped', m.why); else { await q.all('update messages set user_id = $2 where id = $1', [m.id, p.user_id]); await log(x, 'Done', null, m.id) }
+    }
     else {
       const sms = x.t === 'SMS', c = await channel(q, sms ? 'twilio' : 'email'), num = sms ? await q.one('select phone from numbers where sms order by is_main desc, created_at limit 1') : null;
       // Without a connection it waits. Everything else about this one person does not hold up the rest.
@@ -61,7 +68,7 @@ export async function sequences(app: FastifyInstance) {
     // People who are on the way stay at the step they were at, also when steps before it are new or gone.
     saved: async (q, _c, i, row, old) => { if (!old) return; const now = JSON.parse(row.steps) as Step[], was = old.steps as Step[]; if (JSON.stringify(now.map(x => x.id)) === JSON.stringify(was.map(x => x.id))) return; const map = was.map((x, n) => { for (let k = n; k < was.length; k++) { const at = now.findIndex(y => y.id === was[k]!.id); if (at >= 0) return at } return now.length }); map.push(now.length); await q.all(`update sequence_people set step = ($2::int[])[least(step, $3) + 1] where sequence_id = $1 and status = 'Active'`, [i, map, was.length]) },
     gone: async (q, c, x) => { team(c); await q.all(`update sequence_people set status = 'Stopped', why = 'The sequence was deleted', ended_at = now() where sequence_id = $1 and status = 'Active'`, [x.id]) },
-    extra: async q => ({ team: await q.all(PEOPLE), email: !!await channel(q, 'email'), sms: !!await channel(q, 'twilio') }) });
+    extra: async q => ({ team: await q.all(PEOPLE), email: !!await channel(q, 'email'), sms: !!await channel(q, 'twilio'), wa: await waChoices(q) }) });
   app.post(B + '/:id/status', async r => { const c = await account(r); team(c); const s = oneOf((r.body as any)?.status, ['Active', 'Paused'] as const, 'a status'); await tx(c.scope, async q => { const x = await q.one('select name, steps from sequences where id = $1 and deleted_at is null for update', [id((r.params as any).id)]); if (!x) return fail(404, 'Not found'); if (s === 'Active' && !x.steps.some((y: Step) => y.t !== 'Wait')) fail(409, 'Add at least one step first'); await q.all('update sequences set status = $2 where id = $1', [(r.params as any).id, s]); await audit(q, r, c.me, s === 'Active' ? 'Turned a sequence on' : 'Paused a sequence', x.name, at(c)) }); return {} });
   app.post(B + '/:id/people', async r => {
     const c = await account(r), ids = (Array.isArray((r.body as any)?.ids) ? (r.body as any).ids : []).filter(isId).slice(0, 1000), i = id((r.params as any).id); if (!ids.length) fail(400, 'Choose at least one contact', 'contact_id'); await limit('sequence:' + c.account.id, 200, 60);

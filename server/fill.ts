@@ -34,6 +34,7 @@ export async function values(q: Q, at: At, contact: string, data: any = {}, home
   Object.assign(v, h.own, { lead_score: String(k.score) }); for (const l of h.tracked || []) v['link:' + l.code] = `${h.base}/l/${l.code}/${who(l.key, contact)}`;
   for (const l of h.links) v['pay_link:' + l.slug] = `${h.base}/pay/${l.slug}`; for (const c of h.calendars) v['booking_link:' + c.slug] = `${h.base}/book/${c.slug}`; flat(k.custom, 'custom.', v); if (data.hook) flat(data.hook, 'hook.', v);
   if (data.entry) { const e = await q.one('select answers, score, total from form_entries where id = $1', [data.entry]); if (e) { for (const a of e.answers) v['answer.' + a.id] = answerText(a.a); v.answers = e.answers.map((a: any) => `${a.q}: ${answerText(a.a)}`).join('\n'); v.score = String(e.score ?? ''); v.total = String(e.total ?? '') } }
+  { const n = await q.one(`select (select phone from wa_numbers order by is_main desc, created_at limit 1) as wa, (select username from net_people where contact_id = $1 and channel = 'Instagram' and username is not null order by in_at desc nulls last limit 1) as ig`, [contact]); v.whatsapp_link = n?.wa ? `https://wa.me/${String(n.wa).replace(/\D/g, '')}` : ''; v.instagram_name = n?.ig ? '@' + n.ig : '' } if (data.answer) v.answer = String(data.answer);
   if (data.text) v.message = String(data.text); if (data.ai) v.ai = String(data.ai); return v;
 }
 const TOKEN = /\{\{\s*([\w.]+(?::[\w-]+)?)\s*(?:\|([^{}]*))?\}\}/g;
