@@ -65,8 +65,8 @@ Meta says that a review takes about 24 hours on average. Business Verification d
 
 | What you see | What to do |
 | --- | --- |
-| "The login of Meta has ended" | Connect again. With your own app: make a new token without expiry |
-| Messages go out but nothing comes in | Settings, WhatsApp, check the connection. For an agency: press the button for the news addresses again, and see that the app is live |
+| "The sign-in at Meta has ended" | Connect again. With your own app: make a new token without expiry |
+| Messages go out but nothing comes in | Settings, WhatsApp, press Refresh and look at the notes at the top. For an agency: press "Set the addresses at Meta" again, and see that the app is live |
 | Error 200 or "no access" | The app has no Advanced Access yet, or the system user lacks the messaging account |
 | A template is refused | The reason stands beside it. Change the text and send it again |
 | Quality is low | Fewer promotions, only to people who asked for them. Answers still go out |

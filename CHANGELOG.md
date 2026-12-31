@@ -2,6 +2,16 @@
 
 The newest version stands at the top. The screen Updates of the platform shows this file.
 
+## 0.8 (2026-12-31)
+- WhatsApp through the official platform of Meta: connected in one window or with an own Meta app, business profile, opening hours, quality and limits, QR codes and links.
+- WhatsApp templates and WhatsApp forms with live preview, sent to Meta for approval from here.
+- Messenger and Instagram in the inbox; comments with private answers and rules; lead forms in ads become contacts.
+- Calls over WhatsApp in the browser.
+- WhatsApp, Messenger and Instagram in campaigns, automations, sequences, AI chat agents, bookings, invoices, reviews, surveys, shop, help desk and the website chat.
+- The app on the phone: bar at the bottom, last seen contents without internet, notifications, check-in at a job, business cards. Project for the App Store and Google Play for the agency and each client.
+- Customers can delete their own account in the portal.
+- A business without an admin of its own: its notices go to the agency.
+
 ## 0.7 (2026-12-31)
 - Funnels, websites, surveys, quizzes, blogs, webinars, QR codes, media storage, online stores, restaurants and events.
 - Courses, communities, certificates, customer portal, loyalty points.

@@ -2,7 +2,7 @@
 
 An all-in-one CRM for agencies and their clients. It runs on your own server, under your own name.
 
-**What works today (steps 1 to 7)**
+**What works today (steps 1 to 8)**
 
 - Three levels: platform owner, agencies, sub-accounts. Each agency has its own address, name, colour and logo, and can use its own domain.
 - Logins with roles, invitations, password reset, two-step login and a list of devices.
@@ -44,10 +44,12 @@ An all-in-one CRM for agencies and their clients. It runs on your own server, un
 - Services, rooms and rentals with deposits, calendars in both directions with Google and Microsoft, goals, commissions, sales sequences, quotes that need approval.
 - Companies, own record types, duplicates, bulk actions with undo, lead scores, visitors of the website, team chat.
 - A power dialer, call scripts, call menus ("press 1 for ..."), and summaries and scores of recorded calls. Managed agents that do a job in the background, a studio for agents, tests for agents, and MCP in both directions.
-- Reports about where leads come from, own reports, 41 ready-made automations, an API with its own reference, webhooks, installable apps, and news for the team.
+- Reports about where leads come from, own reports, ready-made automations, an API with its own reference, webhooks, installable apps, and news for the team.
+- WhatsApp through Meta's official platform, Messenger and Instagram in the same inbox, with AI agents, campaigns and automations; WhatsApp templates and forms; calls over WhatsApp in the browser; comments and their private answers; lead forms in ads that become contacts. Each business connects its own accounts, and Meta approves them: see [docs/META.md](docs/META.md).
+- The app on the phone: it is installed from the browser, opens without internet, and sends notifications. For the App Store and Google Play every agency gets a project with its own name and icon: see [docs/MOBILE.md](docs/MOBILE.md).
 - Audit log. 11 languages, right to left included. Light and dark. Phone and desktop.
 
-The screen "Build progress" inside the CRM shows what comes next.
+What needs an account or an approval from somebody else (Meta, Apple, Google, Twilio, Stripe) works only after you have it. The guides say how.
 
 **Install:** [INSTALL.md](INSTALL.md) (English) or [INSTALL.bn.md](INSTALL.bn.md) (বাংলা).
 
@@ -61,6 +63,8 @@ Node.js 22 (TypeScript runs without a build step), Fastify, PostgreSQL 17 with r
 | `server/` | the API, the worker for backups, messages and mailboxes, one file per area in `routes/` |
 | `server/pay/` | invoices, documents, plans, wallets, licences; `stripe.ts` and `paypal.ts` are the only places that talk to them |
 | `server/people/`, `selling/`, `talk/`, `sites/`, `shop/`, `members/`, `grow/`, `care/`, `report/`, `agencies/` | one folder for each part of the product. `mods/` tells the program what each of them adds: tables for the backup, steps of automations, notices, background work |
+| `server/meta/`, `meta-wa/`, `meta-call/`, `meta-social/` | WhatsApp, Messenger, Instagram; `meta/graph.ts` is the only place that sends for them |
+| `server/mobile/`, `mobile/` | notifications, and the project for the app stores |
 | `server/ai/` | agents, knowledge, prices and limits; `client.ts` is the only place that talks to the AI service |
 | `web/` | screens, styles, fonts, translations in `js/lang/` |
 | `scripts/` | restore the whole system, open a backup file by hand |

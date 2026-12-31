@@ -79,6 +79,14 @@ The sign-in at Google, Microsoft, Meta, LinkedIn, TikTok, X, Pinterest, Threads 
 
 Most of these companies review your program before people outside your own team can connect. That takes days or weeks, so apply early. Until then only the test users you name there can connect.
 
+## WhatsApp, Facebook and Instagram
+
+Meta has to approve your business first. Follow [docs/META.md](docs/META.md) step by step. Your CRM must be reachable on an address with https.
+
+## The app on the phone
+
+Nothing to install on the server: open the CRM on the phone and add it to the home screen. For the app stores see [docs/MOBILE.md](docs/MOBILE.md).
+
 ## Media storage
 
 `MEDIA_QUOTA_MB` in `.env` is the room for each account (2048 without an entry), `MEDIA_FILE_MB` the largest single file (200). Look at the free disk space before you raise them, then run `docker compose up -d`.
