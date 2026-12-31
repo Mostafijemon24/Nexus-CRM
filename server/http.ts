@@ -15,7 +15,7 @@ export type Site = { kind: 'platform' } | { kind: 'agency'; agency: Agency } | {
 export type Me = { id: string; email: string; name: string; is_platform: boolean; lang: string; session: string; step: string };
 export type AccountAccess = { agency: Agency; account: { id: string; name: string; timezone: string; profile: any }; admin: boolean; onlyMine: boolean; me: Me };
 
-export const RESERVED = new Set(['www', 'app', 'api', 'admin', 'mail', 'smtp', 'imap', 'ftp', 'status', 'static', 'cdn', 'assets', 'support', 'help', 'login', 'account', 'billing', 'platform', 'ns1', 'ns2', 'dev', 'test']);
+export const RESERVED = new Set(['www', 'app', 'api', 'admin', 'mail', 'smtp', 'imap', 'ftp', 'status', 'static', 'cdn', 'assets', 'support', 'help', 'login', 'account', 'billing', 'platform', 'ns1', 'ns2', 'dev', 'test', 'video']);
 export const hostOf = (r: FastifyRequest) => String(r.headers.host || '').toLowerCase().replace(/:\d+$/, '').replace(/\.$/, '');
 
 const AG = 'id, name, slug, custom_domain, domain_ok, brand, status';
@@ -55,7 +55,7 @@ export async function platform(r: FastifyRequest) {
 }
 type Gate = 'two' | 'ip' | 'sso' | null;
 /** Login rules that the agency set under Company. */
-const gate = (g: Gate, r: FastifyRequest) => { if (g === 'sso') fail(403, 'Log in with the single sign-on of your company to open this'); if (g) fail(403, g === 'two' ? 'Your agency asks everyone for two-step login. Turn it on under My login.' : `Your agency allows access only from certain places. Your address is ${r.ip}.`) };
+const gate = (g: Gate, r: FastifyRequest) => { if (g === 'sso') fail(403, 'Log in with the single sign-on of your company to open this'); if (g) fail(403, g === 'two' ? 'Your agency asks everyone for two-step login. Turn it on under My profile.' : `Your agency allows access only from certain places. Your address is ${r.ip}.`) };
 /** role: owner or admin manage the agency. Staff may only list and open the sub-accounts they were added to. */
 export async function agency(r: FastifyRequest, staffToo = false) {
   const s = await site(r), m = await me(r); if (s.kind !== 'agency') return fail(404, 'There is nothing at this address');

@@ -1,5 +1,7 @@
 // Bookable services: what they take, who does them, what comes with them, and the public page /meet/<address>. The bookings are normal bookings of one calendar.
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { need } from '../rooms/core.ts';
+import { videoFor } from '../rooms/livekit.ts';
 import { randomBytes } from 'node:crypto';
 import { book, bookingToken, calendar, dayIn, setStatus, slots, tell, tellTeam, type Calendar } from '../calendar.ts';
 import { at, crud, j, type Acc } from '../crud.ts';
@@ -21,7 +23,7 @@ import { local, roomClash, TAKEN } from './rooms.ts';
 
 type Addon = { id: string; name: string; minutes: number; price: number };
 type Service = { id: string; name: string; category: string | null; about: string | null; minutes: number; price: number; currency: string; people: string[]; room_id: string | null; addons: Addon[]; package: boolean; items: string[]; pay_first: boolean };
-const HERE = `(select coalesce(array_agg(distinct m.user_id), '{}') from memberships m where m.user_id = any(x.people))`, COLS = `x.id, x.name, x.category, x.about, x.minutes, x.price, x.currency, ${HERE} as people, x.room_id, x.addons, x.package, x.items, x.pay_first, x.is_on`;
+const HERE = `(select coalesce(array_agg(distinct m.user_id), '{}') from memberships m where m.user_id = any(x.people))`, COLS = `x.id, x.name, x.category, x.about, x.minutes, x.price, x.currency, ${HERE} as people, x.room_id, x.addons, x.package, x.items, x.pay_first, x.is_on, x.video`;
 const whole = (v: unknown, C: string, f: string) => { if (v === '' || v == null) return 0; const n = draw.mread(v, C); return n == null ? fail(400, 'Enter a price', f) : n };
 const mins = (v: unknown, f: string, lo = 5) => { const n = Number(v); return Number.isInteger(n) && n >= lo && n <= 1440 ? n : fail(400, 'Enter how long it takes, in minutes', f) };
 const home = (q: Q) => q.one<{ id: string }>('select id from calendars where services and deleted_at is null and account_id = app_account()').then(x => x ? calendar(q, x.id) : undefined);
@@ -62,7 +64,7 @@ export async function services(app: FastifyInstance) {
       const items = b.package ? (await q.all('select id, minutes from services where id = any($1::uuid[]) and deleted_at is null and not package', [(Array.isArray(b.items) ? b.items : []).filter(isId)])) : []; if (b.package && items.length < 2) fail(400, 'A package needs at least two services', 'items');
       const addons = (Array.isArray(b.addons) ? b.addons : []).slice(0, 20).map((x: any, i: number) => ({ id: /^(?!undefined|null)[a-z0-9]{4,12}$/.test(x.id) ? x.id : randomBytes(4).toString('hex'), name: text(x.name, 'a name for the add-on', 120, 1, 'addon' + i), minutes: x.minutes === '' || x.minutes == null ? 0 : mins(x.minutes, 'addon' + i, 0), price: whole(x.price, C, 'addon' + i) }));
       const room = b.room_id ? isId(b.room_id) && (await q.one('select id from rooms where id = $1 and deleted_at is null', [b.room_id]))?.id || fail(400, 'Choose a room', 'room_id') : null, price = whole(b.price, C, 'price'); if (b.pay_first && !price) fail(400, 'Enter a price first', 'price');
-      await calendarFor(q, at(c), people); return { name: text(b.name, 'name', 120), category: maybe(b.category, 'category', 60), about: maybe(b.about, 'about', 1000), minutes: b.package && (b.minutes === '' || b.minutes == null) ? Math.min(1440, items.reduce((n, x) => n + x.minutes, 0)) : mins(b.minutes, 'minutes'), price, currency: C, people, room_id: room, addons: j(addons), package: !!b.package, items: j(items.map(x => x.id)), pay_first: !!b.pay_first, is_on: b.is_on !== false };
+      await calendarFor(q, at(c), people); return { name: text(b.name, 'name', 120), category: maybe(b.category, 'category', 60), about: maybe(b.about, 'about', 1000), minutes: b.package && (b.minutes === '' || b.minutes == null) ? Math.min(1440, items.reduce((n, x) => n + x.minutes, 0)) : mins(b.minutes, 'minutes'), price, currency: C, people, room_id: room, addons: j(addons), package: !!b.package, items: j(items.map(x => x.id)), pay_first: !!b.pay_first, is_on: b.is_on !== false, video: !!b.video && !!need(await videoFor(at(c))) };
     },
     extra: async (q, c) => ({ team: await q.all(PEOPLE), rooms: await q.all('select id, name from rooms where deleted_at is null order by name'), calendar: linkOf(c, await home(q)), pay: !!(await desks(q)).length, currency: (await homeOf(q, at(c))).profile.currency || 'USD', categories: (await q.all('select distinct category as c from services where deleted_at is null and category is not null order by 1')).map(x => x.c), single: await q.all('select id, name, minutes from services where deleted_at is null and not package order by name') }) });
   /* The team books for a customer */

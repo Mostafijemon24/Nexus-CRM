@@ -10,6 +10,7 @@ import { e164 } from './twilio.ts';
 import { answerText, homeOf, mailOf, merge, values, type At, type Values } from './fill.ts';
 import { setStatus } from './calendar.ts';
 import { gate } from './selling/gate.ts';
+import { BOUGHT, SHOP_IS } from './books/who.ts';
 import { ABOUT, FITS, register, STARTS, STEPS } from './registry.ts';
 
 export type Node = { id: string; t: string; name?: string; yes?: Node[]; no?: Node[]; [k: string]: any };
@@ -133,7 +134,7 @@ async function clocks() {
 /** The people a campaign or a fixed time is for. */
 export async function audience(q: Q, a: any, ch?: 'SMS' | 'Email'): Promise<string[]> {
   const v: unknown[] = [], w = ['c.deleted_at is null'], add = (s: string, x: unknown) => { v.push(x); w.push(s.replaceAll('?', '$' + v.length)) }, tags = (Array.isArray(a?.tags) ? a.tags : []).map(String), not = (Array.isArray(a?.not) ? a.not : []).map(String);
-  if (tags.length) add(a.match === 'all' ? 'c.tags @> ?::text[]' : 'c.tags && ?::text[]', tags); if (not.length) add('not c.tags && ?::text[]', not); if (a?.source) add('c.source = ?', String(a.source)); if (isId(a?.owner)) add('c.owner_id = ?', a.owner);
+  if (tags.length) add(a.match === 'all' ? 'c.tags @> ?::text[]' : 'c.tags && ?::text[]', tags); if (not.length) add('not c.tags && ?::text[]', not); if (a?.source) add('c.source = ?', String(a.source)); if (isId(a?.owner)) add('c.owner_id = ?', a.owner); if (SHOP_IS[a?.shop]) w.push(SHOP_IS[a.shop]!); if (a?.product) add(BOUGHT, String(a.product).slice(0, 200));
   const f = ch === 'SMS' ? `regexp_replace(c.phone, '\\D', '', 'g')` : 'lower(c.email)'; if (ch) w.push(ch === 'SMS' ? `length(${f}) > 6 and not c.no_sms` : `c.email <> '' and not c.no_email`);
   return (await q.all(`select id from (select ${ch ? `distinct on (${f})` : ''} c.id, c.created_at from contacts c where ${w.join(' and ')} ${ch ? `order by ${f}, c.updated_at desc` : ''}) x order by created_at, id`, v)).map(x => x.id);
 }

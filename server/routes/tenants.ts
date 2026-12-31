@@ -8,6 +8,8 @@ import { makeAgency, sendLink, slug } from './auth.ts';
 import { canMail, mail } from '../mail.ts';
 import { backupNow, load } from '../backup/engine.ts';
 import { assign, room } from '../pay/plans.ts';
+import { NOT, rights, tops } from '../profile/base.ts';
+import { readLogin } from '../profile/agency.ts';
 
 const COLOR = /^#[0-9a-f]{6}$/i;
 /** Logos are kept as small PNG, JPG or WEBP pictures. The first bytes must match, so nothing else gets in (SVG can carry scripts). */
@@ -23,7 +25,7 @@ const web = (v: unknown, field: string) => { const s = String(v ?? '').trim(); i
 function brandOf(b: any, old: any) {
   const has = (k: string) => b[k] !== undefined, L = b.login || {}, colour = (v: unknown, f: string) => !v ? null : COLOR.test(String(v)) ? String(v).toLowerCase() : fail(400, 'Choose a colour', f), n = { ...old };
   if (has('sender')) n.sender = maybe(b.sender, 'sender', 80); if (has('support')) n.support = b.support ? email(b.support, 'support') : null; if (has('terms')) n.terms = web(b.terms, 'terms'); if (has('privacy')) n.privacy = web(b.privacy, 'privacy'); if (has('hide')) n.hide = !!b.hide; if (has('join')) n.join = maybe(b.join, 'join', 500);
-  if (has('login')) n.login = { heading: maybe(L.heading, 'heading', 120), text: maybe(L.text, 'text', 500), background: colour(L.background, 'background') }; if (has('css')) n.css = maybe(b.css, 'css', 20000);
+  if (has('login')) n.login = readLogin({ ...old?.login, ...L }); if (has('css')) n.css = maybe(b.css, 'css', 20000);
   if (has('menu')) n.menu = [...new Set((Array.isArray(b.menu) ? b.menu : []).map(String).filter((x: string) => /^[a-z-]{2,30}$/.test(x)))].slice(0, 60);
   if (has('links')) n.links = (Array.isArray(b.links) ? b.links : []).slice(0, 10).map((x: any) => ({ name: text(x?.name, 'a name', 40, 1, 'links'), url: web(x.url, 'links') || fail(400, 'Enter a full web address', 'links') })); return n;
 }
@@ -51,7 +53,7 @@ export default async function (app: FastifyInstance) {
   app.put('/api/agency', async r => {
     const c = await agency(r), b = r.body as any, name = text(b?.name, 'name', 80), color = String(b.color || '#2f5bff'); if (!COLOR.test(color)) fail(400, 'Choose a colour', 'color');
     const brand = { ...brandOf(b, c.agency.brand), color: color.toLowerCase(), logo: b.logo === undefined ? c.agency.brand.logo || null : logo(b.logo) };
-    await tx(c.scope, async q => { await q.all('update agencies set name = $2, brand = $3 where id = $1', [c.agency.id, name, brand]); await audit(q, r, c.me, 'Changed the brand', name, { agency: c.agency.id }) }); return {};
+    await tx(c.scope, async q => { const may = await tops(q), was = c.agency.brand as any; for (const [k, l] of [['brand', ['color', 'logo']], ['login', ['login']], ['css', ['css']]] as const) if (!may[k]) for (const f of l) (brand as any)[f] = was[f] ?? null; await q.all('update agencies set name = $2, brand = $3 where id = $1', [c.agency.id, name, brand]); await audit(q, r, c.me, 'Changed the brand', name, { agency: c.agency.id }) }); return {};
   });
   app.put('/api/agency/slug', async r => {
     const c = await agency(r), s = slug((r.body as any)?.slug); if (c.role !== 'owner') fail(403, 'Only an owner can do this');
@@ -91,7 +93,7 @@ export default async function (app: FastifyInstance) {
   // Sub-account
   const P = ['legal', 'email', 'phone', 'website', 'address', 'city', 'country', 'currency', 'lang'] as const;
   app.get('/api/accounts/:acc/profile', async r => { const c = await account(r); return { name: c.account.name, timezone: c.account.timezone, ...c.account.profile, can: c.admin } });
-  app.put('/api/accounts/:acc/profile', async r => { const c = await account(r, 'admin'), b = r.body as any; await tx(c.scope, async q => { await q.all('update accounts set name = $2, timezone = $3, profile = $4 where id = $1', [c.account.id, text(b?.name, 'business name', 80, 1, 'name'), zone(b.timezone), Object.fromEntries(P.map(k => [k, maybe(b[k], k, 300)]))]); await audit(q, r, c.me, 'Changed the business profile', b.name, { agency: c.agency.id, account: c.account.id }) }); return {} });
+  app.put('/api/accounts/:acc/profile', async r => { const c = await account(r, 'admin'), b = r.body as any; await tx(c.scope, async q => { if (!c.top && !(await rights(q, c.agency.id)).info) fail(403, NOT); await q.all('update accounts set name = $2, timezone = $3, profile = profile || $4 where id = $1', [c.account.id, text(b?.name, 'business name', 80, 1, 'name'), zone(b.timezone), Object.fromEntries(P.map(k => [k, maybe(b[k], k, 300)]))]); await audit(q, r, c.me, 'Changed the business profile', b.name, { agency: c.agency.id, account: c.account.id }) }); return {} });
   app.get('/api/accounts/:acc/audit', async r => { const c = await account(r, 'admin'); return await tx(c.scope, q => q.all('select id, at, who, action, item, host(ip) as ip from audit_log where ($1::bigint is null or id < $1) order by id desc limit 50', [keyset(r)])) });
 
   app.get('/api/accounts/:acc/fields', async r => { const c = await account(r); return await tx(c.scope, q => q.all('select id, key, label, type, options, sensitive, seen_role, seen_by from custom_fields order by position, created_at')) });

@@ -3,6 +3,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import { tx, type Q } from '../db.ts';
 import { urlFor } from '../config.ts';
 import { agencyHost } from '../http.ts';
+import { SERVICES } from '../connections.ts';
 import { t } from '../words.ts';
 
 export type Hipaa = { on: true; forced?: boolean; two: boolean; idle: number; cover: boolean; exports: 'admins' | 'agency' | 'nobody'; per_day: number; baa: 'block' | 'warn'; emergency: boolean; review: number };
@@ -16,7 +17,7 @@ export const PROVIDERS: Record<string, { name: string; gets: string }> = {
 };
 const MAP: [RegExp, string][] = [[/^(google|gr_(business|googleads|search|places|youtube)|gemini)/, 'google'], [/^outlook/, 'microsoft'], [/^(meta|gr_(facebook|metaads|threads)|whatsapp|facebook|instagram)/, 'meta'], [/^twilio/, 'twilio'], [/^agency-mail/, 'sysmail'], [/^email$/, 'mail']];
 export const providerOf = (kind: string) => MAP.find(([r]) => r.test(kind))?.[1] || kind;
-export const nameOf = (p: string) => PROVIDERS[p]?.name || p;
+export const nameOf = (p: string) => PROVIDERS[p]?.name || SERVICES[p]?.name || p;
 /** Why this company may not get data of the account, or null. always: also when the account chose only to be warned. */
 export async function barred(q: Q, account: string, provider: string, always = false): Promise<string | null> {
   const h = await hipaaOf(q, account); if (!h || (h.baa !== 'block' && !always)) return null; return (await q.one('select lw_agreed($1, $2) as ok', [account, provider]))!.ok ? null : `No signed agreement with ${nameOf(provider)} is written down, so it gets no data`;
