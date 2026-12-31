@@ -12,7 +12,7 @@ if(D.shops?.some(s=>s.state==='Importing')&&bkTab()==='Shops'||bkTab()==='Accoun
 ACT.bktab=t=>{ST.tab.bk=t;return render(true)};
 const bkFilter=(ph,l)=>{const s=bkQ();return`<div class="toolbar"><input class="in" type="search" id="bkq" data-in="bkq" placeholder="${ph}" aria-label="${ph}" value="${esc(s.q)}">${l.map(([k,t,o])=>`<select class="in" data-ch="bkf" data-k="${k}" aria-label="${esc(t)}"><option value="">${esc(t)}</option>${o.map(x=>Array.isArray(x)?x:[x,x]).map(([a,b,own])=>`<option value="${esc(a)}" ${own?'data-no-tr':''} ${s[k]===a?'selected':''}>${esc(b)}</option>`).join('')}</select>`).join('')}</div>`};
 let bkT;INPUT.bkq=t=>{bkQ().q=t.value;clearTimeout(bkT);bkT=setTimeout(()=>render(true),250)};CHANGE.bkf=t=>{bkQ()[t.dataset.k]=t.value;return render(true)};
-const bkMore=()=>D.L.rows.length<D.L.total?`<div class="tfoot"><span></span>${btn('Show more',{act:'bkmore'})}</div>`:'';
+const bkMore=()=>(D.L.rows.length<D.L.total)?`<div class="tfoot"><span></span>${btn('Show more',{act:'bkmore'})}</div>`:'';
 ACT.bkmore=async()=>{const r=await get(A(bkUrl())+qs({...bkQ(),offset:D.L.rows.length}));D.L.rows.push(...r.rows);D.L.total=r.total;draw(true)};
 const bkNone=(...a)=>Object.values(bkQ()).some(Boolean)?empty('search','Nothing found','Try another word or take a filter away.'):empty(...a);
 
