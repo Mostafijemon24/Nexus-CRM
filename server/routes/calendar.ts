@@ -96,7 +96,7 @@ export default async function (app: FastifyInstance) {
   /* Public booking page: no login. It can only see one calendar that is turned on, and one booking with its own link. */
   const open = async (r: FastifyRequest, find: string | { account: string }) => {
     const s = await site(r); if (s.kind !== 'agency' || s.agency.status !== 'Active') return fail(404, 'Not found');
-    const acc = typeof find === 'string' ? (await tx({ scope: 'agency', agency: s.agency.id }, q => q.one('select c.account_id as id from calendars c where c.agency_id = $2 and c.slug = $1 and c.is_on and c.deleted_at is null', [find.toLowerCase(), s.agency.id])))?.id : find.account;
+    const acc = typeof find === 'string' ? (await tx({ scope: 'agency', agency: s.agency.id }, q => q.one('select c.account_id as id from calendars c where c.agency_id = $2 and c.slug = $1 and c.is_on and not c.services and c.deleted_at is null', [find.toLowerCase(), s.agency.id])))?.id : find.account;
     const a = acc && await tx({ scope: 'auth' }, q => q.one(`select id, name, timezone, profile from accounts where id = $1 and agency_id = $2 and status = 'Active'`, [acc, s.agency.id])); if (!a) return fail(404, 'Not found');
     return { agency: s.agency, account: a, at: { agency: s.agency.id, account: a.id as string }, scope: { scope: 'account', agency: s.agency.id, account: a.id } as Scope };
   };
