@@ -3,6 +3,7 @@ import { tx, type Q } from './db.ts';
 import { draw, esc } from './draw.ts';
 import { homeOf, liveOf, locale, rtl, type At, type Home } from './fill.ts';
 import { t } from './words.ts';
+import { cookies } from './report/rules.ts';
 
 export const PAGE_CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-src 'self' https://www.youtube-nocookie.com https://player.vimeo.com; form-action 'self'; base-uri 'none'; frame-ancestors *";
 const SAY = ['Back', 'Next', 'Send', 'Choose one', 'Clear', 'Add another', 'Poor', 'Fair', 'Good', 'Great', 'Fill in again', 'Earlier days', 'Later days', 'Looking for free times', 'There are no free times right now.', 'The free times could not be loaded. Please try again later.', 'Please answer this question.', 'Please answer every line.', 'Enter a full email address.', 'Enter a full phone number.', 'Enter a full web address.', 'Enter a number.', 'This number is outside the allowed range.', 'Enter a full date.', 'This code is not valid.', 'Choose one of the answers.', 'A file may have up to 10 MB.', 'This time was just taken. Choose another one.', 'Thank you. We have your answers.', 'There is no connection. Try again in a moment.', 'Too many tries. Wait a few minutes and try again.', 'Some answers need another look.', 'Something went wrong on the server. Try again.', 'This file is too large'];
@@ -23,7 +24,7 @@ export async function drawPage(q: Q, at: At, d: Design, no: number, path: (step:
   }
   const next = no + 1 < doc.steps.length ? path(no + 1) : '', code = (b: any) => `<iframe src="/code/${d.id}/${no}/${encodeURIComponent(b.id)}" title="" sandbox="allow-scripts allow-forms allow-popups" loading="lazy" style="display:block;width:100%;height:${Math.min(3000, Math.max(20, Number(b.h) || 300))}px;border:0"></iframe>`;
   const html = draw.docHTML({ k: 'page', th, s: step.s }, { live: { ...liveOf(h, lang, false), base: '', code } }).replaceAll('href="#next"', next ? `href="${esc(next)}"` : 'href="#"');
-  return shell({ lang, title: meta.title || step.n || h.name, about: meta.about, image: meta.image && /^\/a\//.test(meta.image) ? h.base + meta.image : '', index: meta.index !== false && no === 0, css: `body{background:${th.paper};font-family:${draw.ff(th.ff)}}${draw.RESP}`, body: `<main>${html}</main>`, data: { ref: d.id, step: no, next, after: blocks.length && next ? 'next' : '', forms, words: wordsOf(lang), lang: locale(lang), zone: h.timezone, currency: h.profile.currency || 'USD' } });
+  return await cookies(q, lang, shell({ lang, title: meta.title || step.n || h.name, about: meta.about, image: meta.image && /^\/a\//.test(meta.image) ? h.base + meta.image : '', index: meta.index !== false && no === 0, css: `body{background:${th.paper};font-family:${draw.ff(th.ff)}}${draw.RESP}`, body: `<main>${html}</main>`, data: { ref: d.id, step: no, next, after: blocks.length && next ? 'next' : '', forms, words: wordsOf(lang), lang: locale(lang), zone: h.timezone, currency: h.profile.currency || 'USD' } }));
 }
 export function drawForm(h: Home, f: { id: string; slug: string; name: string; live: any }, inside: boolean) {
   const d = f.live, th = d.th || {}, lang = d.lang || h.lang, bg = /^#[0-9a-f]{6}$/i.test(th.bg || '') ? th.bg : '#eef1ff';

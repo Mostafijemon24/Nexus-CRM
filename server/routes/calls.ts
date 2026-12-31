@@ -2,7 +2,7 @@
 import type { FastifyInstance } from 'fastify';
 import { tx } from '../db.ts';
 import { account, audit, fail, id, isId, maybe } from '../http.ts';
-import { canCall, channel, EMPTY, personFor, secret, touch } from '../talk.ts';
+import { channel, noCall, personFor, secret, touch } from '../talk.ts';
 import { api, e164, hookUrl, identity, recording, spellings, TwilioError, voicePass } from '../twilio.ts';
 import { loginOf } from './channels.ts';
 import { MINE, mineOf, MSG, oneContact, ways } from './inbox.ts';
@@ -23,7 +23,7 @@ export default async function (app: FastifyInstance) {
   /** Writes down the call before it starts. Twilio then asks our server what to do with exactly this one. */
   app.post(K, async r => {
     const c = await account(r), b = r.body as any; return await tx(c.scope, async q => {
-      const w = await ways(q), can = w.numbers.filter((n: any) => n.voice), n = can.find((x: any) => x.id === b?.number_id) || can[0]; if (!n || !w.calls) return fail(409, 'Connect a phone number for calls first'); if (!await canCall(q, c.account.id, (await channel(q, 'twilio'))!)) fail(402, EMPTY); let k: any, to: string | null;
+      const w = await ways(q), can = w.numbers.filter((n: any) => n.voice), n = can.find((x: any) => x.id === b?.number_id) || can[0]; if (!n || !w.calls) return fail(409, 'Connect a phone number for calls first'); const no = await noCall(q, c.account.id, (await channel(q, 'twilio'))!); if (no) fail(402, no); let k: any, to: string | null;
       if (b.contact_id) { k = await oneContact(q, c, id(b.contact_id)); to = e164(k.phone, w.dial); if (!to) return fail(400, 'This contact has no full phone number') }
       else {
         to = e164(b.number, w.dial); if (!to) return fail(400, 'Enter a full phone number with its country code', 'number'); const l = await q.all(`select c.id, ${MINE} as mine from contacts c where deleted_at is null and regexp_replace(phone, '\\D', '', 'g') = any($2)`, [mineOf(c), spellings(to, w.dial)]), hit = l.find(x => x.mine); if (l.length && !hit) fail(409, 'This number belongs to a contact of somebody else on your team', 'number');

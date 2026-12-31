@@ -117,8 +117,8 @@ export async function sendDue() {
   if (!canMail() && !config.test) return void await tx(SYS, q => q.all('delete from booking_mails where send_at < now()'));
   const jobs = await tx(SYS, q => q.all(`update booking_mails set tries = tries + 1, send_at = now() + interval '10 minutes' where id in (select id from booking_mails where send_at <= now() order by send_at limit 20 for update skip locked) returning *`));
   for (const j of jobs) {
-    const at = { agency: j.agency_id, account: j.account_id }, m = await tx({ scope: 'account', ...at }, async q => ({ b: await details(q, j.appointment_id), user: j.to_user && await q.one('select email, lang from users where id = $1', [j.to_user]) }));
-    const b = m.b, team = !!j.to_user, off = !b || (team ? !m.user : !b.email || !b.mails) || (b.status === 'Cancelled') !== /cancelled/.test(j.kind) || (j.kind === 'reminder' && +b.starts_at < Date.now());
+    const at = { agency: j.agency_id, account: j.account_id }, m = await tx({ scope: 'account', ...at }, async q => ({ no: j.kind === 'reminder' && await q.one('select 1 from rp_wishes w join appointments a on a.contact_id = w.contact_id where a.id = $1 and not w.reminders', [j.appointment_id]), b: await details(q, j.appointment_id), user: j.to_user && await q.one('select email, lang from users where id = $1', [j.to_user]) }));
+    const b = m.b, team = !!j.to_user, off = !b || !!m.no || (team ? !m.user : !b.email || !b.mails) || (b.status === 'Cancelled') !== /cancelled/.test(j.kind) || (j.kind === 'reminder' && +b.starts_at < Date.now());
     let sent = off;
     if (!off) {
       const lang = team ? m.user.lang : b.lang, zone = team ? b.timezone : b.guest_zone || b.timezone, url = `${urlFor(agencyHost({ slug: b.ag_slug, custom_domain: b.custom_domain, domain_ok: b.domain_ok }))}/booking/${bookingToken(at, b.id)}`, line = (k: string, v: string | null) => v ? `${t(lang, k)}: ${v}` : null;

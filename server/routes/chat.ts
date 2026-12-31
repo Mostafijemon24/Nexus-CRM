@@ -8,6 +8,7 @@ import { fail, isId, limit, site } from '../http.ts';
 import { agentOn, heard, soon } from '../ai/chat.ts';
 import { clean, personFor, receive } from '../talk.ts';
 import { langOf, t } from '../words.ts';
+import { saw } from '../report/settings.ts';
 
 /** The words in the chat window, in the language of the business. */
 const SAY = ['Write a message', 'Send', 'Close', 'Your name', 'Email or phone', 'Start the chat', 'You are writing with an AI assistant. A person can take over at any time.', 'We answer as soon as we can.', 'Somebody is writing', 'The message was not sent. Try again.', 'Too many tries. Wait a few minutes and try again.', 'Hello! How can we help you?', 'Please enter an email address or a phone number.', 'Chat with us', 'Assistant', 'Team', 'There is no connection. Try again in a moment.'];
@@ -42,7 +43,7 @@ export default async function (app: FastifyInstance) {
       if (!v) {
         const name = clean(b.name, 160).trim(), way = clean(b.way, 254).trim(), isMail = mail.test(way), phone = !isMail && way.replace(/\D/g, '').length > 6 ? way.slice(0, 40) : ''; if (s.conf.chat.ask && !isMail && !phone) fail(400, 'Please enter an email address or a phone number.', 'way');
         const contact = isMail || phone ? (await personFor(q, s.at, { email: isMail ? way.toLowerCase() : undefined, phone: phone || undefined, name, source: 'Website chat' }))! : (await q.one('insert into contacts (agency_id, account_id, name, source) values ($1, $2, $3, $4) returning id', [s.at.agency, s.at.account, name || 'Website visitor', 'Website chat']))!.id as string;
-        fresh = token(); v = await q.one('insert into chat_visitors (agency_id, account_id, contact_id, token, site_id, page, lang) values ($1, $2, $3, $4, $5, $6, $7) returning id, contact_id', [s.at.agency, s.at.account, contact, sha(fresh), s.id, clean(b.page, 500) || null, langOf(b.lang)]);
+        fresh = token(); v = await q.one('insert into chat_visitors (agency_id, account_id, contact_id, token, site_id, page, lang) values ($1, $2, $3, $4, $5, $6, $7) returning id, contact_id', [s.at.agency, s.at.account, contact, sha(fresh), s.id, clean(b.page, 500) || null, langOf(b.lang)]); await saw(q, s.at, contact, 'chat', b.page, b.ref);
       } else await q.all('update chat_visitors set seen_at = now(), page = coalesce($2, page) where id = $1', [v.id, clean(b.page, 500) || null]);
       const m = await receive(q, s.at, { contact: v!.contact_id, channel: 'Chat', visitor: v!.id, body, provider: `chat:${v!.id}:${mark}` }); if (!m) return null; // pressed twice, or sent again after a broken connection
       return await heard(q, s.at, { contact: v!.contact_id, channel: 'Chat', visitor: v!.id });

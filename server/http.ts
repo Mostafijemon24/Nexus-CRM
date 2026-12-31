@@ -75,7 +75,7 @@ export async function account(r: FastifyRequest, need: 'any' | 'admin' = 'any') 
   if (f.a.status !== 'Active' && !top) fail(403, 'This account is suspended');
   guard(r.method, r.url.split('?')[0]!, f.plan.mine, f.plan.above, !!top); await licensed(r);
   const admin = !!top || own!.role === 'admin'; if (need === 'admin' && !admin) fail(403, 'Only an admin of this account can do this');
-  return { me: m, agency: s.agency, account: f.a, admin, top: !!top, onlyMine: !admin && !!own?.only_assigned, scope: { scope: 'account', agency: s.agency.id, account: acc } as Scope };
+  return { me: m, agency: s.agency, account: f.a, admin, top: !!top, onlyMine: !admin && !!own?.only_assigned, scope: { scope: 'account', agency: s.agency.id, account: acc, user: m.id } as Scope };
 }
 
 export const audit = (q: Q, r: FastifyRequest | null, who: { id?: string; name: string } | null, action: string, item = '', at: { agency?: string; account?: string } = {}) =>

@@ -1,6 +1,6 @@
 // The chat window on a client's website. It runs in a frame, knows the visitor by a secret in this browser, and asks for news while it is open.
 (()=>{const C=JSON.parse(document.getElementById('data').textContent),w=s=>C.w[s]||s,K='nexus-chat-'+C.key,root=document.getElementById('chat'),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let mem='',page='',shown=self===top,timer=0,ai=C.ai?true:null,busy=false,known=false,n=0;const L=new Map(),out=[];
+let mem='',page='',from='',shown=self===top,timer=0,ai=C.ai?true:null,busy=false,known=false,n=0;const L=new Map(),out=[];
 const store={get:()=>{try{return localStorage.getItem(K)||mem}catch{return mem}},set:v=>{mem=v;try{localStorage.setItem(K,v)}catch{}}};
 const call=async(m,q,b)=>{let r;try{r=await fetch('/api/public/chat/'+C.key+(q||''),{method:m,headers:{'x-nexus':'1','x-visitor':store.get(),...(b?{'content-type':'application/json'}:{})},body:b?JSON.stringify(b):undefined})}catch{throw Error('There is no connection. Try again in a moment.')}let j={};try{j=await r.json()}catch{}if(!r.ok){const e=Error(j.error||'The message was not sent. Try again.');e.field=j.field;e.status=r.status;throw e}return j};
 // Web addresses become links, everything else stays text.
@@ -17,10 +17,10 @@ const next=()=>{clearTimeout(timer);if(!store.get())return;timer=setTimeout(poll
 const uuid=()=>crypto.randomUUID?crypto.randomUUID():'10000000-1000-4000-8000-100000000000'.replace(/[018]/g,c=>(+c^crypto.getRandomValues(new Uint8Array(1))[0]&15>>+c/4).toString(16));
 let sending=false;const send=async()=>{const t=box.value.trim();if(!t||sending)return;const i=k=>$(`#ask [name=${k}]`)?.value.trim()||'';if($('#ask').firstChild&&!i('way')){err.textContent=w('Please enter an email address or a phone number.');err.hidden=false;$('#ask [name=way]').focus();return}
 const m={id:uuid(),text:t};sending=true;err.hidden=true;out.length=0;out.push(m);box.value='';grow();busy=C.ai&&ai!==false;draw();
-for(let k=0;;k++)try{const j=await call('POST','',{id:m.id,text:t,name:i('name'),way:i('way'),page,lang:navigator.language.slice(0,2),after:last()});out.length=0;take(j);if(ai!==false&&C.ai)busy=true;draw();break}catch(e){if(!e.status&&k<2){await new Promise(r=>setTimeout(r,1500));continue}busy=false;out.length=0;box.value=t;grow();err.textContent=w(e.message);err.hidden=false;draw();if(e.field==='way')$('#ask [name=way]')?.focus();break}
+for(let k=0;;k++)try{const j=await call('POST','',{id:m.id,text:t,name:i('name'),way:i('way'),page,ref:from,lang:navigator.language.slice(0,2),after:last()});out.length=0;take(j);if(ai!==false&&C.ai)busy=true;draw();break}catch(e){if(!e.status&&k<2){await new Promise(r=>setTimeout(r,1500));continue}busy=false;out.length=0;box.value=t;grow();err.textContent=w(e.message);err.hidden=false;draw();if(e.field==='way')$('#ask [name=way]')?.focus();break}
 sending=false;go.disabled=!box.value.trim();box.focus();next()};
 const grow=()=>{box.style.height='auto';box.style.height=Math.min(130,box.scrollHeight+3)+'px';go.disabled=!box.value.trim()};
 box.oninput=grow;box.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send()}};$('form').onsubmit=e=>{e.preventDefault();send()};
 const shut=()=>parent.postMessage({nexus:'close'},'*');$('.x').onclick=shut;addEventListener('keydown',e=>{if(e.key==='Escape'&&self!==top)shut()});
-addEventListener('message',e=>{if(e.source!==parent||!e.data||e.data.nexus!==1)return;shown=!!e.data.shown;page=String(e.data.page||'');if(shown){box.focus();poll()}});document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll()});
+addEventListener('message',e=>{if(e.source!==parent||!e.data||e.data.nexus!==1)return;shown=!!e.data.shown;page=String(e.data.page||'');from=String(e.data.ref||'');if(shown){box.focus();poll()}});document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll()});
 draw();if(store.get())poll(true)})();

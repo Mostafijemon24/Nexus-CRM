@@ -6,6 +6,7 @@ import { tx, type Q, type Scope } from '../db.ts';
 import { account, agencyHost, audit, email, fail, id, isId, limit, maybe, oneOf, site, text, zone } from '../http.ts';
 import { canMail } from '../mail.ts';
 import { langOf } from '../words.ts';
+import { saw, tongue } from '../report/settings.ts';
 import { block, book, bookingToken, calendar, dayIn, details, ics, move, readToken, setStatus, slots, tellTeam, type Calendar } from '../calendar.ts';
 import { contactOf, date, PEOPLE } from './deals.ts';
 
@@ -102,7 +103,7 @@ export default async function (app: FastifyInstance) {
   };
   const bySlug = (q: Q, s: string) => q.one('select id from calendars where slug = $1 and account_id = app_account()', [s.toLowerCase()]).then(x => x ? calendar(q, x.id) : undefined).then(x => x || fail(404, 'This booking page is closed, or the address is wrong'));
   const S = '/api/public/book/:slug';
-  app.get(S, async r => { const s = String((r.params as any).slug), o = await open(r, s); return await tx(o.scope, async q => { const c = await bySlug(q, s); return { name: c.name, about: c.about, place: c.place, minutes: c.minutes, lang: c.lang, phone_needed: c.phone_needed, group: c.kind === 'group', business: o.account.name, phone: o.account.profile?.phone || null, timezone: o.account.timezone, people: (await q.all('select name from users where id = any($1::uuid[]) order by name', [c.people])).map(x => x.name), last: dayIn(new Date(Date.now() + c.ahead_days * 86400_000), o.account.timezone) } }) });
+  app.get(S, async r => { const s = String((r.params as any).slug), o = await open(r, s); return await tx(o.scope, async q => { const c = await bySlug(q, s); return { name: c.name, about: c.about, place: c.place, minutes: c.minutes, lang: await tongue(q, r, c.lang), phone_needed: c.phone_needed, group: c.kind === 'group', business: o.account.name, phone: o.account.profile?.phone || null, timezone: o.account.timezone, people: (await q.all('select name from users where id = any($1::uuid[]) order by name', [c.people])).map(x => x.name), last: dayIn(new Date(Date.now() + c.ahead_days * 86400_000), o.account.timezone) } }) });
   /** Days are asked in the zone of the account, one more on each side, because the visitor may live elsewhere. */
   const range = (z: any) => { const f = date(z.from, 'from'), t = date(z.to, 'to'); if (!f || !t || t < f || +new Date(t) - +new Date(f) > 45 * 86400_000) return fail(400, 'Choose a day'); const by = (d: string, n: number) => new Date(+new Date(d) + n * 86400_000).toISOString().slice(0, 10); return [by(f, -1), by(t, 1)] as const };
   app.get(S + '/times', async r => { const s = String((r.params as any).slug), o = await open(r, s), [f, t] = range(r.query); return await tx(o.scope, async q => await slots(q, await bySlug(q, s), o.account.timezone, f, t, { rules: true })) });
@@ -115,7 +116,7 @@ export default async function (app: FastifyInstance) {
       if (k && await q.one(`select 1 from appointments where contact_id = $1 and calendar_id = $2 and starts_at = $3 and status <> 'Cancelled'`, [k.id, c.id, start])) fail(409, 'You already have a booking at this time', 'start');
       // A visitor cannot change a contact that exists: what they typed is kept with the booking.
       const typed = k ? [name !== k.name && name, phone && phone !== k.phone && phone].filter(Boolean).join(', ') : ''; k ||= await q.one('insert into contacts (agency_id, account_id, name, email, phone, source) values ($1, $2, $3, $4, $5, $6) returning id, name', [o.at.agency, o.at.account, name, mail, phone, 'Booking page']);
-      const a = await book(q, o.at, c, { start, contact: k, source: 'Booking page', guestNote: [typed, maybe(b.note, 'note', 2000)].filter(Boolean).join('\n') || null, lang: langOf(b.lang, c.lang), zone: b.zone ? zone(b.zone) : null, team: true }); return { token: bookingToken(o.at, a.id) };
+      const a = await book(q, o.at, c, { start, contact: k, source: 'Booking page', guestNote: [typed, maybe(b.note, 'note', 2000)].filter(Boolean).join('\n') || null, lang: langOf(b.lang, c.lang), zone: b.zone ? zone(b.zone) : null, team: true }); await saw(q, o.at, k!.id, 'booking', b.page, b.ref); return { token: bookingToken(o.at, a.id) };
     });
   });
   const G = '/api/public/booking/:token';

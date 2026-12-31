@@ -5,8 +5,9 @@ import { open, sign } from './crypto.ts';
 import { api, hookUrl, spellings, TwilioError, type Login } from './twilio.ts';
 import { sendMail, type MailLogin } from './mailbox.ts';
 import { urlFor, baseHost } from './config.ts';
-import { homeOf, mergeHtml, outLink, track } from './fill.ts';
+import { homeOf, mergeHtml, outLink, prefsLink, track } from './fill.ts';
 import { t } from './words.ts';
+import { gate, setOf } from './report/settings.ts';
 
 export type At = { agency: string; account: string };
 export type Channel = { id: string; agency_id: string; account_id: string; kind: 'twilio' | 'email'; config: any; secret_enc: string; hook: string; state: any; error: string | null; checked_at: Date | null; created_at: Date };
@@ -64,14 +65,18 @@ class Stop extends Error {}
 /** When the agency pays for texts and calls, they come out of the wallet of the client. */
 export const EMPTY = 'The wallet is empty. Add money to it first.';
 export const canCall = async (q: Q, account: string, c: { config: any }) => c.config.payer !== 'agency' || !!(await q.one('select wallet_open($1) as ok', [account]))!.ok;
+/** Why no call may start now, or null. */
+export const noCall = async (q: Q, account: string, c: { config: any }) => !await canCall(q, account, c) ? EMPTY : (await q.one(`select rp_over($1, 'calls') as x`, [account]))!.x ? 'The limit for call minutes of this month is reached' : null;
 async function sendOne(m: any) {
   const at = { agency: m.agency_id, account: m.account_id }, acc = { scope: 'account', ...at } as const;
-  const x = await tx(acc, async q => ({ open: m.channel !== 'SMS' || (await q.one('select wallet_open($1) as ok', [at.account]))!.ok, c: await channel(q, m.channel === 'SMS' ? 'twilio' : 'email'), k: await q.one('select no_sms, no_email, deleted_at from contacts where id = $1', [m.contact_id]), files: await q.all('select id, name, type, data from files where message_id = $1 order by created_at, id', [m.id]), home: m.bulk ? await homeOf(q, at) : null, html: m.mail_id ? (await q.one('select html from mail_bodies where id = $1', [m.mail_id]))?.html as string : null }));
+  const x = await tx(acc, async q => ({ g: await gate(q, m), open: m.channel !== 'SMS' || (await q.one('select wallet_open($1) as ok', [at.account]))!.ok, c: await channel(q, m.channel === 'SMS' ? 'twilio' : 'email'), k: await q.one('select no_sms, no_email, deleted_at from contacts where id = $1', [m.contact_id]), files: await q.all('select id, name, type, data from files where message_id = $1 order by created_at, id', [m.id]), home: m.bulk ? await homeOf(q, at) : null, html: m.mail_id ? (await q.one('select html from mail_bodies where id = $1', [m.mail_id]))?.html as string : null }));
+  if (x.g.wait) return void await tx(acc, q => q.all(`update messages set status = 'Waiting', send_at = $2, tries = tries - 1 where id = $1 and status = 'Sending'`, [m.id, x.g.wait])); if (x.g.more) m.body = (m.body || '') + x.g.more;
   let out: { provider: string; segments?: number } | null = null, error: string | null = null, code: string | null = null, again = false;
   try {
     if (!x.c) throw new Stop(m.channel === 'SMS' ? 'Text messages are not connected any more' : 'Email is not connected any more');
     if (!x.open && x.c.config.payer === 'agency') throw new Stop(EMPTY);
     if (!x.k || x.k.deleted_at) throw new Stop('This contact was deleted'); if (m.channel === 'SMS' ? x.k.no_sms : x.k.no_email) throw new Stop(m.channel === 'SMS' ? 'This person has opted out of text messages' : 'This person does not want email');
+    if (x.g.stop) throw new Stop(x.g.stop);
     if (m.channel === 'SMS') { const l: Login = { sid: x.c.config.sid, token: secret(x.c).token }, r = await api(l, 'POST', '/Messages.json', { To: m.theirs, From: m.ours, StatusCallback: hookUrl(x.c.hook, 'status', { m: m.id }), ...(m.body ? { Body: m.body } : {}), ...(x.files.length ? { MediaUrl: x.files.map(f => fileLink(at, f.id)) } : {}) }); out = { provider: r.sid, segments: Number(r.num_segments) || 1 } }
     else out = { provider: await sendMail({ ...x.c.config, password: secret(x.c).password } as MailLogin, { id: m.id, to: m.theirs, subject: m.subject || '', text: m.body, reply: m.reply_to, files: x.files, ...(x.home ? designed(m, x.home, x.html) : {}) }) };
   } catch (e: any) {
@@ -87,7 +92,7 @@ async function sendOne(m: any) {
 }
 /** Emails that were not written by hand to this one person: they carry the design and a link to stop them. */
 function designed(m: any, h: { base: string; lang: string }, html: string | null) {
-  const link = outLink(h.base, m), word = t(h.lang, 'Unsubscribe'); return { html: html ? track(mergeHtml(html, { ...m.vars, unsubscribe_link: link }), h.base, m) : undefined, stop: { link, word } };
+  const link = outLink(h.base, m), word = t(h.lang, 'Unsubscribe'); return { html: html ? track(mergeHtml(html, { ...m.vars, unsubscribe_link: link }), h.base, m) : undefined, stop: { link, word, more: { link: prefsLink(h.base, m), word: t(h.lang, 'Choose what you get') } } };
 }
 /** bulk: campaigns and automations have their own queue, so that thousands of emails never hold up an answer that somebody wrote. */
 export async function sendWaiting(bulk = false) {
@@ -104,3 +109,6 @@ export const closeCalls = () => tx(SYS, q => q.all(`update messages set status =
 
 /** STOP and START, as phone companies ask for. Only when it is the whole message. */
 export const stopWord = (s: string) => { const w = s.trim().toUpperCase().replace(/[.!]+$/, ''); return ['STOP', 'STOPALL', 'UNSUBSCRIBE', 'CANCEL', 'END', 'QUIT', 'REVOKE', 'OPTOUT'].includes(w) ? 'stop' : ['START', 'UNSTOP'].includes(w) ? 'start' : null };
+
+/** The same, with the words that this account added. */
+export const ownStop = async (q: Q, s: string) => stopWord(s) || ((await setOf(q)).rules.stop.some(w => w.toLowerCase() === s.trim().toLowerCase().replace(/[.!]+$/, '')) ? 'stop' : null);
