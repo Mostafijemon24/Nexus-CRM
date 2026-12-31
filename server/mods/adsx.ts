@@ -10,7 +10,7 @@ import tiktok, { tiktokHook } from '../adsx/tiktok.ts';
 import { before, came, setOfAds } from '../adsx/who.ts';
 import { send } from '../meta/flows.ts';
 
-const P = { contact_id: { to: 'contacts', need: true as const } }, NAME: Record<string, string> = { google: 'Google', meta: 'Meta', linkedin: 'LinkedIn', tiktok: 'TikTok' };
+const P = { contact_id: { to: 'contacts', need: true as const } }, NAME: Record<string, string> = { google: 'Google', meta: 'Meta', linkedin: 'LinkedIn', tiktok: 'TikTok', microsoft: 'Microsoft' };
 register({
   parts: { Marketing: ['ax_settings', 'ax_people', 'ax_clicks', 'ax_rules', 'ax_sends', 'ax_audiences', 'ax_members'], Reputation: ['ax_places'] },
   links: { ax_people: P, ax_clicks: P, ax_rules: { stage_id: { to: 'stages' } }, ax_sends: { rule_id: { to: 'ax_rules' }, contact_id: { to: 'contacts' } }, ax_members: { audience_id: { to: 'ax_audiences', need: true }, contact_id: { to: 'contacts' } } },

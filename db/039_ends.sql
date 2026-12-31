@@ -19,3 +19,35 @@ create table expense_files (
 select tenant('expenses'), tenant('expense_files');
 alter table bk_jobs drop constraint bk_jobs_kind_check, add constraint bk_jobs_kind_check check (kind in ('customer', 'product', 'invoice', 'payment', 'sale', 'refund', 'expense'));
 alter table bk_links drop constraint bk_links_kind_check, add constraint bk_links_kind_check check (kind in ('customer', 'product', 'invoice', 'payment', 'credit', 'expense'));
+
+/* Microsoft Advertising beside the other ad networks. Adds a word to a check and keeps what is allowed already. */
+do $$ declare x record; d text; begin
+  for x in select * from (values ('ad_campaigns', 'ad_campaigns_provider_check', 'microsoft'), ('ax_clicks', 'ax_clicks_kind_check', 'msclkid'), ('ax_rules', 'ax_rules_net_check', 'microsoft')) v (t, c, w) loop
+    select pg_get_constraintdef(oid) into strict d from pg_constraint where conname = x.c and conrelid = x.t::regclass; if d not like '%ARRAY[%' then raise exception 'check % has another shape', x.c; end if;
+    execute format('alter table %I drop constraint %I, add constraint %I %s', x.t, x.c, x.c, regexp_replace(d, 'ARRAY\[', 'ARRAY[' || quote_literal(x.w) || '::text, '));
+  end loop;
+end $$;
+
+/* ---- WordPress websites: a price of the agency, and a look from outside ----
+   The price stands with the other prices of the agency (resell.margins and plan_subs.extra), key wp_site: US dollars for one website and one month. */
+alter table usage drop constraint usage_kind_check, add constraint usage_kind_check check (kind in ('sms', 'call', 'email', 'ai', 'voice', 'other', 'whatsapp', 'website'));
+create function wp_price(ag uuid, ac uuid) returns numeric language sql stable security definer set search_path = public as $$
+  select coalesce((select coalesce((s.extra->'margin'->>'wp_site')::numeric, (r.margins->>'wp_site')::numeric) from resell r left join plan_subs s on s.agency_id = r.agency_id and s.account_id = ac where r.agency_id = ag and r.is_on), 0) $$;
+/* One line in the ledger for each website and month. The first one counts only the days that are left of the month. */
+create function wp_book(site uuid) returns boolean language plpgsql security definer set search_path = public as $$
+declare w wh_sites; i uuid; p numeric; name_ text; d date := (now() at time zone 'UTC')::date; m date := date_trunc('month', d)::date; days int := extract(day from (m + interval '1 month' - interval '1 day')); part numeric := 1;
+begin
+  if app_scope() <> 'system' then raise exception 'wrong scope'; end if; select * into w from wh_sites where id = site and parent_id is null and status in ('Online', 'Stopped'); if not found then return false; end if;
+  p := wp_price(w.agency_id, w.account_id); if p <= 0 then return false; end if;
+  if not exists (select 1 from usage where agency_id = w.agency_id and source = 'WordPress' and sid = w.id || ':' || to_char(m - 1, 'YYYY-MM')) then part := (days - extract(day from d) + 1) / days; end if;
+  select name into name_ from accounts where id = w.account_id; p := round(p * part, 2);
+  insert into usage (agency_id, account_id, account_name, at, kind, qty, unit, cost, price, currency, payer, source, sid, ref, note) values (w.agency_id, w.account_id, coalesce(name_, ''), now(), 'website', round(part, 3), 'months', 0, p, 'USD', 'own', 'WordPress', w.id || ':' || to_char(m, 'YYYY-MM'), w.id, left(w.name || ' (' || w.host || ')', 200)) on conflict do nothing returning id into i;
+  if i is null then return false; end if; if p > 0 then perform wallet_put(w.agency_id, w.account_id, 'Used', -p, null, i, null, null); end if; return true;
+end $$;
+revoke all on function wp_price(uuid, uuid), wp_book(uuid) from public; grant execute on function wp_price(uuid, uuid), wp_book(uuid) to nexus_app;
+/* What the CRM itself sees when it opens a website like a visitor. */
+alter table wh_sites add column out_at timestamptz, add column out_ok_at timestamptz, add column out_fails int not null default 0, add column out_error text, add column out_down_at timestamptz;
+alter table wh_days add column out_checks int not null default 0, add column out_fails int not null default 0;
+
+/* Films that are cut from other films: shortened, joined, with a title and a logo on top. */
+alter table md_videos drop constraint md_videos_how_check, add constraint md_videos_how_check check (how in ('ai', 'slides', 'edit'));

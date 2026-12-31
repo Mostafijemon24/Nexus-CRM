@@ -10,11 +10,11 @@ import { DAYS, readBills, summary } from '../pay/usage.ts';
 import { hashOf, needed, newKey, state } from '../pay/licence.ts';
 import { load, SETUP, snapshot } from '../backup/engine.ts';
 
-const KINDS = ['sms', 'call', 'email', 'ai', 'voice', 'other', 'whatsapp'], WA = ['wa_marketing', 'wa_utility', 'wa_authentication', 'wa_service'], DATE = /^\d{4}-\d\d-\d\d$/;
+const KINDS = ['sms', 'call', 'email', 'ai', 'voice', 'other', 'whatsapp', 'website'], WA = ['wp_site', 'wa_marketing', 'wa_utility', 'wa_authentication', 'wa_service'], DATE = /^\d{4}-\d\d-\d\d$/;
 const whole = (v: unknown, f: string, max = 1e9) => { if (v === null || v === undefined || v === '') return null; const n = Number(v); return Number.isInteger(n) && n >= 0 && n <= max ? n : fail(400, 'Enter a whole number', f) }, num = (v: unknown, f: string, max = 1e6) => { const n = Number(v); return Number.isFinite(n) && n >= 0 && n <= max ? n : fail(400, 'Enter a number', f) };
 const range = (r: FastifyRequest) => { const p = r.query as any, now = new Date().toISOString(), from = DATE.test(p.from) ? p.from as string : now.slice(0, 8) + '01', to = DATE.test(p.to) ? p.to as string : now.slice(0, 10); return { from, to } };
-/** wa_...: the price of the agency for one delivered WhatsApp message, in US dollars. Meta sends its own bill to the business. */
-const margins = (v: any) => Object.fromEntries([...KINDS.filter(k => k !== 'whatsapp'), ...WA].filter(k => v?.[k] !== undefined && v[k] !== null && v[k] !== '').map(k => [k, num(v[k], k, k === 'email' ? 1000 : 20)]));
+/** wp_site: what one hosted website costs in a month, in US dollars. wa_...: the price of the agency for one delivered WhatsApp message, in US dollars. Meta sends its own bill to the business. */
+const margins = (v: any) => Object.fromEntries([...KINDS.filter(k => k !== 'whatsapp' && k !== 'website'), ...WA].filter(k => v?.[k] !== undefined && v[k] !== null && v[k] !== '').map(k => [k, num(v[k], k, k === 'email' || k === 'wp_site' ? 1000 : 20)]));
 const PC = 'p.id, p.name, p.about, p.currency, p.month, p.year, p.features, p.limits, p.credit::float8 as credit, p.trial, p.card_first, p.snapshot_id, p.is_public, p.position';
 const PAY = 'id, name, what, amount, currency, status, url, live, at';
 

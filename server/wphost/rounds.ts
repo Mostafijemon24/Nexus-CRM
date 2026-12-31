@@ -4,9 +4,10 @@ import { readdir, rm, stat } from 'node:fs/promises';
 import { mail } from '../mail.ts';
 import { tx } from '../db.ts';
 import { notify } from '../notify.ts';
+import { noteSeen, outside } from '../ends/uptime.ts';
 import { ask, HostError, tmp } from './client.ts';
 import { dropCopy, dropRefs, sendCopies } from './copies.ts';
-import { atOf, begin, ensureLocal, follow, go, held, link, NEWS, say, serverOf, SYS, usable, type Row } from './core.ts';
+import { atOf, begin, ensureLocal, follow, go, held, link, NEWS, say, serverOf, SYS, url, usable, type Row } from './core.ts';
 import { moveIn } from './move.ts';
 import { leads } from './routes.ts';
 
@@ -28,9 +29,11 @@ export async function servers() {
 /** Every five minutes. The first miss is only written down, the second one is news. */
 export async function look() {
   await each(await all<Row>(`select * from wh_sites w where status = 'Online' and (checked_at is null or checked_at < now() - interval '5 minutes') and not exists (select 1 from wh_jobs j where j.site_id = w.id and j.status = 'Running') order by checked_at nulls first limit 200`), 5, async s => {
-    let x: any = { ok: false, ms: 0, status: 0 }; try { x = await say(s, 'GET', '/check', undefined, 40_000) } catch (e) { if (!(e instanceof HostError)) throw e; if (e.status === 404) x.lost = true }
+    let x: any = { ok: false, ms: 0, status: 0 }, mute = false; const seen = await outside.visit(url(s.host)); try { x = await say(s, 'GET', '/check', undefined, 40_000) } catch (e) { if (!(e instanceof HostError)) throw e; if (e.status === 404) x.lost = true; else mute = true }
+    // The server did not say anything, but a visitor gets the website: then it is not down.
+    if (mute && seen?.ok) x = { ok: true, ms: 0, status: 200, by: 'visit' };
     await tx(SYS, async q => {
-      const w = await q.one<Row>('update wh_sites set checked_at = now(), fails = case when $2 then 0 else fails + 1 end where id = $1 returning *', [s.id, x.ok]); if (!w) return; await q.all('insert into wh_days (site_id, agency_id, account_id, day, checks, fails, ms) values ($1, $2, $3, current_date, 1, $4, $5) on conflict (site_id, day) do update set checks = wh_days.checks + 1, fails = wh_days.fails + excluded.fails, ms = wh_days.ms + excluded.ms', [s.id, s.agency_id, s.account_id, x.ok ? 0 : 1, x.ok ? Math.round(x.ms) : 0]);
+      const w = await q.one<Row>('update wh_sites set checked_at = now(), fails = case when $2 then 0 else fails + 1 end where id = $1 returning *', [s.id, x.ok]); if (!w) return; await q.all('insert into wh_days (site_id, agency_id, account_id, day, checks, fails, ms) values ($1, $2, $3, current_date, 1, $4, $5) on conflict (site_id, day) do update set checks = wh_days.checks + 1, fails = wh_days.fails + excluded.fails, ms = wh_days.ms + excluded.ms', [s.id, s.agency_id, s.account_id, x.ok ? 0 : 1, x.ok ? Math.round(x.ms) : 0]); await noteSeen(q, s, seen, { inside: x.ok, kind: NEWS, go: go(s) });
       if (!x.ok && w.fails === 2) { await q.all('update wh_sites set down_at = now() where id = $1', [s.id]); if (!s.parent_id) await notify(q, atOf(s), { kind: NEWS, title: 'A website does not answer', text: `${s.name} (${s.host})${x.status ? ` · ${x.status}` : ''}`, go: go(s) }) } else if (x.ok && s.down_at) { await q.all('update wh_sites set down_at = null where id = $1', [s.id]); if (!s.parent_id) await notify(q, atOf(s), { kind: NEWS, title: 'A website answers again', text: `${s.name} (${s.host})`, go: go(s) }) }
     });
   });
@@ -67,7 +70,10 @@ export async function leave() {
     } catch (e: any) { await all('update wh_gone set error = $2 where ref = $1', [g.ref, String(e.message).slice(0, 300)]); throw e }
   });
 }
+/** What an agency takes for each website and month. The first day is free of it: a website that was made by mistake costs nothing. */
+export async function fees() { for (const s of await all(`select w.id from wh_sites w join resell r on r.agency_id = w.agency_id and r.is_on where w.parent_id is null and w.status in ('Online', 'Stopped') and w.created_at < now() - interval '1 day' and wp_price(w.agency_id, w.account_id) > 0 and not exists (select 1 from usage u where u.agency_id = w.agency_id and u.source = 'WordPress' and u.sid = w.id || ':' || to_char(now() at time zone 'UTC', 'YYYY-MM')) order by w.created_at limit 1000`)) await quiet('price', () => all('select wp_book($1)', [s.id])) }
 export async function hourly() {
+  await quiet('prices', fees);
   for (const b of await all(`select b.*, w.ref, w.server_id from wh_backups b join wh_sites w on w.id = b.site_id where b.status <> 'Running' and ((b.kind = 'Daily' and b.created_at < now() - w.keep_days * interval '1 day' and exists (select 1 from wh_backups n where n.site_id = w.id and n.status = 'Completed' and n.created_at > b.created_at)) or (b.kind = 'Before a change' and b.created_at < now() - interval '7 days')) limit 200`)) await quiet('old backup', () => dropCopy(b, b));
   await each(await all(`select h.id, h.host, h.error, w.name, w.agency_id, w.account_id, w.id as site_id, s.url, s.zone, s.is_local from wh_hosts h join wh_sites w on w.id = h.site_id join wh_servers s on s.id = w.server_id where h.ok and not h.is_free and w.status = 'Online' and coalesce(h.checked_at < now() - interval '1 day', true) limit 100`), 5, async h => { const l = await leads(h.host, h); if (!l.here.length) return; await tx(SYS, async q => { await q.all('update wh_hosts set checked_at = now(), error = $2 where id = $1', [h.id, l.ok ? null : 'This address does not lead to the server of the website']); if (!l.ok && !h.error) await notify(q, atOf(h), { kind: NEWS, title: 'The address of a website leads somewhere else', text: `${h.name}: ${h.host}`, go: 'wh-site/' + h.site_id }) }) });
   await all(`update wh_moves set status = 'Failed', error = 'The time for moving is over' where status in ('Waiting', 'Receiving') and until < now()`); await all(`delete from wh_jobs where created_at < now() - interval '90 days'`); await all('delete from wh_days where day < current_date - 400');
