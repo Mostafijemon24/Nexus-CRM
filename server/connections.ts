@@ -1,4 +1,5 @@
 // Logins at outside services. A module says which services it uses with service(); everything else (keys, sign-in, new tokens, errors) happens here.
+import { barred, providerOf } from './law/hipaa.ts';
 import { createHash, createHmac } from 'node:crypto';
 import { config, baseHost, urlFor } from './config.ts';
 import { open, seal } from './crypto.ts';
@@ -76,6 +77,8 @@ export async function askToken(p: Provider, k: { id: string; secret: string }, f
 }
 /** PKCE: made from the state, so nothing has to be stored in between. */
 export const proofOf = (state: string) => createHmac('sha256', config.masterKey).update('proof:' + state).digest('base64url');
+/** Who somebody is at a provider, for a login with OpenID Connect. client: our own ID there, to compare. */
+export async function idToken(q: Q, provider: string, code: string): Promise<any> { const k = await appKeys(q, provider), p = PROVIDERS[provider]!; if (!k) throw new OutError('The keys for this provider are missing'); const t = good(await askToken(p, k, { grant_type: 'authorization_code', code, redirect_uri: back() }), 'The sign-in was not accepted'), x = String(t?.id_token || '').split('.')[1]; if (!x) throw new OutError('The sign-in was not accepted'); return { ...JSON.parse(Buffer.from(x, 'base64url').toString('utf8')), client: k.id } }
 export async function exchange(q: Q, provider: string, code: string, state = '') { const k = await appKeys(q, provider), p = PROVIDERS[provider]!; if (!k) throw new OutError('The keys for this provider are missing'); const t = good(await askToken(p, k, { grant_type: 'authorization_code', code, redirect_uri: back(), ...(p.proof ? { code_verifier: proofOf(state) } : {}) }), 'The sign-in was not accepted'); if (p.long && t?.access_token) { const l = await out(p.long(t.access_token, k)); if (l.ok && l.json?.access_token) { delete t.expires_in; Object.assign(t, l.json) } } if (!t?.access_token && !t?.authed_user) throw new OutError('The sign-in was not accepted'); return life(t) }
 
 export function use(at: At, row: Row | null, secret: any, conf: any = row?.config || {}): Use {
@@ -92,12 +95,13 @@ export function use(at: At, row: Row | null, secret: any, conf: any = row?.confi
 }
 /** The connection of this kind, ready to use, or null when there is none. */
 export async function connection(at: At, kind: string, o: { user?: string | null; id?: string } = {}): Promise<Use | null> {
-  const r = await tx(scope(at), q => q.one<Row>(`select * from connections where kind = $1 and ($2::uuid is null or user_id = $2) and ($3::uuid is null or id = $3) order by created_at limit 1`, [kind, o.user || null, o.id || null])); return r ? use(at, r, secretOf(r)) : null;
+  const r = await tx(scope(at), q => q.one<Row>(`select * from connections where kind = $1 and ($2::uuid is null or user_id = $2) and ($3::uuid is null or id = $3) order by created_at limit 1`, [kind, o.user || null, o.id || null])); if (r && at.account && await tx(scope(at), q => barred(q, at.account!, providerOf(kind)))) return null; return r ? use(at, r, secretOf(r)) : null;
 }
 /** Remembers whether the last work with it went well, so that people see it. */
 export const told = (at: At, id: string, error: string | null, state?: object) => tx(scope(at), q => q.all('update connections set error = $2, checked_at = now(), state = state || $3::jsonb where id = $1', [id, error, JSON.stringify(state || {})]));
 /** Checks a login and keeps it. Connecting the same one again replaces it. */
 export async function keep(at: At, kind: string, secret: any, conf: any, user: string | null) {
+  if (at.account) { const no = await tx(scope(at), q => barred(q, at.account!, providerOf(kind))); if (no) throw new OutError(no) }
   const s = SERVICES[kind]!, tmp = { id: '', kind, config: conf } as Row, u = use(at, tmp, secret, conf), c = await s.check?.(u) || {}, label = String((c as any).label || '').slice(0, 120), full = { ...conf, ...((c as any).config || {}) };
   return await tx(scope(at), async q => { const r = (await q.one(`insert into connections (agency_id, account_id, kind, label, config, secret_enc, user_id, checked_at) values ($1, $2, $3, $4, $5, '', $6, now()) on conflict (agency_id, account_id, kind, user_id, label) do update set config = excluded.config, error = null, checked_at = now() returning id`, [at.agency, at.account || null, kind, label, full, user]))!; await q.all('update connections set secret_enc = $2 where id = $1', [r.id, seal(JSON.stringify(secret), 'connection:' + r.id)]); return { id: r.id as string, label } });
 }

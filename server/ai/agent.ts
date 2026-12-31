@@ -1,5 +1,6 @@
 // What an agent is: its settings, the words it gets, and what it may do. Chat, email, text messages and calls use the same parts.
 import { facts } from '../profile/biz.ts';
+import { ahead, because } from '../meta/touch.ts';
 import { book, calendar, clash, move, setStatus, slots, tellTeam, dayIn } from '../calendar.ts';
 import { tx, type Q } from '../db.ts';
 import { homeOf, type Home } from '../fill.ts';
@@ -27,7 +28,7 @@ export function agentDoc(kind: 'chat' | 'voice', b: any) {
   };
   if (kind === 'chat') return { ...both, on: { sms: yes(b?.on?.sms), email: yes(b?.on?.email), chat: yes(b?.on?.chat, true), wa: yes(b?.on?.wa), fb: yes(b?.on?.fb), ig: yes(b?.on?.ig), tk: yes(b?.on?.tk) }, mode: b?.mode === 'suggest' ? 'suggest' : 'auto', follow: { on: yes(b?.follow?.on), times: num(b?.follow?.times, 1, 5, 1), hours: num(b?.follow?.hours, 1, 336, 24) }, stop_goal: yes(b?.stop_goal), limits: { wait: num(l.wait, 0, 600, 15), max: num(l.max, 1, 100, 20), back: num(l.back, 0, 720, 12) } };
   const v = b?.voice || {}, f = b?.after || {};
-  return { ...both, act: { ...both.act, sms: yes(a.sms, true), transfer: yes(a.transfer), to: ids(a.to, 10), phone: str(a.phone, 40) }, numbers: ids(b?.numbers), when: ['missed', 'always', 'closed'].includes(b?.when) ? b.when as string : 'missed', voice: { lang: str(v.lang, 12) || 'en-US' }, longest: num(b?.longest, 1, 30, 8), say_ai: yes(b?.say_ai, true), record: yes(b?.record), notice: str(b?.notice, 500), machine: str(b?.machine, 600),
+  return { ...both, act: { ...both.act, sms: yes(a.sms, true), transfer: yes(a.transfer), to: ids(a.to, 10), phone: str(a.phone, 40) }, numbers: ids(b?.numbers), wa: (Array.isArray(b?.wa) ? b.wa : []).filter((x: unknown) => typeof x === 'string' && /^\d{3,30}$/.test(x)).slice(0, 20) as string[], wait: num(b?.wait, 5, 40, 20), engine: ['openai', 'gemini'].includes(b?.engine) ? b.engine as string : 'steps', when: ['missed', 'always', 'closed'].includes(b?.when) ? b.when as string : 'missed', voice: { lang: str(v.lang, 12) || 'en-US', name: /^[A-Za-z]{2,30}$/.test(v.name) ? v.name as string : '', own: /^(elevenlabs|deepgram|gemini):[\w-]{2,60}$/.test(v.own) ? v.own as string : '' }, longest: num(b?.longest, 1, 30, 8), say_ai: yes(b?.say_ai, true), record: yes(b?.record), notice: str(b?.notice, 500), machine: str(b?.machine, 600),
     after: { note: yes(f.note, true), tell: ids(f.tell, 20), collect: (Array.isArray(f.collect) ? f.collect : []).map((x: any) => ({ k: str(x?.k, 60), q: str(x?.q, 200) })).filter((x: any) => x.k && x.q).slice(0, 15) as { k: string; q: string }[], flow: isId(f.flow) ? f.flow as string : '' } };
 }
 export type Doc = any;
@@ -125,8 +126,11 @@ export async function run(c: Ctx, name: string, z: any): Promise<string> {
         case 'goal_reached': c.end.goal = true; await note(q, 'Goal reached', str(z.how, 300)); return 'Good. Finish the conversation in a friendly way.';
         case 'no_reply': c.end.quiet = true; return 'Fine.';
         case 'send_text': {
-          const t = str(z.text, 1000); if (!t) return 'Write the message.'; if (c.test) { await note(q, 'Text message', t); return 'Sent. (This is a test, nothing was sent.)' } const k = await q.one('select phone, no_sms from contacts where id = $1', [c.contact]), to = e164(talk?.data?.theirs || k?.phone), n = await pick(q, at, { kind: 'sms', use: 'automations', to, contact: c.contact, asked: talk?.data?.ours, free: true }); if (k?.no_sms) return 'This person does not want text messages.'; if (!to || !n) return 'A text message cannot be sent to this caller.';
-          if (talk && (await q.one(`select count(*)::int n from ai_steps where talk_id = $1 and what = 'Text message'`, [talk.id]))!.n >= 3) return 'Enough text messages were sent in this call.'; await queue(q, at, { contact: c.contact!, channel: 'SMS', body: t, ours: n.phone, theirs: to, auto: 'AI agent' }); await note(q, 'Text message', t); return 'Sent.';
+          const t = str(z.text, 1000); if (!t) return 'Write the message.'; if (c.test) { await note(q, 'Text message', t); return 'Sent. (This is a test, nothing was sent.)' } const k = await q.one('select phone, no_sms from contacts where id = $1', [c.contact]), to = e164(talk?.data?.theirs || k?.phone), n = await pick(q, at, { kind: 'sms', use: 'automations', to, contact: c.contact, asked: talk?.data?.ours, free: true }); 
+          if (talk && (await q.one(`select count(*)::int n from ai_steps where talk_id = $1 and what = 'Text message'`, [talk.id]))!.n >= 3) return 'Enough text messages were sent in this call.';
+          // On WhatsApp when the account has chosen that for this kind of message, as a text message otherwise.
+          const way = await ahead(q, at, c.contact!, 'SMS', { use: 'call_text', subject: 'Text message', text: t, auto: 'AI agent' }); if ('done' in way) { if (way.why) return `The message could not be sent: ${way.why}.`; await note(q, 'Text message', t); return 'Sent on WhatsApp.' }
+          if (k?.no_sms && talk?.data?.via !== 'WhatsApp') return 'This person does not want text messages.'; if ((!to || !n) && talk?.data?.via !== 'WhatsApp') return 'A text message cannot be sent to this caller.'; if (talk?.data?.via === 'WhatsApp') { const s = await (await import('../meta/out.ts')).queueNet(q, at, { contact: c.contact!, net: 'WhatsApp', body: t, auto: 'AI agent' }); if ('why' in s) return `Not sent. ${s.why}.`; await note(q, 'Text message', t); return 'Sent over WhatsApp.' } await queue(q, at, { contact: c.contact!, channel: 'SMS', body: t, ours: n!.phone, theirs: to!, auto: 'AI agent', extra: because('SMS', way.why) }); await note(q, 'Text message', t); return 'Sent.';
         }
         case 'transfer_call': c.end.transfer = true; c.end.say = str(z.say, 600); await note(q, 'Put through to the team'); return 'The caller is being put through.';
         case 'end_call': c.end.hang = true; c.end.say = str(z.say, 600); return 'The call ends after your sentence.';

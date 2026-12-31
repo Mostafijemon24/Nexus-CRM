@@ -21,6 +21,7 @@ export type Phone = { co: Company; at: At; channel: string; hook: string; name: 
 export type Company = {
   key: 'telnyx' | 'plivo' | 'vonage'; name: string; can: Can; /** Languages in which it reads a text aloud, and in which it understands speech. */ speaks: string[]; hears: string[];
   keys: [string, string, boolean, string][]; links: { start: string; keys: string; numbers: string; a2p: string };
+  /** What has to be known or done at the company. */ tips?: string[];
   /** Checks the keys and says whose account it is. */ check: (s: any, x: any) => Promise<{ account: string; name: string; balance: string | null; x?: any }>;
   /** Makes at the company what calls and texts need, and takes it away again. */ setup: (p: Phone) => Promise<{ x: any; s?: any }>; undo: (p: Phone) => Promise<unknown>;
   numbers: (p: Phone) => Promise<Num[]>; take: (p: Phone, n: Num) => Promise<any>; give: (p: Phone, sid: string, before: any) => Promise<unknown>;

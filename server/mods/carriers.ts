@@ -1,5 +1,7 @@
 import { register } from '../registry.ts';
 import '../carriers/telnyx.ts';
+import '../carriers/plivo.ts';
+import '../carriers/vonage.ts';
 import hooks, { callCosts, tidy } from '../carriers/hooks.ts';
 import { agencyServices, carrierRoutes } from '../carriers/routes.ts';
 

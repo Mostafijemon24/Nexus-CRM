@@ -4,6 +4,7 @@ import { homeOf } from '../fill.ts';
 import type { At } from '../talk.ts';
 import { AiError, ask } from './client.ts';
 import { knowledge, search } from './know.ts';
+import { Later } from '../law/tele.ts';
 import { afterCall, dialOut } from './voice.ts';
 
 const SYS = { scope: 'system' } as const;
@@ -23,7 +24,7 @@ async function write(at: At, j: any): Promise<object> {
 async function one(j: any) {
   const at = { agency: j.agency_id, account: j.account_id }, scope = { scope: 'account', ...at } as const; let result: object | null = null, error: string | null = null, again = false;
   try { if (j.kind === 'after') await afterCall(at, j.talk_id); else if (j.kind === 'call') error = await dialOut(at, j); else result = await write(at, j) }
-  catch (e: any) { again = !!e.again && j.tries < 4; error = e instanceof AiError ? e.message : 'The AI could not do this'; if (!(e instanceof AiError)) console.error('AI work:', e.message); if (!again && j.kind === 'after') await afterCall(at, j.talk_id, true).catch(x => console.error('after a call:', x.message)) }
+  catch (e: any) { if (e instanceof Later) return void await tx(scope, q => q.all(`update ai_jobs set status = 'Waiting', tries = tries - 1, error = $3, due_at = $2, lease_until = null where id = $1`, [j.id, e.until, e.message])); again = !!e.again && j.tries < 4; error = e instanceof AiError ? e.message : 'The AI could not do this'; if (!(e instanceof AiError)) console.error('AI work:', e.message); if (!again && j.kind === 'after') await afterCall(at, j.talk_id, true).catch(x => console.error('after a call:', x.message)) }
   await tx(scope, async q => {
     await q.all(`update ai_jobs set status = $2, result = $3, error = $4, due_at = now() + $5 * interval '1 second', lease_until = null where id = $1`, [j.id, again ? 'Waiting' : error ? 'Failed' : 'Done', result, error, again ? [0, 20, 60, 180][j.tries] || 180 : 0]); if (!again && j.run_id) await q.all(`update workflow_runs set wake_at = now() where id = $1 and status = 'Active' and wait->>'job' = $2`, [j.run_id, j.id]);
   });

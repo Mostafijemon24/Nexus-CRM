@@ -28,7 +28,7 @@ export async function carrierRoutes(app: FastifyInstance) {
       const l = await q.all<Channel & { n: number }>(`select c.*, (select count(*) from numbers n where n.channel_id = c.id)::int as n from channels c where kind = 'twilio' or kind like 'phone-%'`), used = new Set((await tx(SYS, q => q.all(`select kind from connections where agency_id = $1 and account_id is null and kind = any($2)`, [c.agency.id, Object.keys(COMPANIES).map(k => k + '-main')]))).map(x => x.kind));
       const mine = (k: string) => { const x = l.find(y => y.company === k); return x ? { name: x.config.name, account: x.config.sid, dial: x.config.dial, error: x.error, numbers: x.n, now: x.kind === 'twilio', shared: !!x.config.shared, since: x.created_at } : null };
       return { able: ABLE, top: c.top, list: [{ key: 'twilio', name: 'Twilio', keys: [], links: { start: 'https://www.twilio.com/console', keys: '', numbers: '', a2p: '' }, can: Object.fromEntries(Object.keys(ABLE).map(k => [k, true])), speaks: null, mine: mine('twilio'), agency: false },
-        ...Object.values(COMPANIES).map(co => ({ key: co!.key, name: co!.name, keys: co!.keys, links: co!.links, can: co!.can, speaks: co!.speaks, hears: co!.hears, mine: mine(co!.key), agency: c.top && used.has(co!.key + '-main') }))] };
+        ...Object.values(COMPANIES).map(co => ({ key: co!.key, name: co!.name, keys: co!.keys, links: co!.links, can: co!.can, tips: co!.tips || [], speaks: co!.speaks, hears: co!.hears, mine: mine(co!.key), agency: c.top && used.has(co!.key + '-main') }))] };
     });
   });
   /** Connects a company, or changes its keys. The keys are tried first. */

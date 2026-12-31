@@ -30,6 +30,8 @@ export const tidy = () => tx({ scope: 'system' }, async q => { await q.all(`dele
 /** One event, through the same steps that a request of Twilio takes. */
 export async function handle(c: Channel, a: Ask, what: string, b: Record<string, string>, z: Record<string, string>, extra: object = {}): Promise<string> {
   const S = { scope: 'account', agency: c.agency_id, account: c.account_id } as const;
+  // A number that was taken away here can still point to us at the company.
+  if (what === 'sms' && !await tx(S, q => q.one('select 1 from numbers where phone = $1 and channel_id = $2', [b.To || '', c.id]))) return '';
   if (what === 'ended') {
     // Not every company says the number of a call when it is started. Then it comes with the first report.
     if (isId(z.m) && b.CallSid) { const m = await tx(S, q => q.one(`update messages set provider_id = coalesce(provider_id, $2), leg_id = coalesce(leg_id, $2) where id = $1 and channel = 'Call' and is_out returning status, provider_id`, [z.m, b.CallSid])); if (m?.status === 'No answer' && m.provider_id === b.CallSid && !OVER.includes(b.CallStatus || '')) await api(loginOf(c), 'POST', `/Calls/${b.CallSid}.json`, { Status: 'canceled' }).catch(() => {}) }

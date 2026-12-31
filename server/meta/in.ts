@@ -13,6 +13,7 @@ import { queueNet, refused } from './out.ts';
 import { commented, leadCame } from './social.ts';
 import { hello } from '../meta-wa/hello.ts';
 import { accountNews } from './whatsapp.ts';
+import { book, oldFile, oldNews, oldPieces } from '../bits/history.ts';
 
 export type News = { id: string; agency_id: string; account_id: string; channel_id: string; what: string; ours: string; body: any; tries: number; at: Date };
 /** Thrown when something has to be looked at again a little later. */
@@ -34,6 +35,7 @@ export function pieces(b: any): { to: string; what: string; ours: string; body: 
       else if (c.field === 'smb_message_echoes') for (const m of v.message_echoes || []) l.push({ to, what: 'wa_echo', ours, body: { m, who: who(m, 'to') } });
       else if (c.field === 'user_preferences') for (const x of v.user_preferences || []) l.push({ to, what: 'wa_wish', ours, body: x });
       else if (c.field === 'user_id_update') for (const x of v.user_id_update || []) l.push({ to, what: 'wa_id', ours, body: x });
+      else if (c.field === 'history' || c.field === 'smb_app_state_sync') l.push(...oldPieces(c.field, v, to));
       else if (c.field === 'calls') l.push({ to, what: 'wa_call', ours, body: v });
       else l.push({ to: String(v.waba_info?.waba_id || to), what: 'wa_account', ours: ours || to, body: { field: c.field, value: v } });
     } else {
@@ -64,7 +66,7 @@ export const ASK: Record<string, (scope: any, n: News) => Promise<Got>> = {};
 /** Fetches files and names before the database is touched. */
 async function before(scope: any, n: News): Promise<Got> {
   if (ASK[n.what]) return ASK[n.what]!(scope, n); const g: Got = { files: [], lost: [] };
-  if (n.what === 'wa' || n.what === 'wa_echo') {
+  if (n.what === 'wa' || n.what === 'wa_echo' || n.what === 'wa_oldfile') {
     const m = n.body.m, k = ['image', 'video', 'audio', 'document', 'sticker'].find(t => m[t]?.id), x = k && m[k]; if (!x) return g; const { token } = await tx(scope, q => waToken(q)), a = await graph(token, String(x.id)).catch(e => { if (e.again) throw e; return null });
     if (!a?.url || Number(a.file_size) > MOST) { g.lost.push(a ? 'too big' : k!); return g } const r = await out(a.url, { headers: { authorization: 'Bearer ' + token }, ms: 90_000 }); if (!r.ok) throw metaError({ message: 'The file could not be fetched', is_transient: true }, r.status);
     const type = String(x.mime_type || a.mime_type || 'application/octet-stream').split(';')[0]!; g.files.push({ name: x.filename || `${k}.${EXT[type] || type.split('/')[1] || 'bin'}`, type, data: r.data });
@@ -134,6 +136,7 @@ export const DO: Record<string, (q: Q, at: At, n: News, g: Got) => Promise<unkno
   async wa_wish(q, _at, n) { const x = n.body; if (x.category === 'marketing_messages') await q.all(`update net_people set no_ads = $3 where channel = 'WhatsApp' and ((theirs = $1 and $1 is not null) or (phone = $2 and $2 is not null))`, [x.user_id || null, plus(x.wa_id), x.value === 'stop']) },
   async wa_id(q, _at, n) { const x = n.body, id = x.user_id || {}; await moved(q, n.ours, id.previous || x.previous_user_id || null, plus(x.wa_id), id.current || (typeof id === 'string' ? id : null), null) },
   async wa_error(q, _at, n) { const e = metaError(n.body); await q.all('update channels set error = $2 where id = $1', [n.channel_id, e.message]) },
+  wa_old: (q, at, n) => oldNews(q, at, n, wordsIn), wa_oldfile: (q, at, n, g) => oldFile(q, at, n, g, wordsIn), wa_book: (q, at, n) => book(q, at, n),
   wa_call: (q, at, n) => callNews(q, at, n), wa_account: (q, at, n) => accountNews(q, at, n), comment: (q, at, n, g) => commented(q, at, n, g.more), lead: (q, at, n, g) => leadCame(q, at, n, g.more),
   async dm(q, at, n, g) {
     const b = n.body, net = b.net as Net, m = b.message, echo = !!m?.is_echo, theirs = String((echo ? b.recipient : b.sender)?.id || ''), when = sec(b.timestamp); if (!theirs || theirs === n.ours) return; if ((await q.one(`select 1 from channels c, jsonb_array_elements(c.config->'pages') p where c.id = $1 and $2 in (p->>'id', p->>'ig') and p->>'messages' = 'false'`, [n.channel_id, n.ours]))) return; // messages are turned off for this page

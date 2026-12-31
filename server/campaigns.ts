@@ -1,4 +1,5 @@
 // Campaigns: one message to many people, at a pace that mailboxes and phone companies accept. And everything that goes to other places: the team's own email, forwarded mail, webhooks.
+import { barred, hipaaOf } from './law/hipaa.ts';
 import { request as https } from 'node:https';
 import { request as http } from 'node:http';
 import { config } from './config.ts';
@@ -11,6 +12,7 @@ import { channel, queue, secret } from './talk.ts';
 import { e164 } from './twilio.ts';
 import { waFill, waPart, waReach } from './meta/flows-campaign.ts';
 import { pick } from './line/pools.ts';
+import { pdfTry } from './bits/pdf.ts';
 
 const SYS = { scope: 'system' } as const;
 /** So many at a time, so many seconds apart. */
@@ -62,15 +64,16 @@ const FORBIDDEN = /^(host|content-length|transfer-encoding|connection|upgrade|ex
 async function one(d: any) {
   const at = { agency: d.agency_id, account: d.account_id }, p = d.payload; let error: string | null = null, gone = false;
   try {
+    const h = await tx({ scope: 'account', ...at }, async q => ({ no: await barred(q, at.account, d.kind === 'webhook' ? 'webhook' : p.forward || (!canMail() && !config.test) ? 'mail' : 'sysmail'), h: await hipaaOf(q, at.account) })); if (h.no) { gone = true; throw new Error(h.no) } if (h.h?.cover && d.kind === 'mail' && (d.run_id || p.forward || /^entry:/.test(d.key || ''))) { p.subject = `You have news in ${p.from || 'your account'}`; p.text = 'Log in to read it.'; delete p.html; delete p.head; d.files = null }
     if (d.kind === 'webhook') {
       const own = Object.fromEntries(String(p.headers || '').split(/\r?\n/).map(l => { const i = l.indexOf(':'); return [l.slice(0, i).trim(), l.slice(i + 1).trim()] }).filter(([k, v]) => k && v && /^[\w-]+$/.test(k) && !FORBIDDEN.test(k))), text = typeof p.body === 'string', body = p.method === 'GET' ? undefined : text ? p.body : JSON.stringify(p.body);
       const r = await call(p.url, { method: p.method, headers: { ...(body === undefined ? {} : { 'content-type': text && !/^\s*[[{]/.test(p.body) ? 'text/plain; charset=utf-8' : 'application/json' }), 'x-nexus-delivery': d.id, ...own }, body }); if (r.status < 200 || r.status > 299) { gone = r.status >= 400 && r.status < 500 && ![408, 425, 429].includes(r.status); throw new Error(`The other side answered with ${r.status}`) }
     } else {
-      const box = await tx({ scope: 'account', ...at }, q => channel(q, 'email')), head = p.head ? `---------- ${p.head.from} ----------\n${p.head.to}\n\n` : '';
+      const box = await tx({ scope: 'account', ...at }, q => channel(q, 'email')), pdf = await pdfTry(at, p.pdf, d.tries), head = p.head ? `---------- ${p.head.from} ----------\n${p.head.to}\n\n` : '';
       if (p.forward || (!canMail() && !config.test)) {
         if (!box) { gone = true; throw new Error('Email is not connected') }
-        await sendMail({ ...box.config, password: secret(box).password } as MailLogin, { id: d.id, to: p.to, subject: p.subject, text: head + p.text, html: p.html ? asHtml(head) + p.html : asHtml(head + p.text), from: p.from, replyTo: p.reply, headers: p.forward ? { 'X-Nexus-Forwarded': '1', 'Auto-Submitted': 'auto-forwarded' } : { 'Auto-Submitted': 'auto-generated' }, files: (d.files || []).map((f: any) => ({ name: f.name, type: f.type, data: Buffer.from(f.data, 'base64') })) });
-      } else if (!await mail(p.to, String(p.subject).replace(/[\r\n]+/g, ' '), p.text, { from: p.from, replyTo: p.reply })) throw new Error('The email could not be sent');
+        await sendMail({ ...box.config, password: secret(box).password } as MailLogin, { id: d.id, to: p.to, subject: p.subject, text: head + p.text, html: p.html ? asHtml(head) + p.html : asHtml(head + p.text), from: p.from, replyTo: p.reply, headers: p.forward ? { 'X-Nexus-Forwarded': '1', 'Auto-Submitted': 'auto-forwarded' } : { 'Auto-Submitted': 'auto-generated' }, files: [...(d.files || []).map((f: any) => ({ name: f.name, type: f.type, data: Buffer.from(f.data, 'base64') })), ...pdf] });
+      } else if (!await mail(p.to, String(p.subject).replace(/[\r\n]+/g, ' '), p.text, { from: p.from, replyTo: p.reply, files: pdf })) throw new Error('The email could not be sent');
     }
   } catch (e: any) { error = String(e.message || 'Unknown problem').slice(0, 300) }
   const wait = gone ? undefined : AGAIN[d.tries - 1];
