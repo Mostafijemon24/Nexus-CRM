@@ -100,7 +100,9 @@ export default async function (app: FastifyInstance) {
   /* Saved replies */
   app.get(S, async r => { const c = await account(r); return await tx(c.scope, q => q.all('select id, name, body from snippets order by lower(name)')) });
   const snippet = (b: any) => [text(b?.name, 'a name', 80, 1, 'name'), text(b.body, 'the text', 5000, 1, 'body')];
+  // Everybody answers with them. Whoever sees only the own contacts uses them, and adds to them, but does not change what others send.
+  const team = async (r: any) => { const c = await account(r); if (c.onlyMine) fail(403, 'You do not have access to this'); return c };
   app.post(S, async r => { const c = await account(r), v = snippet(r.body); return await tx(c.scope, q => q.one('insert into snippets (agency_id, account_id, name, body) values ($1, $2, $3, $4) returning id', [c.agency.id, c.account.id, ...v])) });
-  app.put(S + '/:id', async r => { const c = await account(r), v = snippet(r.body); if (!(await tx(c.scope, q => q.one('update snippets set name = $2, body = $3 where id = $1 returning id', [id((r.params as any).id), ...v])))) fail(404, 'Not found'); return {} });
-  app.delete(S + '/:id', async r => { const c = await account(r); await tx(c.scope, q => q.all('delete from snippets where id = $1', [id((r.params as any).id)])); return {} });
+  app.put(S + '/:id', async r => { const c = await team(r), v = snippet(r.body); if (!(await tx(c.scope, q => q.one('update snippets set name = $2, body = $3 where id = $1 returning id', [id((r.params as any).id), ...v])))) fail(404, 'Not found'); return {} });
+  app.delete(S + '/:id', async r => { const c = await team(r); await tx(c.scope, q => q.all('delete from snippets where id = $1', [id((r.params as any).id)])); return {} });
 }

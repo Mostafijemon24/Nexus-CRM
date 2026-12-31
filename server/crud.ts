@@ -17,7 +17,7 @@ export type Crud = {
   /** Columns that the search box looks into. */ search?: string[];
   /** Name in the address → condition with ? for the value. */ filter?: Record<string, string>;
   /** Who may change it. Reading is open to the team. */ need?: 'any' | 'admin'; /** Who may read it. */ see?: 'any' | 'admin';
-  /** People who only see their own contacts: the column with their number, or 'all' when the list holds nothing about customers. Without it they are refused. */ own?: string;
+  /** People who only see their own contacts: the column with their number, or 'all' when the list holds nothing about customers: they read it and may add to it, but what everybody uses is changed by others. Without it they are refused. */ own?: string;
   /** Deleting only marks it with deleted_at. */ soft?: boolean;
   /** Before deleting. Throw with fail() when it cannot go. */ gone?: (q: Q, c: Acc, row: any) => Promise<unknown>;
   /** After saving, in the same transaction. */ saved?: (q: Q, c: Acc, id: string, row: any, old: any | null, b: any) => Promise<unknown>;
@@ -27,10 +27,11 @@ export type Crud = {
 export function crud(app: FastifyInstance, o: Crud) {
   const B = `/api/accounts/:acc/${o.path}`, log = (q: Q, r: any, c: Acc, did: string, name: unknown) => audit(q, r, c.me, `${did} ${o.what}`, String(name ?? ''), { agency: c.agency.id, account: c.account.id });
   const enter = async (r: any, need: 'any' | 'admin' = 'any') => { const c = await account(r, need); if (c.onlyMine && !o.own) fail(403, 'You do not have access to this'); return c };
+  const shared = (c: Acc) => { if (c.onlyMine && o.own === 'all') fail(403, 'You do not have access to this') };
   const base = (c: Acc) => { const v: unknown[] = [], w = [o.where || 'true']; if (c.onlyMine && o.own !== 'all') { v.push(c.me.id); w.push(`${o.own} = $1`) } return { v, w, add: (sql: string, x: unknown) => { v.push(x); w.push(sql.replaceAll('?', '$' + v.length)) } } };
   const SQL = `select ${o.select || 'x.*'} from ${o.table} x ${o.join || ''}`, show = async (l: any[], q: Q, c: Acc) => { if (!o.show) return l; const z = []; for (const x of l) z.push(await o.show(x, q, c)); return z };
-  const row = async (q: Q, c: Acc, i: string, lock = false) => { const f = base(c); f.add('x.id = ?', i); return await q.one(lock ? `select x.* from ${o.table} x where ${f.w.join(' and ')} for update` : `${SQL} where ${f.w.join(' and ')}`, f.v) || fail(404, 'Not found') };
-  const save = async (r: any, i: string | null) => { const c = await enter(r, o.need), b = r.body || {}; return await tx(c.scope, async q => {
+  const row = async (q: Q, c: Acc, i: string, lock = false) => { const f = base(c); f.add('x.id = ?', i); return await q.one(lock ? `select x.* from ${o.table} x ${o.join || ''} where ${f.w.join(' and ')} for update of x` : `${SQL} where ${f.w.join(' and ')}`, f.v) || fail(404, 'Not found') };
+  const save = async (r: any, i: string | null) => { const c = await enter(r, o.need), b = r.body || {}; if (i) shared(c); return await tx(c.scope, async q => {
     const old = i ? await row(q, c, i, true) : null, d = await o.read(b, q, c, old); if (!i && c.onlyMine && o.own && o.own !== 'all' && o.own.startsWith('x.')) d[o.own.slice(2)] = c.me.id;
     if (!i && (await q.one(`select count(*)::int n from ${o.table}`))!.n >= (o.max || 20000)) fail(409, 'There is no room for more of these');
     const k = Object.keys(d), n = i ? (k.length && await q.all(`update ${o.table} set ${k.map((x, z) => `"${x}" = $${z + 2}`).join(', ')} where id = $1`, [i, ...k.map(x => d[x])]), i) : (await q.one(`insert into ${o.table} (agency_id, account_id${k.map(x => `, "${x}"`).join('')}) values ($1, $2${k.map((_x, z) => `, $${z + 3}`).join('')}) returning id`, [c.agency.id, c.account.id, ...k.map(x => d[x])]))!.id as string;
@@ -44,5 +45,5 @@ export function crud(app: FastifyInstance, o: Crud) {
   }) });
   app.get(B + '/:id', async r => { const c = await enter(r, o.see); return await tx(c.scope, async q => (await show([await row(q, c, id((r.params as any).id))], q, c))[0]) });
   app.post(B, r => save(r, null)); app.put(B + '/:id', r => save(r, id((r.params as any).id)));
-  app.delete(B + '/:id', async r => { const c = await enter(r, o.need); await tx(c.scope, async q => { const x = await row(q, c, id((r.params as any).id), true); await o.gone?.(q, c, x); await q.all(o.soft ? `update ${o.table} set deleted_at = now() where id = $1` : `delete from ${o.table} where id = $1`, [x.id]); await log(q, r, c, 'Deleted', x.name ?? x.title) }); return {} });
+  app.delete(B + '/:id', async r => { const c = await enter(r, o.need); shared(c); await tx(c.scope, async q => { const x = await row(q, c, id((r.params as any).id), true); await o.gone?.(q, c, x); await q.all(o.soft ? `update ${o.table} set deleted_at = now() where id = $1` : `delete from ${o.table} where id = $1`, [x.id]); await log(q, r, c, 'Deleted', x.name ?? x.title) }); return {} });
 }
