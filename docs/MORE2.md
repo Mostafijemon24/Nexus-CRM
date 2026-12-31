@@ -1,7 +1,7 @@
 # Support access, browser extension, tours, letters and more
 
 ## Support access
-**Agency settings → Support access.** An owner first gives this right to a person of the agency. That person then opens the login of somebody in a client account: with a reason, for at most one hour, after typing the password again. A bar stays on the screen. Every action is in the audit log under both names. Accounts in health mode must allow it first, and only an admin who does not also work for the agency can do that. Paying money back, sharing reports and changing which news somebody gets stay closed during a visit.
+**Agency settings → Support access.** An owner first gives this right to a person of the agency. That person then opens the login of somebody in a client account: with a reason, for at most one hour, after typing the password again. A bar stays on the screen. Every action is in the audit log under both names. Accounts in health mode must allow it first, and only an admin who does not also work for the agency can do that. An admin whom the agency invited, made an admin or gave a link for a new password less than 7 days ago cannot do it yet: another admin of the account has to, or the 7 days have to pass. Paying money back, sharing reports and changing which news somebody gets stay closed during a visit.
 
 ## Browser extension
 1. Open **My profile → Security → Browser extension** and press **Download the extension**. You get a ZIP with the name and icon of your agency.

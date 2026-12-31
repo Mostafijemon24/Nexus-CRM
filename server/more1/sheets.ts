@@ -11,7 +11,7 @@ import { OutError, type Out } from '../out.ts';
 import { maker } from '../routes/designs.ts';
 import { personFor } from '../talk.ts';
 
-const API = 'https://sheets.googleapis.com/v4/spreadsheets', SYS = { scope: 'system' } as const, KIND = 'mz_sheets', MOST = 20000;
+const API = 'https://sheets.googleapis.com/v4/spreadsheets', SYS = { scope: 'system' } as const, KIND = 'mz_sheets', MOST = 20000, DEEP = 5;
 service(KIND, { name: 'Google Sheets', about: 'Automations add, change and find rows, new rows start automations, and answers of forms go into a sheet.', icon: 'table', oauth: { provider: 'google', scope: 'https://www.googleapis.com/auth/spreadsheets' }, check: async () => ({ label: 'Google Sheets' }), approval: 'Google shows a warning to people outside your organisation until your program is verified.' });
 
 type Tab = { id: number; title: string; columns: string[] };
@@ -89,17 +89,20 @@ async function watches() {
   for (const x of l) { const a = { agency: x.agency_id as string, account: x.account_id as string }; try { n += await fresh(a, x) } catch (e) { await tx({ scope: 'account', ...a }, q => q.all(`update mz_sheet_watch set error = $2, due_at = now() + interval '10 minutes' where id = $1`, [x.id, (e as Error).message.slice(0, 300)])) } } return n;
 }
 async function fresh(a: { agency: string; account: string }, x: any) {
-  const u = await ready(a), [sheet, t] = x.place.split('|') as [string, string], tab = Number(t), note = (seen: number) => tx({ scope: 'account', ...a }, q => q.all('update mz_sheet_watch set seen = $2, error = null where id = $1 and place = $3', [x.id, seen, x.place])), full = async () => (await rows(u, sheet, tab)).length;
+  const u = await ready(a), [sheet, t] = x.place.split('|') as [string, string], tab = Number(t);
+  // Rows that our own automations just wrote here count on from them. Two that write into the sheet of each other would never stop.
+  const deep = (await tx({ scope: 'account', ...a }, q => q.one(`select coalesce(max(r.depth) + 1, 0)::int as n from mz_sheet_jobs j join workflow_runs r on r.id = j.run_id where j.created_at > now() - interval '1 hour' and j.status = 'Done' and (j.data->>'do' = 'add' or j.data->>'make' = 'true' and j.result->>'found' = 'false') and j.data->>'sheet' = $1 and j.data->>'tab' = $2`, [sheet, String(tab)])))!.n as number;
+  const note = (seen: number) => tx({ scope: 'account', ...a }, q => q.all('update mz_sheet_watch set seen = $2, error = $4 where id = $1 and place = $3', [x.id, seen, x.place, deep > DEEP ? 'Automations start each other through this sheet, so its new rows start nothing for one hour' : null])), full = async () => (await rows(u, sheet, tab)).length;
   if (x.seen == null) { await note(await full()); return 0 } const from = Math.max(1, x.seen) - 1; let l: string[][] = []; try { l = await rows(u, sheet, tab, from, from + 201) } catch (e) { if (!(e instanceof OutError) || e.status !== 400) throw e }
   // Rows were taken away: count again, and go on with what comes next.
   if (!l.length || (x.seen && !l[0]!.some(c => c))) { await note(await full()); return 0 } const add = x.seen ? l.slice(1) : l; if (!add.length) { await note(x.seen); return 0 }
   const head = x.seen ? (await rows(u, sheet, tab, 0, 1))[0] || [] : add.shift() || [], first = x.seen || 1; let n = 0;
   for (const [i, r] of add.entries()) { const row = first + i + 1; if (r.some(c => c.trim())) n += await tx({ scope: 'account', ...a }, async q => {
     // The row counts as seen in the same step in which the automation starts, so it never starts twice.
-    if (!await q.one('update mz_sheet_watch set seen = $2 where id = $1 and place = $3 and coalesce(seen, 0) < $2 returning id', [x.id, row, x.place])) return 0; const d = asData(head, r, row) as Record<string, any>, val = (re: RegExp) => { const k = Object.keys(d).find(z => re.test(z)); return k ? String(d[k]).trim() : '' };
+    if (!await q.one('update mz_sheet_watch set seen = $2 where id = $1 and place = $3 and coalesce(seen, 0) < $2 returning id', [x.id, row, x.place]) || deep > DEEP) return 0; const d = asData(head, r, row) as Record<string, any>, val = (re: RegExp) => { const k = Object.keys(d).find(z => re.test(z)); return k ? String(d[k]).trim() : '' };
     const m = val(/^(e_?mail|e_?mail_address)$/).toLowerCase(), okay = /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[^\s@<>"',;]{2,}$/.test(m), phone = val(/^(phone|mobile|tel|telephone|phone_number|mobile_number|whatsapp)$/).slice(0, 40), name = (val(/^(name|full_name|contact|customer)$/) || [val(/^first_name$/), val(/^last_name$/)].filter(Boolean).join(' ')).slice(0, 160); if (!okay && phone.replace(/\D/g, '').length < 7) return 0;
     const who = await personFor(q, a, { email: okay ? m : undefined, phone: phone || undefined, name, source: 'Google Sheets' }); if (!who) return 0; await q.all(`update contacts set phone = coalesce(phone, nullif($2, '')), email = coalesce(email, nullif($3, '')), name = case when $4 <> '' and (name = email or name = phone) then $4 else name end where id = $1`, [who, phone, okay ? m : '', name]);
-    return await start(q, a, { id: x.workflow_id, version: x.version }, who, { data: { hook: { ...d, sheet: d } }, about: 'row ' + row }) ? 1 : 0;
+    return await start(q, a, { id: x.workflow_id, version: x.version }, who, { data: { hook: { ...d, sheet: d } }, about: 'row ' + row, depth: deep }) ? 1 : 0;
   }) }
   await note(first + add.length); return n;
 }

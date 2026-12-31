@@ -1,9 +1,11 @@
-import { createCipheriv, createDecipheriv, createHash, createHmac, hkdfSync, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHash, createHmac, createPrivateKey, hkdfSync, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { config } from './config.ts';
 
 export const sha = (s: string | Buffer) => createHash('sha256').update(s).digest();
 export const token = () => randomBytes(32).toString('base64url');
 export const same = (a: Buffer, b: Buffer) => a.length === b.length && timingSafeEqual(a, b);
+/** An RSA key from a file that somebody uploads. A made-up key of 65,000 bits would keep the whole server busy for minutes with one signature. */
+export const rsaKey = (v: unknown): string => { const s = String(v || ''), k = s.length < 5000 ? createPrivateKey(s) : null, n = k?.asymmetricKeyType === 'rsa' ? k.asymmetricKeyDetails?.modulusLength || 0 : 0; if (n < 2048 || n > 4096) throw new Error('This key cannot be used'); return s };
 
 const master = Buffer.from(config.masterKey, 'base64');
 if (master.length !== 32) throw new Error('MASTER_KEY must be 32 random bytes in base64. Make one with: openssl rand -base64 32');

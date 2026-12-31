@@ -36,6 +36,7 @@ Make a new certificate before the old one ends. The program warns you.
 2. In the Google Cloud Console, turn on **Google Wallet API**, make a service account and download its key as JSON.
 3. In the Wallet Console, under Users, add the email address of the service account as a developer.
 4. In the program, open Wallet cards, Google Wallet, type the issuer ID and upload the JSON file.
+5. For accounts with health data, write down the agreement with Google first. Without it no card goes to Google.
 5. Google checks a new issuer account. Until then only the test accounts that you add there can save cards.
 
 ## Good to know

@@ -14,18 +14,20 @@ import { device } from '../sites/visits.ts';
 
 const BOT = /bot|crawl|spider|slurp|preview|headless(?!chrome)|lighthouse|facebookexternalhit|curl|wget|python|monitor|uptime/i, whole = (v: unknown, a: number, b: number) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.min(b, Math.max(a, n)) : a };
 /** The small program of the page. It is left out when there is nothing to count. */
-export const heatHead = (meta: any, html: string) => meta?.heat === 0 && !/<a[^>]* href="/.test(html) ? '' : `<script src="/js/page-mz.js" data-mz="${esc(JSON.stringify({ h: meta?.heat === 0 ? 0 : 1 }))}" defer></script>`;
+export const heatHead = (meta: any, html: string) => meta?.heat === 0 && !/<a[^<>]* href="/.test(html) ? '' : `<script src="/js/page-mz.js" data-mz="${esc(JSON.stringify({ h: meta?.heat === 0 ? 0 : 1 }))}" defer></script>`;
 /** The short name of an address. The page makes it the same way (web/js/page-mz.js). */
 export const linkId = (s: string) => { let h = 5381; for (let i = 0; i < s.length; i++) h = (h * 33 ^ s.charCodeAt(i)) >>> 0; return h.toString(36) };
 type Link = { id: string; url: string; name: string; block: string };
+/** The links in a text, read once from the front to the back: a text of many tags that never end may not hold up the server. */
+const inText = (s: string, put: (url: string, name: string) => void) => { let url = '', from = 0; for (const m of s.matchAll(/<a ([^<>]*)>|<\/a>/g)) if (m[1] === undefined) { if (url) put(url.replaceAll('&amp;', '&'), s.slice(from, m.index)); url = '' } else if (!url) { url = /(?:^|\s)href="([^"]+)"/.exec(m[1])?.[1] || ''; from = m.index + m[0].length } };
 /** Every address that a page can open, with the words that stand on it. */
 export function linksOf(steps: any[], book = ''): Link[] {
   const m = new Map<string, Link>(), put = (u: unknown, name: unknown, b: any) => { if (u === '{{booking_link}}') u = book; const url = draw.safeUrl(u); if (!url || url === '#next') return; const i = linkId(url); if (!m.has(i)) m.set(i, { id: i, url, name: draw.txt(name).slice(0, 160) || url, block: b.t }) };
-  for (const b of draw.pxFlat((steps || []).flatMap((x: any) => x?.s || []))) { put(b.url, b.x || b.alt, b); put(b.bu, b.bt, b); for (const r of Array.isArray(b.it) ? b.it : []) if (Array.isArray(r)) r.forEach((v: unknown, i: number) => { if (i && typeof v === 'string' && /^(https?:|mailto:|tel:|sms:|\/|#|\{\{booking_link\}\}$)/i.test(v)) put(v, r[b.t === 'Icon list' ? 1 : 0], b) }); for (const x of String(b.x || '').matchAll(/<a [^>]*href="([^"]+)"[^>]*>(.*?)<\/a>/g)) put(x[1]!.replaceAll('&amp;', '&'), x[2], b) }
+  for (const b of draw.pxFlat((steps || []).flatMap((x: any) => x?.s || []))) { put(b.url, b.x || b.alt, b); put(b.bu, b.bt, b); for (const r of Array.isArray(b.it) ? b.it : []) if (Array.isArray(r)) r.forEach((v: unknown, i: number) => { if (i && typeof v === 'string' && /^(https?:|mailto:|tel:|sms:|\/|#|\{\{booking_link\}\}$)/i.test(v)) put(v, r[b.t === 'Icon list' ? 1 : 0], b) }); inText(String(b.x || ''), (u, name) => put(u, name, b)) }
   return [...m.values()];
 }
 /** The design as it is shown now. From here on the day is the day of the account, as in all other numbers. */
-const live = async (q: Q, a: { agency: string; account: string }, d: any) => { await zone(q, a.account); const h = await homeOf(q, a), c = h.calendars[0]; return { ...fillOwn(await withParts(q, d), h), book: c ? `${h.base}/book/${c.slug}` : '' } };
+const live = async (q: Q, a: { agency: string; account: string }, d: any) => { await zone(q, a.account); const h = await homeOf(q, a), c = h.calendars[0]; const x = fillOwn(await withParts(q, d), h); return { ...x, steps: Array.isArray(x?.steps) ? x.steps.filter((z: any) => z && typeof z === 'object') : [], book: c ? `${h.base}/book/${c.slug}` : '' } };
 const zone = (q: Q, acc: string) => q.all(`select set_config('TimeZone', timezone, true) from accounts where id = $1`, [acc]);
 const add = (q: Q, a: { agency: string; account: string }, ref: string, step: number, dev: string, kind: string, l: [string, number, number, number][]) => q.all(`insert into mz_heat (agency_id, account_id, design_id, step, device, day, kind, block, x, y, n) select $1, $2, $3, $4, $5, current_date, $6, e->>0, (e->>1)::int, (e->>2)::int, (e->>3)::int from jsonb_array_elements($7::jsonb) e on conflict (design_id, step, device, day, kind, block, x, y) do update set n = mz_heat.n + excluded.n`, [a.agency, a.account, ref, step, dev, kind, JSON.stringify(l)]);
 /** What a visitor of the page did, as sums. */

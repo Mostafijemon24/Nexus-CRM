@@ -44,7 +44,7 @@ export default async function (app: FastifyInstance) {
     };
     app.put(base + '/:id', async r => {
       const c = await ctx(r), b = r.body as any, role = oneOf(b?.role, c.owner ? ['owner', ...roles] : roles, 'a role');
-      await tx(c.scope, async q => { const m = await target(q, c, r); await q.all('update memberships set role = $2, only_assigned = $3 where id = $1', [m.id, role, role === 'user' && !!b.only_assigned]); if (role !== m.role && ['owner', 'admin'].includes(role)) alarm(r, { agency: c.agency.id, account: c.acc, and: c.me.id }, 'admin', m.email); await audit(q, r, c.me, 'Changed a role', `${m.email}: ${role}`, { agency: c.agency.id, account: c.acc }) }); return {};
+      await tx(c.scope, async q => { const m = await target(q, c, r); await q.all('update memberships set by_agency = case when role = $2 then by_agency else m2_from_agency(agency_id, account_id, $4) end, role = $2, only_assigned = $3 where id = $1', [m.id, role, role === 'user' && !!b.only_assigned, c.me.id]); if (role !== m.role && ['owner', 'admin'].includes(role)) alarm(r, { agency: c.agency.id, account: c.acc, and: c.me.id }, 'admin', m.email); await audit(q, r, c.me, 'Changed a role', `${m.email}: ${role}`, { agency: c.agency.id, account: c.acc }) }); return {};
     });
     app.delete(base + '/:id', async r => {
       const c = await ctx(r); await tx(c.scope, async q => { const m = await target(q, c, r); await q.all('delete from memberships where id = $1', [m.id]); await audit(q, r, c.me, 'Removed a person', m.email, { agency: c.agency.id, account: c.acc }) }); return {};
@@ -59,7 +59,7 @@ export default async function (app: FastifyInstance) {
     return await tx({ scope: 'auth' }, async q => {
       const u = await q.one('select email, is_platform from users where id = $1', [m.user_id]), other = await q.one('select 1 from memberships where user_id = $1 and agency_id <> $2', [m.user_id, c.agency.id]);
       if (u.is_platform || other) fail(403, 'This person also works elsewhere. They must reset their own password by email.');
-      const link = await sendLink(q, { kind: 'reset', email: u.email, host: hostOf(r), hours: 24, by: c.me.id, agency: c.agency.id }); await audit(q, r, c.me, 'Made a password reset link', u.email, { agency: c.agency.id }); return { link };
+      const link = await sendLink(q, { kind: 'reset', email: u.email, host: hostOf(r), hours: 24, by: c.me.id, agency: c.agency.id }); /* whoever holds this link holds the login: see server/more2/support.ts */ await q.all('update memberships set given_at = now(), by_agency = true where user_id = $1 and account_id is not null', [m.user_id]); await audit(q, r, c.me, 'Made a password reset link', u.email, { agency: c.agency.id }); return { link };
     });
   });
 }

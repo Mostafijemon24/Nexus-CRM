@@ -48,7 +48,7 @@ export async function sendLink(q: Q, o: { kind: 'invite' | 'reset'; email: strin
   const t = token();
   // Asking again for a new password leaves the earlier mail as it is: otherwise anybody could spoil the link that somebody just got.
   if (!o.mailed) await q.all(`delete from links where kind = $1 and email = $2 and agency_id is not distinct from $3 and account_id is not distinct from $4`, [o.kind, o.email, o.agency || null, o.account || null]);
-  await q.all(`insert into links (token_hash, kind, email, agency_id, account_id, role, only_assigned, created_by, expires_at, mailed) values ($1, $2, $3, $4, $5, $6, $7, $8, now() + $9 * interval '1 hour', $10)`, [sha(t), o.kind, o.email, o.agency || null, o.account || null, o.role || null, !!o.onlyAssigned, o.by || null, o.hours, !!o.mailed]);
+  await q.all(`insert into links (token_hash, kind, email, agency_id, account_id, role, only_assigned, created_by, expires_at, mailed, by_agency) values ($1, $2, $3, $4, $5, $6, $7, $8, now() + $9 * interval '1 hour', $10, m2_from_agency($4, $5, $8))`, [sha(t), o.kind, o.email, o.agency || null, o.account || null, o.role || null, !!o.onlyAssigned, o.by || null, o.hours, !!o.mailed]);
   return `${urlFor(o.host)}/#${o.kind}/${t}`;
 }
 /** Mails a link for a new password to somebody who can log in here, or who has an open invitation here. Does the same work for an address that nobody knows. */
@@ -147,7 +147,7 @@ export default async function (app: FastifyInstance) {
       // Somebody who already has a login proves it with their own password. An invitation can never change it.
       const u = known ? await check(q, l.email, String(b.password || '')) || fail(401, 'This password is not right. Use the one you already have.', 'password') : await makeUser(q, text(b.name, 'name'), l.email, await newPassword(q, b.password, { name: b.name, email: l.email }));
       const had = await q.one('select id, role from memberships where user_id = $1 and agency_id = $2 and account_id is not distinct from $3', [u.id, l.agency_id, l.account_id]);
-      if (!had) await q.all('insert into memberships (user_id, agency_id, account_id, role, only_assigned) values ($1, $2, $3, $4, $5)', [u.id, l.agency_id, l.account_id, l.role, l.only_assigned]);
+      if (!had) await q.all('insert into memberships (user_id, agency_id, account_id, role, only_assigned, by_agency) values ($1, $2, $3, $4, $5, $6)', [u.id, l.agency_id, l.account_id, l.role, l.only_assigned, l.by_agency]);
       await q.all('delete from links where id = $1', [l.id]); if (!had && ['owner', 'admin'].includes(l.role)) alarm(r, { agency: l.agency_id, account: l.account_id }, 'admin', l.email);
       await audit(q, r, u, 'Joined the team', l.account_name || l.agency_name, { agency: l.agency_id, account: l.account_id });
       return await startSession(q, r, p, u.id);
