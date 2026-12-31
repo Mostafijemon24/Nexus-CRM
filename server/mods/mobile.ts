@@ -13,6 +13,7 @@ import { picOf } from '../care/base.ts';
 import { homeOf } from '../fill.ts';
 import { mineOf, ways } from '../routes/inbox.ts';
 import { personFor, queue } from '../talk.ts';
+import { pick } from '../line/pools.ts';
 import { e164 } from '../twilio.ts';
 import { t } from '../words.ts';
 import { portalPush, readDevice } from '../mobile/portal.ts';
@@ -58,9 +59,9 @@ async function routes(app: FastifyInstance) {
     const name = await tx(c.scope, q => opt(q, c.agency.id, 'desktop')).then(o => o.name || c.agency.name), w = (s: string) => t(c.me.lang, s);
     if (way === 'email') { const no = await agencyMail(c.agency, { to: email(b.to, 'to'), subject: `${name}: ${w('the app for your phone')}`, text: `${w('Open this link on your phone. The page shows how to put the app on your home screen.')}\n\n${url}/#mobile` }); return no ? fail(409, no) : { sent: 'email' } }
     await tx(c.scope, async q => {
-      const x = await ways(q), from = x.numbers.find((n: any) => n.sms); if (!from) return fail(409, 'Connect a phone number for text messages first'); const to = e164(String(b.to || ''), x.dial); if (!to) return fail(400, 'Enter a full phone number', 'to');
+      const x = await ways(q); if (!x.numbers.some((n: any) => n.sms)) return fail(409, 'Connect a phone number for text messages first'); const to = e164(String(b.to || ''), x.dial); if (!to) return fail(400, 'Enter a full phone number', 'to');
       const k = (await personFor(q, at, { phone: to, dial: x.dial, name: maybe(b.name, 'name', 160) || undefined, source: 'Mobile app' }))!; if ((await q.one('select no_sms from contacts where id = $1', [k]))!.no_sms) return fail(409, 'This person has opted out of text messages');
-      await queue(q, at, { contact: k, channel: 'SMS', body: `${name}: ${w('Open this link on your phone. The page shows how to put the app on your home screen.')} ${url}/#mobile`, ours: from.phone, theirs: to, user: c.me.id });
+      const from = (await pick(q, at, { kind: 'sms', use: 'inbox', to, contact: k, usual: true, free: true }))!; await queue(q, at, { contact: k, channel: 'SMS', body: `${name}: ${w('Open this link on your phone. The page shows how to put the app on your home screen.')} ${url}/#mobile`, ours: from.phone, theirs: to, user: c.me.id });
     }); return { sent: 'sms' };
   });
 

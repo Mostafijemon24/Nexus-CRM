@@ -1,8 +1,10 @@
 // The outside services of marketing and reputation: what they are for, what they need, and how we find out whose login it is.
 import { service } from '../connections.ts';
 import { good, out, OutError } from '../out.ts';
+import { GRAPH } from '../meta/graph.ts';
 
-export const FB = 'https://graph.facebook.com/v23.0', LI = 'https://api.linkedin.com/rest', ADS = 'https://googleads.googleapis.com/v26', PLACES = 'https://places.googleapis.com/v1', THREADS = 'https://graph.threads.net/v1.0', BSKY = 'https://bsky.social/xrpc';
+/** One version for everything that goes to Meta. The changes of v24 to v27 were checked for every address used here: nothing that is used has gone. */
+export const FB = GRAPH, LI = 'https://api.linkedin.com/rest', ADS = 'https://googleads.googleapis.com/v26', PLACES = 'https://places.googleapis.com/v1', THREADS = 'https://graph.threads.net/v1.0', BSKY = 'https://bsky.social/xrpc';
 export const LIH = { 'linkedin-version': '202607', 'x-restli-protocol-version': '2.0.0' };
 const GOOGLE = 'Google shows a warning to people outside your organisation until your program is verified.';
 
