@@ -38,6 +38,8 @@ const CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inl
 export async function build() {
   // The proxy in front (Caddy) is the only one that can reach this port, so its X-Forwarded-For is trusted when TRUST_PROXY=on.
   const app = Fastify({ trustProxy: process.env.TRUST_PROXY === 'on', bodyLimit: 1024 * 1024, routerOptions: { maxParamLength: 600 }, logger: config.test ? false : { level: 'info', redact: ['req.headers.cookie'], serializers: { req: (r: any) => ({ method: r.method, url: r.url.split('?')[0], host: r.host }) } } });
+  // Every address of the program, for the test that tries them all.
+  const doors: [string, string][] = []; app.decorate('doors', doors); app.addHook('onRoute', o => { for (const m of [o.method].flat()) if (m !== 'HEAD' && m !== 'OPTIONS') doors.push([m, o.url]) });
   app.addHook('onRequest', async (r, p) => {
     p.header('content-security-policy', CSP).header('x-content-type-options', 'nosniff').header('referrer-policy', 'no-referrer').header('x-frame-options', 'DENY').header('permissions-policy', 'camera=(self), geolocation=(), microphone=(self)');
     if (config.https) p.header('strict-transport-security', 'max-age=31536000');
