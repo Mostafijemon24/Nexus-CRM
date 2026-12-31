@@ -28,7 +28,7 @@ export async function api(l: Login, method: string, path = '', form?: Record<str
 export async function media(l: Login, url: string, max: number) {
   if (new URL(url).origin !== new URL(HOST).origin) throw new Error('Unknown address'); const r = await ask(l, 'GET', url, undefined, 8000); if (!r.ok) throw new Error('Not there'); const b = Buffer.from(await r.arrayBuffer()); if (b.length > max) throw new Error('Too large'); return b;
 }
-export const recording = (l: Login, sid: string, range?: string) => fetch(`${HOST}/2010-04-01/Accounts/${l.sid}/Recordings/${sid}.mp3`, { headers: { authorization: auth(l), ...(range ? { range } : {}) }, signal: AbortSignal.timeout(60000) });
+export const recording = (l: Login, sid: string, range?: string, two = false) => fetch(`${HOST}/2010-04-01/Accounts/${l.sid}/Recordings/${sid}.mp3${two ? '?RequestedChannels=2' : ''}`, { headers: { authorization: auth(l), ...(range ? { range } : {}) }, signal: AbortSignal.timeout(60000) });
 
 /** Twilio always calls the main address of the system: that one stays the same when an agency changes its own. */
 export const hookUrl = (hook: string, what: string, q: Record<string, string> = {}) => { const s = new URLSearchParams(q).toString(); return `${urlFor(baseHost)}/hooks/twilio/${hook}/${what}${s ? '?' + s : ''}` };

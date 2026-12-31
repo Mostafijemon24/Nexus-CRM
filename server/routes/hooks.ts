@@ -6,6 +6,8 @@ import { fail, isId } from '../http.ts';
 import { heard } from '../ai/chat.ts';
 import { AI_HOOKS, outgoing, over, take, voiceFor } from '../ai/voice.ts';
 import { answerWord } from '../rules.ts';
+import { enter, menuFor, pressed, rang, type Help } from '../talk/menus.ts';
+import { lineAnswered, lineJoined } from '../talk/lines.ts';
 import { noCall, ownStop, queue, personFor, receive, secret, touch, type At, type Channel, type NewFile } from '../talk.ts';
 import { e164, el, hookUrl, identity, media, plain, say, signed, twiml, whoIs, wordsFor } from '../twilio.ts';
 
@@ -50,6 +52,7 @@ const HOOKS: Record<string, (h: Hook) => Promise<string>> = {
     const n = await numberOf(h.q, h.b.To || ''); if (!n || !h.b.CallSid) return twiml(el('Reject')); const from = HIDDEN.has(h.b.From || '') ? null : e164(h.b.From), sid = h.b.CallSid;
     let m = await h.q.one('select m.*, k.name from messages m join contacts k on k.id = m.contact_id where m.provider_id = $1', [sid]);
     if (!m) { const contact = (await personFor(h.q, h.at, { phone: from || undefined, dial: h.c.config.dial, source: 'Call' }))!; await receive(h.q, h.at, { contact, channel: 'Call', status: 'Ringing', ours: n.phone, theirs: from, provider: sid }); m = await h.q.one('update messages m set record = $2 from contacts k where k.id = m.contact_id and m.provider_id = $1 returning m.*, k.name', [sid, n.record]) }
+    const v = await menuFor(h.q, n.phone); if (v) return enter(h, v, m, n, HELP);
     const a = await voiceFor(h.q, h.at, n.id, 'first'); if (a) return take(h, a, m);
     const users = await ringing(h.q, n, m.contact_id), first = n.record && n.notice ? say(n.notice, n.lang) : '';
     if (users.length) return twiml(first, dial(h, m, n, 1, client(h, m, m.name, users).join(''))); if (n.forward) return twiml(first, forward(h, m, n)); return nobody(h, m, n);
@@ -81,6 +84,7 @@ const HOOKS: Record<string, (h: Hook) => Promise<string>> = {
   'ai-out': h => outgoing(h),
   /** A call that somebody started in the browser. It was written down a moment ago by the same person. */
   async out(h) {
+    if (h.b.round) return lineJoined(h);
     const w = whoIs(h.b.From || ''), i = h.b.m; if (!w || w.account !== h.at.account || !isId(i)) return twiml(el('Reject'));
     const m = await h.q.one(`update messages m set provider_id = $3 from contacts k where k.id = m.contact_id and m.id = $1 and m.user_id = $2 and m.channel = 'Call' and m.is_out and m.status = 'Ringing' and (m.provider_id is null or m.provider_id = $3) and m.at > now() - interval '3 minutes' returning m.*, k.name`, [i, w.user, h.b.CallSid || '']); if (!m) return twiml(el('Reject')); const n = await numberOf(h.q, m.ours);
     const no = await noCall(h.q, h.at.account, h.c); if (no) { await h.q.all(`update messages set status = 'Failed', error = $2 where id = $1`, [m.id, no]); return twiml(el('Reject')) }
@@ -92,8 +96,10 @@ const HOOKS: Record<string, (h: Hook) => Promise<string>> = {
     const m = await call(h), s = h.b.DialCallStatus, to = s === 'completed' ? 'Answered' : s === 'busy' ? 'Busy' : s === 'failed' ? 'Failed' : 'No answer';
     await h.q.all(`update messages set status = $2, seconds = case when $2 = 'Answered' then coalesce(seconds, 0) + $3 else seconds end, error = case when $2 = 'Failed' then 'The phone company could not connect this call' end where id = $1 and status in ('Ringing', 'In progress')`, [m.id, to, secs(h.b.DialCallDuration)]); return twiml(el('Hangup'));
   },
+  menu: h => pressed(h, HELP), 'menu-rang': h => rang(h, HELP), line: h => lineAnswered(h),
   async transfer(h) { const m = await call(h), n = await numberOf(h.q, m.ours); if (!isId(h.z.u)) return twiml(el('Hangup')); await h.q.all(`update messages set status = 'In progress' where id = $1`, [m.id]); return twiml(dial(h, m, n, 2, client(h, m, m.name, [h.z.u]).join(''))) },
 };
+const HELP: Help = { ringing, client, dial, missed, call, numberOf };
 const ADD = `update messages set recordings = recordings || jsonb_build_array(jsonb_build_object('sid', $2::text, 'seconds', $3::int, 'kind', $4::text)) where id = $1 and not recordings @> jsonb_build_array(jsonb_build_object('sid', $2::text))`;
 const forward = (h: Hook, m: any, n: any) => dial(h, m, n, 2, el('Number', { url: hookUrl(h.c.hook, 'screen', { m: m.id }) }, plain(n.forward)), { callerId: n.phone });
 
