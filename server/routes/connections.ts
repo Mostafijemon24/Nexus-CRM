@@ -1,4 +1,5 @@
 // Connecting outside services: keys of the agency at Google and others, sign-in, and logins with a key.
+import { googleBack } from '../bits/login.ts';
 import { appsOff } from '../agencies/agency.ts';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { baseHost, urlFor } from '../config.ts';
@@ -40,7 +41,7 @@ export default async function (app: FastifyInstance) {
   app.get('/api/accounts/:acc/contacts/:id/more', async r => { const c = await account(r), i = id((r.params as any).id), at = { agency: c.agency.id as string, account: c.account.id as string }; return await tx(c.scope, async q => { if (!await q.one('select 1 from contacts where id = $1 and ($2::uuid is null or owner_id = $2)', [i, c.onlyMine ? c.me.id : null])) return fail(404, 'Not found'); const l = []; for (const f of Object.values(CARDS)) { const x = await f(q, at, i); if (x) l.push(x) } return l }) });
 
   /** Every provider sends people back to this one address on the main domain. The same login must finish it on its own address. */
-  app.get('/oauth/back', async (r, p) => { const q = r.query as any, st = unsign(String(q.state || '')); if (!st || st.k !== 'connect' || hostOf(r) !== baseHost || (st.at.account && !isId(st.at.account))) return fail(400, 'This sign-in has expired. Start again.'); return p.redirect(`${urlFor(st.h)}/#connect-back/${encodeURIComponent(st.go)}?${new URLSearchParams({ account: st.at.account || '', code: String(q.auth_code || q.code || ''), error: String(q.error || ''), state: String(q.state), ...(SERVICES[st.kind]?.conf || SERVICES[st.kind]?.login ? { back: r.url.split('?')[1] || '' } : {}) })}`) });
+  app.get('/oauth/back', async (r, p) => { const q = r.query as any, st = unsign(String(q.state || '')); if (st?.k === 'portal' && hostOf(r) === baseHost) return await googleBack(p, st, q); if (!st || st.k !== 'connect' || hostOf(r) !== baseHost || (st.at.account && !isId(st.at.account))) return fail(400, 'This sign-in has expired. Start again.'); return p.redirect(`${urlFor(st.h)}/#connect-back/${encodeURIComponent(st.go)}?${new URLSearchParams({ account: st.at.account || '', code: String(q.auth_code || q.code || ''), error: String(q.error || ''), state: String(q.state), ...(SERVICES[st.kind]?.conf || SERVICES[st.kind]?.login ? { back: r.url.split('?')[1] || '' } : {}) })}`) });
 
   /* Keys of the program that the agency or the platform registered */
   for (const level of ['agency', 'platform'] as const) {

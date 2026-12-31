@@ -22,6 +22,7 @@ x-app: &app
     MEDIA_FILE_MB: ${MEDIA_FILE_MB:-}
     HOSTER_KEY: ${HOSTER_KEY:-}
     HOSTER_ZONE: ${HOSTER_ZONE:-}
+    PDF_URL: ${PDF_URL-http://pdf:3100}
     TRUST_PROXY: "on"
     VIDEO_DOMAIN: ${VIDEO_DOMAIN:-}
     VIDEO_API: ${VIDEO_API:-}
@@ -46,13 +47,31 @@ services:
     depends_on: { db: { condition: service_healthy } }
   app:
     <<: *app
+    networks: [default, paper]
     depends_on: { migrate: { condition: service_completed_successfully } }
     healthcheck: { test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"], interval: 10s, timeout: 5s, retries: 10 }
   worker:
     <<: *app
     command: ["node", "server/worker.ts"]
+    networks: [default, paper]
     environment: { <<: *env, WEB_CHECK: "http://app:3000/healthz" }
     depends_on: { migrate: { condition: service_completed_successfully } }
+  # Makes PDF files. It reaches nothing: no internet, no database, no files of the CRM. The browser in it runs only while a file is made.
+  pdf:
+    build: ./pdf
+    image: nexus-crm-pdf:local
+    restart: unless-stopped
+    init: true
+    environment: { INTERNAL_KEY: "${INTERNAL_KEY}" }
+    networks: [paper]
+    read_only: true
+    tmpfs: ["/tmp:size=256m,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 700m
+    pids_limit: 200
+    healthcheck: { test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3100/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"], interval: 30s, timeout: 5s, retries: 5 }
+    logging: *log
   # The only part the internet can reach. It gets a free certificate for every agency address by itself.
   caddy:
     image: caddy:2
@@ -127,4 +146,4 @@ services:
     logging: *log
 
 volumes: { db: {}, data: {}, caddy: {}, video: {}, hoster: {}, wpgate: { name: nexus_wpgate } }
-networks: { wpfront: { name: nexus_wpfront } }
+networks: { paper: { internal: true }, wpfront: { name: nexus_wpfront } }

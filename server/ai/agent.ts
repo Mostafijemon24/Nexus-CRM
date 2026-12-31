@@ -1,5 +1,6 @@
 // What an agent is: its settings, the words it gets, and what it may do. Chat, email, text messages and calls use the same parts.
 import { facts } from '../profile/biz.ts';
+import { ahead, because } from '../meta/touch.ts';
 import { book, calendar, clash, move, setStatus, slots, tellTeam, dayIn } from '../calendar.ts';
 import { tx, type Q } from '../db.ts';
 import { homeOf, type Home } from '../fill.ts';
@@ -125,8 +126,11 @@ export async function run(c: Ctx, name: string, z: any): Promise<string> {
         case 'goal_reached': c.end.goal = true; await note(q, 'Goal reached', str(z.how, 300)); return 'Good. Finish the conversation in a friendly way.';
         case 'no_reply': c.end.quiet = true; return 'Fine.';
         case 'send_text': {
-          const t = str(z.text, 1000); if (!t) return 'Write the message.'; if (c.test) { await note(q, 'Text message', t); return 'Sent. (This is a test, nothing was sent.)' } const k = await q.one('select phone, no_sms from contacts where id = $1', [c.contact]), to = e164(talk?.data?.theirs || k?.phone), n = await pick(q, at, { kind: 'sms', use: 'automations', to, contact: c.contact, asked: talk?.data?.ours, free: true }); if (k?.no_sms) return 'This person does not want text messages.'; if (!to || !n) return 'A text message cannot be sent to this caller.';
-          if (talk && (await q.one(`select count(*)::int n from ai_steps where talk_id = $1 and what = 'Text message'`, [talk.id]))!.n >= 3) return 'Enough text messages were sent in this call.'; await queue(q, at, { contact: c.contact!, channel: 'SMS', body: t, ours: n.phone, theirs: to, auto: 'AI agent' }); await note(q, 'Text message', t); return 'Sent.';
+          const t = str(z.text, 1000); if (!t) return 'Write the message.'; if (c.test) { await note(q, 'Text message', t); return 'Sent. (This is a test, nothing was sent.)' } const k = await q.one('select phone, no_sms from contacts where id = $1', [c.contact]), to = e164(talk?.data?.theirs || k?.phone), n = await pick(q, at, { kind: 'sms', use: 'automations', to, contact: c.contact, asked: talk?.data?.ours, free: true }); 
+          if (talk && (await q.one(`select count(*)::int n from ai_steps where talk_id = $1 and what = 'Text message'`, [talk.id]))!.n >= 3) return 'Enough text messages were sent in this call.';
+          // On WhatsApp when the account has chosen that for this kind of message, as a text message otherwise.
+          const way = await ahead(q, at, c.contact!, 'SMS', { use: 'call_text', subject: 'Text message', text: t, auto: 'AI agent' }); if ('done' in way) { if (way.why) return `The message could not be sent: ${way.why}.`; await note(q, 'Text message', t); return 'Sent on WhatsApp.' }
+          if (k?.no_sms) return 'This person does not want text messages.'; if (!to || !n) return 'A text message cannot be sent to this caller.'; await queue(q, at, { contact: c.contact!, channel: 'SMS', body: t, ours: n.phone, theirs: to, auto: 'AI agent', extra: because('SMS', way.why) }); await note(q, 'Text message', t); return 'Sent.';
         }
         case 'transfer_call': c.end.transfer = true; c.end.say = str(z.say, 600); await note(q, 'Put through to the team'); return 'The caller is being put through.';
         case 'end_call': c.end.hang = true; c.end.say = str(z.say, 600); return 'The call ends after your sentence.';

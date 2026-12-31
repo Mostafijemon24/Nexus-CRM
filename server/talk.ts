@@ -1,5 +1,6 @@
 // Conversations: who a message belongs to, what comes in, and sending what is waiting. Used by the server and the worker.
 
+import { reveal } from './bits/hide.ts';
 import { held, refuse, stopped } from './agencies/guard.ts';
 import { tx, type Q } from './db.ts';
 import { open, sign } from './crypto.ts';
@@ -11,6 +12,7 @@ import { t } from './words.ts';
 import { gate, setOf } from './report/settings.ts';
 import { readyNet, refused, sendNet } from './meta/out.ts';
 import { signOf } from './profile/person.ts';
+import { pdfTry } from './bits/pdf.ts';
 
 export type At = { agency: string; account: string };
 export type Channel = { id: string; agency_id: string; account_id: string; kind: 'twilio' | 'email' | 'whatsapp' | 'meta'; app: string | null; config: any; secret_enc: string; hook: string; state: any; error: string | null; checked_at: Date | null; created_at: Date };
@@ -78,11 +80,12 @@ async function sendOne(m: any) {
   if (x.g.wait) return void await tx(acc, q => q.all(`update messages set status = 'Waiting', send_at = $2, tries = tries - 1 where id = $1 and status = 'Sending'`, [m.id, x.g.wait])); if (x.g.more) m.body = (m.body || '') + x.g.more;
   let out: { provider: string; segments?: number } | null = null, error: string | null = null, code: string | null = null, again = false;
   try {
-    if (!x.c) throw new Stop(sms ? 'Text messages are not connected any more' : net ? 'This channel is not connected any more' : 'Email is not connected any more');
+    reveal(m); if (!x.c) throw new Stop(sms ? 'Text messages are not connected any more' : net ? 'This channel is not connected any more' : 'Email is not connected any more');
     if (x.no) throw new Stop(x.no);
     if (!x.open && (net || x.c.config.payer === 'agency')) throw new Stop(EMPTY);
     if (!x.k || x.k.deleted_at) throw new Stop('This contact was deleted'); if (sms ? x.k.no_sms : net ? x.k[net === 'whatsapp' ? 'no_wa' : 'no_dm'] : x.k.no_email) throw new Stop(sms ? 'This person has opted out of text messages' : net ? 'This person does not want messages here' : 'This person does not want email');
     if (x.g.stop) throw new Stop(x.g.stop);
+    if (!net && !sms && m.extra?.pdf && !x.files.length) { const l = await pdfTry(at, m.extra.pdf, m.tries).catch(e => { throw Object.assign(e, { again: true, known: true }) }); if (l.length) { await tx(acc, q => addFiles(q, at, m.id, l)); x.files = l } }
     if (net) out = await sendNet(at, m, await tx(acc, q => readyNet(q, at, m)), x.files as any);
     else if (sms) { const l: Login = { sid: x.c.config.sid, token: secret(x.c).token }, r = await api(l, 'POST', '/Messages.json', { To: m.theirs, From: m.ours, StatusCallback: hookUrl(x.c.hook, 'status', { m: m.id }), ...(m.body ? { Body: m.body } : {}), ...(x.files.length ? { MediaUrl: x.files.map(f => fileLink(at, f.id)) } : {}) }); out = { provider: r.sid, segments: Number(r.num_segments) || 1 } }
     else out = { provider: await sendMail({ ...x.c.config, password: secret(x.c).password } as MailLogin, { id: m.id, to: m.theirs, subject: m.subject || '', text: m.body, reply: m.reply_to, files: x.files, sign: x.sign, ...(x.home ? designed(m, x.home, x.html) : {}) }) };
@@ -93,9 +96,10 @@ async function sendOne(m: any) {
   await tx(acc, async q => {
     if (out) await q.all(`update messages set status = case when status = 'Sending' then 'Sent' else status end, provider_id = $2, segments = $3, error = null, error_code = null where id = $1`, [m.id, out.provider, out.segments || null]);
     else await q.all(`update messages set status = $2, error = $3, error_code = $4, send_at = now() + $5 * interval '1 minute' where id = $1 and status = 'Sending'`, [m.id, again ? 'Waiting' : 'Failed', error, code, again ? WAIT[m.tries - 1] : 0]);
+    if (m.extra?.hide && (out || !again)) await q.all(`update messages set extra = extra - 'hide' where id = $1`, [m.id]);
     if (net && !out) await refused(q, m, Number(code), error);
     if (code === '21610') await q.all('update contacts set no_sms = true where id = $1', [m.contact_id]);
-    if (out && m.was === 'Scheduled') { await touch(q, at, m.contact_id, { channel: m.channel, text: m.body, out: true }); if (m.user_id) await byHand(q, m.contact_id, m.id) }
+    if (out && m.was === 'Scheduled') { await touch(q, at, m.contact_id, { channel: m.channel, text: m.extra?.hide ? '' : m.body, out: true }); if (m.user_id) await byHand(q, m.contact_id, m.id) }
   });
 }
 /** Emails that were not written by hand to this one person: they carry the design and a link to stop them. */
