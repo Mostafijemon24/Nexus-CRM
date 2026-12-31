@@ -34,7 +34,7 @@ export function safe(h: unknown): string {
 }
 export const plain = (h: string) => draw.txt(h.replace(/<\/(p|h2|h3|li|blockquote|pre)>|<br>/g, '\n')).replace(/\n{3,}/g, '\n\n').trim();
 const slugOf = (s: string, or: string) => s.toLowerCase().normalize('NFKC').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 80) || or;
-async function freeSlug(q: Q, table: 'help_articles' | 'help_centers', want: string, not?: string) { const base = /^[a-z0-9-]+$/.test(want) ? want : table === 'help_articles' ? 'a-' + Math.random().toString(36).slice(2, 9) : 'help'; for (let n = 1; n < 200; n++) { const s = n === 1 ? base : `${base}-${n}`; if (!await q.one(`select 1 from ${table} where slug = $1 and ($2::uuid is null or id <> $2)`, [s, not || null])) return s } return `${base}-${Date.now().toString(36)}` }
+async function freeSlug(q: Q, table: 'help_articles' | 'help_centers', want: string, not?: string) { const base = /^[a-z0-9-]+$/.test(want) && want !== 'ask' ? want : table === 'help_articles' ? 'a-' + Math.random().toString(36).slice(2, 9) : 'help'; for (let n = 1; n < 200; n++) { const s = n === 1 ? base : `${base}-${n}`; if (!await q.one(`select 1 from ${table} where slug = $1 and ($2::uuid is null or id <> $2)`, [s, not || null])) return s } return `${base}-${Date.now().toString(36)}` }
 
 /** What the AI agents read. Written again whenever what visitors see changes. */
 export async function teach(q: Q, at: At) {
