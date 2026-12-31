@@ -17,8 +17,8 @@ export const poolFor = (q: Q, use: Use) => q.one('select * from line_pools where
 
 /** use: what it is for. asked: a number that somebody has chosen; it always wins. usual: the number of the last message to this person comes first when there is no pool.
  *  free: written by hand or something that a customer waits for, so a daily limit never holds it back. */
-export async function pick(q: Q, at: At, o: { kind: 'sms' | 'voice'; use: Use; to?: string | null; contact?: string | null; asked?: string | null; usual?: boolean; free?: boolean }): Promise<Pick | null> {
-  const all = await q.all<Pick>(`select id, phone, mms, record from numbers where ${o.kind} order by is_main desc, created_at`), hit = o.asked && all.find(n => n.id === o.asked || n.phone === o.asked); if (hit) return hit; if (!all.length) return null;
+export async function pick(q: Q, at: At, o: { kind: 'sms' | 'voice'; use: Use; to?: string | null; contact?: string | null; asked?: string | null; usual?: boolean; free?: boolean; /** only numbers of this phone company */ of?: string }): Promise<Pick | null> {
+  const all = await q.all<Pick>(`select id, phone, mms, record from numbers where ${o.kind} and ($1::uuid is null or channel_id = $1) order by is_main desc, created_at`, [o.of || null]), hit = o.asked && all.find(n => n.id === o.asked || n.phone === o.asked); if (hit) return hit; if (!all.length) return null;
   const last = (among: string[]) => o.contact ? q.one(`select ours from messages where contact_id = $1 and channel = $2 and ours = any($3) order by at desc limit 1`, [o.contact, o.kind === 'sms' ? 'SMS' : 'Call', among]) : undefined, p = await poolFor(q, o.use), mine = p ? p.phones.map((x: string) => all.find(n => n.phone === x)).filter(Boolean) as Pick[] : [];
   if (!p || !mine.length) { const was = o.usual ? (await last(all.map(n => n.phone)))?.ours : null; return all.find(n => n.phone === was) || all[0]! }
   await q.all('select pg_advisory_xact_lock(hashtext($1))', ['pool:' + p.id]); const max = o.kind === 'sms' ? p.day_sms : p.day_calls, col = o.kind === 'sms' ? 'sms' : 'calls';

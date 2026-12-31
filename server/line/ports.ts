@@ -6,7 +6,7 @@ import { tx, type Q } from '../db.ts';
 import { account, audit, email, fail, id, limit, maybe, oneOf, text } from '../http.ts';
 import { notify } from '../notify.ts';
 import { loginOf } from '../routes/channels.ts';
-import { channel, type At } from '../talk.ts';
+import { twilioOf, type At } from '../talk.ts';
 import { e164, TwilioError, type Login } from '../twilio.ts';
 import { portable, portIn, portState, portStop, sendBill } from './phone.ts';
 import { OutError } from '../out.ts';
@@ -33,12 +33,12 @@ async function keep(q: Q, at: At, p: any, r: any) {
 /** Once an hour: how far the requests are. */
 export async function watchPorts() {
   const l = await tx({ scope: 'system' }, q => q.all(`update line_ports set checked_at = now() where id in (select id from line_ports where sid is not null and done_at is null and (checked_at is null or checked_at < now() - interval '50 minutes') order by checked_at nulls first limit 100 for update skip locked) returning id, agency_id, account_id, phone, sid, status`));
-  for (const p of l) { const at = { agency: p.agency_id, account: p.account_id }, S = { scope: 'account', ...at } as const; try { const t = await tx(S, q => channel(q, 'twilio')); if (!t) continue; const r = await portState(loginOf(t), p.sid); await tx(S, q => keep(q, at, p, r)) } catch (e) { console.error('port:', (e as Error).message) } }
+  for (const p of l) { const at = { agency: p.agency_id, account: p.account_id }, S = { scope: 'account', ...at } as const; try { const t = await tx(S, q => twilioOf(q)); if (!t) continue; const r = await portState(loginOf(t), p.sid); await tx(S, q => keep(q, at, p, r)) } catch (e) { console.error('port:', (e as Error).message) } }
 }
 const dayIn = (n: number) => new Date(Date.now() + n * 86400_000).toISOString().slice(0, 10);
 
 export async function portRoutes(app: FastifyInstance) {
-  const K = '/api/accounts/:acc/line/ports', one = async (q: Q, r: any) => await q.one('select * from line_ports where id = $1 for update', [id(r.params.id)]) || fail(404, 'Not found'), tw = async (q: Q) => await channel(q, 'twilio') || fail(409, 'Connect Twilio first');
+  const K = '/api/accounts/:acc/line/ports', one = async (q: Q, r: any) => await q.one('select * from line_ports where id = $1 for update', [id(r.params.id)]) || fail(404, 'Not found'), tw = async (q: Q) => await twilioOf(q) || fail(409, 'Connect Twilio first');
   app.get(K, async r => { const c = await account(r, 'admin'); return await tx(c.scope, async q => ({ rows: await q.all(`select p.id, p.phone, p.way, p.status, p.kind, p.country, p.pin_needed, p.data, p.steps, p.sign_url, p.port_date::text, p.error, p.checked_at, p.sent_at, p.done_at, p.created_at, exists (select 1 from numbers n where n.phone = p.phone) as here from line_ports p order by p.done_at is not null, p.created_at desc limit 100`), steps: STEPS, first_day: dayIn(8) })) });
   app.post(K + '/check', async r => { const c = await account(r, 'admin'); await limit('port:' + c.account.id, 30, 60); const { t, have } = await tx(c.scope, async q => { const t = await tw(q); return { t, have: (await q.all('select phone from numbers')).map(x => x.phone) } }), phone = e164((r.body as any)?.phone, t.config.dial) || fail(400, 'Enter a full phone number with its country code', 'phone'); if (have.includes(phone)) fail(409, 'This number is here already', 'phone'); return await look(loginOf(t), phone) });
   /** A request by hand is only a list. One to Twilio is checked again, the bill goes up first, and then the request. */
@@ -59,7 +59,7 @@ export async function portRoutes(app: FastifyInstance) {
   /** The list by hand: what is done, and the day on which the number moves. */
   app.put(K + '/:id', async r => { const c = await account(r, 'admin'), b = r.body as any; await tx(c.scope, async q => { const p = await one(q, r); if (p.way !== 'hand' || p.done_at) fail(409, 'This request cannot be changed any more'); const s = STEPS.filter(k => Array.isArray(b?.steps) && b.steps.includes(k)), day = /^\d{4}-\d\d-\d\d$/.test(String(b?.day || '')) ? b.day : null, all = s.length === STEPS.length; await q.all(`update line_ports set steps = $2, port_date = $3, status = $4, done_at = case when $5 then now() end, updated_at = now() where id = $1`, [p.id, j(s), day, all ? 'Completed' : 'In progress', all]) }); return {} });
   app.post(K + '/:id/cancel', async r => {
-    const c = await account(r, 'admin'), { p, t } = await tx(c.scope, async q => ({ p: await one(q, r), t: await channel(q, 'twilio') })); if (p.done_at) fail(409, 'This request is over'); if (p.sid) { if (!t) return fail(409, 'Connect Twilio first'); await known(() => portStop(loginOf(t), p.sid)) }
+    const c = await account(r, 'admin'), { p, t } = await tx(c.scope, async q => ({ p: await one(q, r), t: await twilioOf(q) })); if (p.done_at) fail(409, 'This request is over'); if (p.sid) { if (!t) return fail(409, 'Connect Twilio first'); await known(() => portStop(loginOf(t), p.sid)) }
     await tx(c.scope, async q => { await q.all(`update line_ports set status = 'Canceled', done_at = now(), updated_at = now() where id = $1`, [p.id]); await audit(q, r, c.me, 'Canceled the move of a phone number', p.phone, atOf(c)) }); return {};
   });
   app.delete(K + '/:id', async r => { const c = await account(r, 'admin'); await tx(c.scope, async q => { const p = await one(q, r); if (p.sid && !p.done_at) fail(409, 'Cancel the request first'); await q.all('delete from line_ports where id = $1', [p.id]) }); return {} });

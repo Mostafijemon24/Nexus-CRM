@@ -8,10 +8,11 @@ import { account, fail, id, isId, limit } from '../http.ts';
 import { ringPhones } from '../mobile/push.ts';
 import { MINE, mineOf } from '../routes/inbox.ts';
 import { loginOf } from '../routes/channels.ts';
-import { channel, noCall, type At, type Channel } from '../talk.ts';
+import { noCall, phoneOf, type At, type Channel } from '../talk.ts';
 import { e164, el, hookUrl, identity, plain, TwilioError, twiml } from '../twilio.ts';
 import { bring, findRoom, hangup, hold, last, record, redirect, remove, room, setTape, tapes, type Tape } from './phone.ts';
 import { allowed, conf, waiting } from './settings.ts';
+import { lacks, nameOf } from '../carriers/base.ts';
 
 export type Hook = { c: Channel; at: At; b: Record<string, string>; z: Record<string, string>; q: Q };
 type Line = { message_id: string; cust: string | null; person: string | null; parent: 'cust' | 'person'; room: string | null; conf: string | null; moving: boolean; passing: boolean; part_at: Date | null; rec: 'off' | 'on' | 'paused'; own: boolean; sids: Tape[]; rec_at: Date | null; held_at: Date | null; help: Help | null };
@@ -72,7 +73,7 @@ export async function passed(h: Hook, m: any) {
 type On = { c: Acc; at: At; t: Channel; m: any; x: Line };
 const SEE = `(${MINE} or m.user_id = $1 or l.help->>'user' = $1::text)`;
 async function find(r: any): Promise<{ c: Acc; m: any; t: Channel | null }> {
-  const c = await account(r); return await tx(c.scope, async q => ({ c, t: await channel(q, 'twilio') || null, m: await q.one(`select m.*, c.name, to_jsonb(l) as ln from messages m join contacts c on c.id = m.contact_id left join line_calls l on l.message_id = m.id where ${SEE} and m.id = $2 and m.channel = 'Call'`, [mineOf(c), id(r.params.id)]) || fail(404, 'Not found') }));
+  const c = await account(r); return await tx(c.scope, async q => { const m = await q.one(`select m.*, c.name, to_jsonb(l) as ln from messages m join contacts c on c.id = m.contact_id left join line_calls l on l.message_id = m.id where ${SEE} and m.id = $2 and m.channel = 'Call'`, [mineOf(c), id(r.params.id)]) || fail(404, 'Not found'); return { c, t: await phoneOf(q, m) || null, m } });
 }
 /** A running call, for the person who is in it or for an admin. */
 async function running(r: any): Promise<On> {
@@ -96,7 +97,7 @@ async function toRoom(o: On): Promise<string> {
   }
   let sid: string | null = null; for (let i = 0; i < 14 && !sid; i++) { sid = await findRoom(l, name); if (!sid) await nap(500) } if (!sid) return fail(409, 'This did not work. Try again in a moment.'); await set(o, 'conf = $2', [sid]);
   // The recording between the two phones has ended with the move. The next one belongs to the customer's side and stays with it.
-  if (!o.x.room && !o.x.own && o.x.rec !== 'off') { if (o.x.rec === 'on') { const s = await record(l, o.x.cust!, hookUrl(o.t.hook, 'recorded', { m: o.m.id, own: '1' })).catch(() => null); await set(o, `own = $2, rec = $3, sids = '[]'`, [!!s, s ? 'on' : 'off']); if (!s) await tx(o.c.scope, q => log(q, o.at, o.m.id, 'pause', null, 'Twilio')) } else await set(o, `sids = '[]'`) }
+  if (!o.x.room && !o.x.own && o.x.rec !== 'off') { if (o.x.rec === 'on') { const s = await record(l, o.x.cust!, hookUrl(o.t.hook, 'recorded', { m: o.m.id, own: '1' })).catch(() => null); await set(o, `own = $2, rec = $3, sids = '[]'`, [!!s, s ? 'on' : 'off']); if (!s) await tx(o.c.scope, q => log(q, o.at, o.m.id, 'pause', null, nameOf(o.t))) } else await set(o, `sids = '[]'`) }
   o.x = { ...o.x, room: name, conf: sid }; return sid;
 }
 const holdOn = async (o: On, conf: string) => { if (o.x.held_at) return; await soon(() => hold(loginOf(o.t), conf, o.x.cust!, hookUrl(o.t.hook, 'hold', { m: o.m.id }))); await tx(o.c.scope, async q => { await q.all('update line_calls set held_at = now() where message_id = $1', [o.m.id]); await log(q, o.at, o.m.id, 'hold', o.c.me.id) }) };
@@ -128,10 +129,10 @@ async function goOn(o: On) { const l = loginOf(o.t); let n = 0; for (const s of 
 export async function callRoutes(app: FastifyInstance) {
   const K = '/api/accounts/:acc/calls/:id/line';
   app.get(K, async r => {
-    const { c, m } = await find(r), x = m.ln as Line | null; return await tx(c.scope, async q => {
+    const { c, m, t } = await find(r), x = m.ln as Line | null; return await tx(c.scope, async q => {
       const s = await conf(q), on = m.status === 'In progress' && !!x?.cust && !!x.person && !x.passing, h = x?.help; const p = m.user_id ? await q.one('select name from users where id = $1', [m.user_id]) : null;
       const d = await q.one(`select d.machine, d.dropped, i.status as item, i.outcome from dial_calls d left join call_items i on i.message_id = d.message_id where d.message_id = $1`, [m.id]);
-      return { on, status: m.status, rec: x?.rec || 'off', since: x?.rec === 'paused' ? x.rec_at : null, held: x?.held_at || null, help: h ? { state: h.state, name: h.name, user: h.user || null, why: h.why } : null, mine: m.user_id === c.me.id, admin: c.admin, asked: h?.user === c.me.id && h.state !== 'gone', who: p?.name || null, pause: allowed(s.pause, c.admin), start: allowed(s.start, c.admin), remind: s.remind, dial: d || null };
+      return { on, status: m.status, rec: x?.rec || 'off', since: x?.rec === 'paused' ? x.rec_at : null, held: x?.held_at || null, help: h ? { state: h.state, name: h.name, user: h.user || null, why: h.why } : null, mine: m.user_id === c.me.id, admin: c.admin, asked: h?.user === c.me.id && h.state !== 'gone', who: p?.name || null, no: lacks(t), pause: allowed(s.pause, c.admin) && !lacks(t).pause, start: allowed(s.start, c.admin) && !lacks(t).start, remind: s.remind, dial: d || null };
     });
   });
   app.get(K + '/log', async r => { const { c, m } = await find(r); return await tx(c.scope, q => q.all('select l.kind, l.at, l.who, u.name from line_log l left join users u on u.id = l.user_id where l.message_id = $1 order by l.at, l.id limit 200', [m.id])) });

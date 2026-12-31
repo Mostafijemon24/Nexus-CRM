@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { tx, type Q } from '../db.ts';
 import { homeOf } from '../fill.ts';
 import { start } from '../flows.ts';
-import { noCall, secret, touch, type At, type Channel } from '../talk.ts';
+import { loginOf, noCall, phoneOf, touch, type At, type Channel } from '../talk.ts';
 import { api, e164, el, hookUrl, say, twiml } from '../twilio.ts';
 import { answer, context, inHours, situation, tellPeople, type Line } from './agent.ts';
 import { AiError, ask, ready } from './client.ts';
@@ -44,7 +44,7 @@ export async function take(h: H, a: any, m: any): Promise<string> {
   await h.q.all(`update messages set status = 'In progress', auto = 'AI agent', record = $2 where id = $1 and status in ('Ringing', 'In progress')`, [m.id, !!d.record]); if (d.record) record(h, m); return listen(h, t, d, 1, first);
 }
 /** Recording starts beside the call; when it does not work the call goes on. */
-const record = (h: H, m: any) => { const l = { sid: h.c.config.sid, token: secret(h.c).token }; if (m.provider_id) setTimeout(() => { api(l, 'POST', `/Calls/${m.provider_id}/Recordings.json`, { RecordingChannels: 'dual', RecordingStatusCallback: hookUrl(h.c.hook, 'recorded', { m: m.id }) }).catch(e => console.error('recording:', e.message)) }, 300).unref() };
+const record = (h: H, m: any) => { const l = loginOf(h.c); if (m.provider_id) setTimeout(() => { api(l, 'POST', `/Calls/${m.provider_id}/Recordings.json`, { RecordingChannels: 'dual', RecordingStatusCallback: hookUrl(h.c.hook, 'recorded', { m: m.id }) }).catch(e => console.error('recording:', e.message)) }, 300).unref() };
 
 const running = new Map<string, Promise<void>>(), WAIT = 8000;
 const load = (q: Q, id: string) => q.one(`select t.*, g.name, g.live from ai_talks t join ai_agents g on g.id = t.agent_id where t.id = $1 and t.channel = 'Call'`, [id]);
@@ -120,9 +120,9 @@ export async function dialOut(at: At, job: any): Promise<string | null> {
   const scope = { scope: 'account', ...at } as const, x = await tx(scope, async q => {
     const c = await q.one<Channel>(`select * from channels where kind = 'twilio'`), a = await q.one(`select id, coalesce(live, draft) as live from ai_agents where id = $1 and kind = 'voice' and deleted_at is null`, [job.data.agent]), k = await q.one('select id, name, phone, no_calls, deleted_at from contacts where id = $1', [job.data.contact]), own = a && await q.one('select id from numbers where voice and id::text = any($1) order by is_main desc, created_at limit 1', [a.live.numbers]);
     const to = e164(job.data.to || k?.phone, c?.config.dial), n = a && await pick(q, at, { kind: 'voice', use: 'automations', to, contact: k?.id, asked: own?.id }); if (!c || !n) return { why: 'Connect a phone number for calls first' }; const no = await noCall(q, at.account, c); if (no) return { why: no }; if (!a) return { why: 'This agent is gone' }; if (!await ready(q)) return { why: 'No AI key is connected yet' }; if (!k || k.deleted_at) return { why: 'This contact was deleted' }; if (k.no_calls && !job.data.to) return { why: 'This person does not want calls' }; if (!to) return { why: 'This contact has no full phone number' };
-    if (job.data.message) return { why: 'The call was interrupted' }; if (n.when) return { why: 'Every number of the pool has reached its limit for today' }; const m = (await q.one(`insert into messages (agency_id, account_id, contact_id, channel, is_out, status, ours, theirs, auto, run_id) values ($1, $2, $3, 'Call', true, 'Ringing', $4, $5, 'AI agent', $6) returning id`, [at.agency, at.account, k.id, n.phone, to, job.run_id]))!.id as string; await q.all('update ai_jobs set data = data || $2 where id = $1', [job.id, { message: m }]); await touch(q, at, k.id, { channel: 'Call', text: 'Outgoing call', out: true }); return { c, m, to, from: n.phone, wait: !!a.live.machine };
+    if (job.data.message) return { why: 'The call was interrupted' }; if (n.when) return { why: 'Every number of the pool has reached its limit for today' }; const t = await phoneOf(q, { ours: n.phone }), m = (await q.one(`insert into messages (agency_id, account_id, contact_id, channel, is_out, status, ours, theirs, auto, run_id) values ($1, $2, $3, 'Call', true, 'Ringing', $4, $5, 'AI agent', $6) returning id`, [at.agency, at.account, k.id, n.phone, to, job.run_id]))!.id as string; await q.all('update ai_jobs set data = data || $2 where id = $1', [job.id, { message: m }]); await touch(q, at, k.id, { channel: 'Call', text: 'Outgoing call', out: true }); return { c: t, m, to, from: n.phone, wait: !!a.live.machine };
   }); if ('why' in x) return x.why!;
-  try { const r = await api({ sid: x.c!.config.sid, token: secret(x.c!).token }, 'POST', '/Calls.json', { To: x.to!, From: x.from!, Url: hookUrl(x.c!.hook, 'ai-out', { m: x.m! }), Method: 'POST', StatusCallback: hookUrl(x.c!.hook, 'ended'), StatusCallbackMethod: 'POST', MachineDetection: x.wait ? 'DetectMessageEnd' : 'Enable', Timeout: '30' }); await tx(scope, q => q.all('update messages set provider_id = coalesce(provider_id, $2) where id = $1', [x.m, r.sid])); return null }
+  try { const r = await api(loginOf(x.c!), 'POST', '/Calls.json', { To: x.to!, From: x.from!, Url: hookUrl(x.c!.hook, 'ai-out', { m: x.m! }), Method: 'POST', StatusCallback: hookUrl(x.c!.hook, 'ended'), StatusCallbackMethod: 'POST', MachineDetection: x.wait ? 'DetectMessageEnd' : 'Enable', Timeout: '30' }); await tx(scope, q => q.all('update messages set provider_id = coalesce(provider_id, $2) where id = $1', [x.m, r.sid])); return null }
   catch (e: any) { await tx(scope, q => q.all(`update messages set status = 'Failed', error = $2 where id = $1 and status = 'Ringing'`, [x.m, String(e.message).slice(0, 300)])); return e.message }
 }
 /** Calls whose end nobody reported. The worker finishes them, so that the team still gets the summary. */

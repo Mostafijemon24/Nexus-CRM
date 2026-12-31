@@ -11,14 +11,21 @@ import { t } from './words.ts';
 import { gate, setOf } from './report/settings.ts';
 import { readyNet, refused, sendNet } from './meta/out.ts';
 import { signOf } from './profile/person.ts';
+import { otherLogin } from './carriers/base.ts';
 
 export type At = { agency: string; account: string };
-export type Channel = { id: string; agency_id: string; account_id: string; kind: 'twilio' | 'email' | 'whatsapp' | 'meta'; app: string | null; config: any; secret_enc: string; hook: string; state: any; error: string | null; checked_at: Date | null; created_at: Date };
+export type Channel = { id: string; agency_id: string; account_id: string; /** the phone company, when this is a phone */ company: string; kind: 'twilio' | 'email' | 'whatsapp' | 'meta'; app: string | null; config: any; secret_enc: string; hook: string; state: any; error: string | null; checked_at: Date | null; created_at: Date };
 export type NewFile = { name: string; type: string; data: Buffer };
 export type Incoming = { contact: string; channel: 'SMS' | 'Email' | 'Call' | 'Chat' | 'WhatsApp' | 'Facebook' | 'Instagram' | 'TikTok'; extra?: object | null; at?: Date; visitor?: string | null; body?: string; subject?: string | null; status?: string; ours?: string | null; theirs?: string | null; provider: string; reply?: string | null; files?: NewFile[]; user?: string | null };
 const SYS = { scope: 'system' } as const;
 export const secret = <T = any>(c: Pick<Channel, 'id' | 'secret_enc'>): T => JSON.parse(open(c.secret_enc, 'channel:' + c.id));
 export const channel = (q: Q, kind: string) => q.one<Channel>('select * from channels where kind = $1', [kind]);
+/** Twilio, also while another phone company is the one in use. */
+export const twilioOf = (q: Q) => q.one<Channel>(`select * from channels where company = 'twilio' and kind in ('twilio', 'phone-twilio')`);
+/** The login for texts and calls, whatever the phone company is. */
+export const loginOf = (c: Channel): Login => c.company && c.company !== 'twilio' ? otherLogin(c) : { sid: c.config.sid, token: secret(c).token };
+/** The phone company that a message or a call belongs to: the one of its number. When that is gone, the one it went over. */
+export const phoneOf = async (q: Q, m: { ours?: string | null; company?: string | null }) => await q.one<Channel>(`select c.* from channels c where c.kind = 'twilio' or c.kind like 'phone-%' order by exists (select 1 from numbers n where n.channel_id = c.id and n.phone = $1) desc, c.company = $2 desc, c.kind = 'twilio' desc limit 1`, [m.ours || '', m.company || 'twilio']);
 export const clean = (s: unknown, max: number) => String(s ?? '').replace(/\0/g, '').slice(0, max);
 
 /** What the list of conversations shows. A new message from outside opens it again. */
@@ -74,7 +81,7 @@ export const canCall = async (q: Q, account: string, c: { config: any }) => c.co
 export const noCall = async (q: Q, account: string, c: { config: any }) => await stopped(q, account) || (!await canCall(q, account, c) ? EMPTY : (await q.one(`select rp_over($1, 'calls') as x`, [account]))!.x ? 'The limit for call minutes of this month is reached' : null);
 async function sendOne(m: any) {
   const at = { agency: m.agency_id, account: m.account_id }, acc = { scope: 'account', ...at } as const, sms = m.channel === 'SMS', net = NETWORK[m.channel];
-  const x = await tx(acc, async q => ({ no: await refuse(q, m), g: await gate(q, m), open: net === 'whatsapp' ? (await q.one('select mt_open($1) as ok', [at.account]))!.ok : !sms || (await q.one('select wallet_open($1) as ok', [at.account]))!.ok, c: await channel(q, sms ? 'twilio' : net || 'email'), k: await q.one('select no_sms, no_email, no_wa, no_dm, deleted_at from contacts where id = $1', [m.contact_id]), files: await q.all('select id, name, type, data from files where message_id = $1 order by created_at, id', [m.id]), home: m.bulk ? await homeOf(q, at) : null, html: m.mail_id ? (await q.one('select html from mail_bodies where id = $1', [m.mail_id]))?.html as string : null, sign: m.channel === 'Email' && m.user_id && !m.bulk && !m.auto && !m.mail_id ? await signOf(q, m.user_id, await homeOf(q, at), !!m.extra?.made) : null }));
+  const x = await tx(acc, async q => ({ no: await refuse(q, m), g: await gate(q, m), open: net === 'whatsapp' ? (await q.one('select mt_open($1) as ok', [at.account]))!.ok : !sms || (await q.one('select wallet_open($1) as ok', [at.account]))!.ok, c: sms ? await phoneOf(q, m) : await channel(q, net || 'email'), k: await q.one('select no_sms, no_email, no_wa, no_dm, deleted_at from contacts where id = $1', [m.contact_id]), files: await q.all('select id, name, type, data from files where message_id = $1 order by created_at, id', [m.id]), home: m.bulk ? await homeOf(q, at) : null, html: m.mail_id ? (await q.one('select html from mail_bodies where id = $1', [m.mail_id]))?.html as string : null, sign: m.channel === 'Email' && m.user_id && !m.bulk && !m.auto && !m.mail_id ? await signOf(q, m.user_id, await homeOf(q, at), !!m.extra?.made) : null }));
   if (x.g.wait) return void await tx(acc, q => q.all(`update messages set status = 'Waiting', send_at = $2, tries = tries - 1 where id = $1 and status = 'Sending'`, [m.id, x.g.wait])); if (x.g.more) m.body = (m.body || '') + x.g.more;
   let out: { provider: string; segments?: number } | null = null, error: string | null = null, code: string | null = null, again = false;
   try {
@@ -84,7 +91,7 @@ async function sendOne(m: any) {
     if (!x.k || x.k.deleted_at) throw new Stop('This contact was deleted'); if (sms ? x.k.no_sms : net ? x.k[net === 'whatsapp' ? 'no_wa' : 'no_dm'] : x.k.no_email) throw new Stop(sms ? 'This person has opted out of text messages' : net ? 'This person does not want messages here' : 'This person does not want email');
     if (x.g.stop) throw new Stop(x.g.stop);
     if (net) out = await sendNet(at, m, await tx(acc, q => readyNet(q, at, m)), x.files as any);
-    else if (sms) { const l: Login = { sid: x.c.config.sid, token: secret(x.c).token }, r = await api(l, 'POST', '/Messages.json', { To: m.theirs, From: m.ours, StatusCallback: hookUrl(x.c.hook, 'status', { m: m.id }), ...(m.body ? { Body: m.body } : {}), ...(x.files.length ? { MediaUrl: x.files.map(f => fileLink(at, f.id)) } : {}) }); out = { provider: r.sid, segments: Number(r.num_segments) || 1 } }
+    else if (sms) { const r = await api(loginOf(x.c), 'POST', '/Messages.json', { To: m.theirs, From: m.ours, StatusCallback: hookUrl(x.c.hook, 'status', { m: m.id }), ...(m.body ? { Body: m.body } : {}), ...(x.files.length ? { MediaUrl: x.files.map(f => fileLink(at, f.id)) } : {}) }); out = { provider: r.sid, segments: Number(r.num_segments) || 1 } }
     else out = { provider: await sendMail({ ...x.c.config, password: secret(x.c).password } as MailLogin, { id: m.id, to: m.theirs, subject: m.subject || '', text: m.body, reply: m.reply_to, files: x.files, sign: x.sign, ...(x.home ? designed(m, x.home, x.html) : {}) }) };
   } catch (e: any) {
     error = e.unsure ? UNSURE : String(e.message || 'Unknown problem').slice(0, 300); again = !!e.again && m.tries <= WAIT.length; if ((e instanceof TwilioError || net) && e.code) code = String(e.code);

@@ -47,7 +47,7 @@ const HOOKS: Record<string, (h: Hook) => Promise<string>> = {
   async status(h) {
     const s = h.b.MessageStatus || h.b.SmsStatus, sid = h.b.MessageSid || '', bad = s === 'failed' || s === 'undelivered', code = Number(h.b.ErrorCode) || 0; if (!isId(h.z.m)) return '';
     const to = bad ? 'Failed' : s === 'delivered' || s === 'read' ? 'Delivered' : s === 'sent' ? 'Sent' : ''; if (!to) return '';
-    const m = await h.q.one(`update messages set status = $2, provider_id = coalesce(provider_id, $3), error = $4, error_code = $5 where id = $1 and channel = 'SMS' and is_out and (provider_id is null or provider_id = $3 or status = 'Sending') and (status in ('Sending', 'Sent') or (status = 'Failed' and provider_id is null) or (status = 'Failed' and $2 = 'Delivered')) returning contact_id`, [h.z.m, to, sid, bad ? wordsFor(code, 'The phone company did not deliver this message') : null, bad && code ? String(code) : null]);
+    const m = await h.q.one(`update messages set status = $2, provider_id = coalesce(provider_id, $3), error = $4, error_code = $5 where id = $1 and channel = 'SMS' and is_out and (provider_id is null or provider_id = $3 or status = 'Sending') and (status in ('Sending', 'Sent') or (status = 'Failed' and provider_id is null) or (status = 'Failed' and $2 = 'Delivered')) returning contact_id`, [h.z.m, to, sid, bad ? h.b.ErrorText || wordsFor(code, 'The phone company did not deliver this message') : null, bad && code ? String(code) : null]);
     if (m && code === 21610) await h.q.all('update contacts set no_sms = true where id = $1', [m.contact_id]); return '';
   },
   async sms(h) {
@@ -113,10 +113,16 @@ const HELP: Help = { ringing, client, dial, missed, call, numberOf };
 const ADD = `update messages set recordings = recordings || jsonb_build_array(jsonb_build_object('sid', $2::text, 'seconds', $3::int, 'kind', $4::text)) where id = $1 and not recordings @> jsonb_build_array(jsonb_build_object('sid', $2::text))`;
 const forward = (h: Hook, m: any, n: any) => dial(h, m, n, 2, el('Number', { url: hookUrl(h.c.hook, 'screen', { m: m.id }) }, plain(n.forward)), { callerId: n.phone });
 
+/** The same answers for another phone company, whose request was checked and put into the words of Twilio in server/carriers. */
+export async function answerFor(c: Channel, what: string, b: Record<string, string>, z: Record<string, string>, extra: object = {}): Promise<string> {
+  const at = { agency: c.agency_id, account: c.account_id }, ai = Object.hasOwn(AI_HOOKS, what) ? AI_HOOKS[what] : null, f = Object.hasOwn(HOOKS, what) ? HOOKS[what] : null; if (ai) return await ai({ c, at, b, z }); if (!f) return fail(404, 'Not found');
+  return await tx({ scope: 'account', ...at }, q => f({ c, at, b, z, q, ...extra })) || '';
+}
+
 export default async function (app: FastifyInstance) {
   app.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string', bodyLimit: 256 * 1024 }, (_r, s, done) => done(null, Object.fromEntries(new URLSearchParams(String(s)))));
   app.post('/hooks/twilio/:hook/:what', async (r: FastifyRequest, p) => {
-    const { hook, what } = r.params as any, ai = Object.hasOwn(AI_HOOKS, what) ? AI_HOOKS[what] : null, f = Object.hasOwn(HOOKS, what) ? HOOKS[what] : null, c = (f || ai) && /^[0-9a-f]{48}$/.test(hook) ? await tx({ scope: 'auth' }, q => q.one<Channel>(`select * from channels where hook = $1 and kind = 'twilio'`, [hook])) : null; if (!c || !(f || ai)) return fail(404, 'Not found');
+    const { hook, what } = r.params as any, ai = Object.hasOwn(AI_HOOKS, what) ? AI_HOOKS[what] : null, f = Object.hasOwn(HOOKS, what) ? HOOKS[what] : null, c = (f || ai) && /^[0-9a-f]{48}$/.test(hook) ? await tx({ scope: 'auth' }, q => q.one<Channel>(`select * from channels where hook = $1 and company = 'twilio' and kind in ('twilio', 'phone-twilio')`, [hook])) : null; if (!c || !(f || ai)) return fail(404, 'Not found');
     const b = (r.body && typeof r.body === 'object' ? r.body : {}) as Record<string, string>, token = secret(c).token; if (!signed(token, String(r.headers['x-twilio-signature'] || ''), r.raw.url || '', b)) return fail(403, 'This request was not signed by Twilio');
     const at = { agency: c.agency_id, account: c.account_id }, extra: any = {}; if (ai) return p.type('text/xml; charset=utf-8').send(await withPhones(at, await ai({ c, at, b, z: r.query as any })));
     if (what === 'sms' && Number(b.NumMedia) > 0) { const l = await Promise.allSettled(Array.from({ length: Math.min(10, Number(b.NumMedia)) }, async (_, i) => { const type = b['MediaContentType' + i] || 'application/octet-stream'; return { name: `file-${i + 1}.${type.split('/')[1]?.replace(/[^\w]+.*/, '') || 'bin'}`, type, data: await media({ sid: c.config.sid, token }, b['MediaUrl' + i] || '', 10e6) } })); extra.files = l.filter(x => x.status === 'fulfilled').map(x => (x as any).value); extra.lost = l.length - extra.files.length }
