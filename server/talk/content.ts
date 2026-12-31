@@ -8,7 +8,7 @@ import { sha } from '../crypto.ts';
 import { at as atOf, j } from '../crud.ts';
 import { tx } from '../db.ts';
 import { account, audit, fail, id, limit, oneOf, text } from '../http.ts';
-import { channel } from '../talk.ts';
+import { channel, twilioOf } from '../talk.ts';
 import { conf, saveConf } from './reports.ts';
 import { picture, provider, UNIT, usedNow } from './providers.ts';
 
@@ -37,9 +37,9 @@ export async function contentRoutes(app: FastifyInstance) {
   const P = '/api/accounts/:acc/providers';
   app.get(P, async r => {
     const c = await account(r, 'admin'), at = atOf(c), above = await tx({ scope: 'agency', agency: c.agency.id }, q => q.all(`select kind, label, config, error from connections where account_id is null and kind = any($1)`, [Object.keys(UNIT)])); return await tx(c.scope, async q => {
-      const own = await q.all(`select id, kind, label, config, error, checked_at from connections where account_id is not null and kind = any($1)`, [Object.keys(UNIT)]), s = await setup(q), tw = await channel(q, 'twilio'), em = await channel(q, 'email'), k = await conf(q), keys: any = {};
+      const own = await q.all(`select id, kind, label, config, error, checked_at from connections where account_id is not null and kind = any($1)`, [Object.keys(UNIT)]), s = await setup(q), tw = await twilioOf(q), phones = await q.all(`select company, coalesce(config->>'name', config->>'sid') as label, error from channels where company <> 'twilio' and (kind = 'twilio' or kind like 'phone-%') order by created_at`), em = await channel(q, 'email'), k = await conf(q), keys: any = {};
       for (const kind of Object.keys(UNIT)) { const o = own.find(x => x.kind === kind), a = above.find(x => x.kind === kind), sh = a?.config.shared; keys[kind] = { own: o ? { id: o.id, label: o.label, limit: Number(o.config.limit) || 0, error: o.error } : null, agency: a && (sh || c.top) ? { label: c.top ? a.label : '', shared: !!sh, limit: Number(a.config.limit) || 0, error: a.error } : null, used: await usedNow(q, kind), unit: UNIT[kind] } }
-      return { top: c.top, keys, use: { speech: k.speech, picture: k.picture }, anthropic: s.own?.key_enc ? 'own' : s.above?.key_enc && s.above.shared ? 'agency' : null, more: s.keys.some(x => !UNIT[x.kind]), model: s.model, twilio: tw ? { label: tw.config.name || tw.config.sid?.slice(-4) || '', error: tw.error } : null, email: em ? { label: em.config.address, error: em.error } : null };
+      return { top: c.top, keys, use: { speech: k.speech, picture: k.picture }, anthropic: s.own?.key_enc ? 'own' : s.above?.key_enc && s.above.shared ? 'agency' : null, more: s.keys.some(x => !UNIT[x.kind]), model: s.model, phones, twilio: tw ? { label: tw.config.name || tw.config.sid?.slice(-4) || '', error: tw.error } : null, email: em ? { label: em.config.address, error: em.error } : null };
     });
   });
   app.put(P + '/:kind', async r => {

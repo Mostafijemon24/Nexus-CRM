@@ -79,6 +79,7 @@ async function texml(p: Phone, xml: string, b: Record<string, string>): Promise<
 const LINKS = { start: 'https://portal.telnyx.com/', keys: 'https://portal.telnyx.com/#/app/api-keys', numbers: 'https://portal.telnyx.com/#/app/numbers/my-numbers', a2p: 'https://portal.telnyx.com/#/app/messaging' };
 export const telnyx: Company = COMPANIES.telnyx = {
   key: 'telnyx', name: NAME, speaks: SPEAKS, hears: ['en-US', 'en-GB', 'en-AU', 'en-IN', 'es-ES', 'es-MX', 'es-US', 'fr-FR', 'fr-CA', 'de-DE', 'pt-BR', 'pt-PT', 'hi-IN', 'ar-EG', 'ar-SA', 'ar-AE'], links: LINKS,
+  tips: ['Telnyx lets a new account call only the USA and Canada. Open more countries in the Telnyx portal under Outbound Voice Profiles.'],
   can: { sms: true, mms: true, calls: true, forward: true, menus: true, voicemail: true, record: true, start: true, pause: true, hold: true, transfer: true, together: true, lines: true, machine: true, notice: true, agents: true, costs: true, a2p: true, app: 'At Telnyx only an open browser rings. The phone app rings while it is closed only with Twilio.', port: 'Bring a number to Telnyx in the Telnyx portal. Then add it here.' },
   keys: [['key', 'API key', true, 'It starts with KEY. You find it at Telnyx under Account, Keys & Credentials, API Keys.'], ['public', 'Public key', false, 'It is on the same page under Public Key. With it we check that a message really comes from Telnyx.']],
   async check(s) {

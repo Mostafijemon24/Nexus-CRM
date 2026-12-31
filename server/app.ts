@@ -34,7 +34,9 @@ import './mods/index.ts';
 import { EARLY, FRAMES, HOSTS, ROUTES } from './registry.ts';
 
 const WEB = fileURLToPath(new URL('../web/', import.meta.url));
-const CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://eventgw.twilio.com wss://voice-js.roaming.twilio.com https://media.twiliocdn.com https://sdk.twilio.com; media-src 'self' mediastream: blob: https://media.twiliocdn.com https://sdk.twilio.com; form-action 'self'; base-uri 'none'; frame-src 'self' https://www.youtube-nocookie.com https://player.vimeo.com; manifest-src 'self'; worker-src 'self'; frame-ancestors 'none'";
+/** Where the browser speaks to the other phone companies. */
+const PHONES = 'wss://rtc.telnyx.com wss://*.rtc.telnyx.com wss://client.plivo.com wss://client-fb.plivo.com https://stats.plivo.com https://nimbus.plivo.com ' + ['us', 'eu', 'ap'].flatMap(r => [`https://ws-${r}.vonage.com`, `wss://ws-${r}.vonage.com`, ...['', '-3', '-4'].map(n => `https://api-${r}${n}.vonage.com`)]).join(' ');
+const CSP = `default-src 'none'; script-src 'self' https://cdn.jsdelivr.net/npm/@vonage/client-sdk@2.11.4/dist/vonageClientSDK.min.js; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://eventgw.twilio.com wss://voice-js.roaming.twilio.com https://media.twiliocdn.com https://sdk.twilio.com ${PHONES}; media-src 'self' mediastream: blob: https://media.twiliocdn.com https://sdk.twilio.com https://cdn.plivo.com; form-action 'self'; base-uri 'none'; frame-src 'self' https://www.youtube-nocookie.com https://player.vimeo.com; manifest-src 'self'; worker-src 'self'; frame-ancestors 'none'`;
 
 export async function build() {
   // The proxy in front (Caddy) is the only one that can reach this port, so its X-Forwarded-For is trusted when TRUST_PROXY=on.
