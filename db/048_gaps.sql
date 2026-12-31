@@ -64,3 +64,36 @@ create table gp_looks (
   foreign key (account_id, agency_id) references accounts (id, agency_id) on delete cascade, foreign key (room_id, account_id) references gp_rooms (id, account_id) on delete cascade);
 create index on gp_looks (room_id, at desc);
 select tenant('gp_polls'), tenant('gp_votes'), tenant('gp_once'), tenant('gp_rooms'), tenant('gp_looks');
+
+/* Paying an invoice in instalments. due_on of the invoice is always the day of the next one, so that reminders work as before. */
+create table gp_parts (
+  id uuid primary key default gen_random_uuid(), agency_id uuid not null, account_id uuid not null, invoice_id uuid not null, no int not null, amount bigint not null check (amount > 0), due_on date not null, told_at timestamptz,
+  foreign key (account_id, agency_id) references accounts (id, agency_id) on delete cascade, foreign key (invoice_id, account_id) references invoices (id, account_id) on delete cascade, unique (invoice_id, no));
+select tenant('gp_parts', true);
+create function gp_parts_go() returns trigger language plpgsql as $$ declare n bigint; d date; begin
+  select sum(amount) into n from gp_parts where invoice_id = new.id; if n is null then return new; end if;
+  if n <> new.total then delete from gp_parts where invoice_id = new.id; return new; end if;
+  select due_on into d from (select due_on, no, sum(amount) over (order by no) as upto from gp_parts where invoice_id = new.id) x where upto > new.paid order by no limit 1;
+  if d is not null and d is distinct from new.due_on then new.due_on := d; new.late := false; new.reminded := '{}'; end if; return new;
+end $$;
+create trigger gp_parts_go before update of paid, total on invoices for each row execute function gp_parts_go();
+
+/* Who else of the team wants the news of a contact. */
+create table gp_follow (
+  id uuid primary key default gen_random_uuid(), agency_id uuid not null, account_id uuid not null, contact_id uuid not null, user_id uuid not null references users on delete cascade, created_at timestamptz not null default now(),
+  foreign key (account_id, agency_id) references accounts (id, agency_id) on delete cascade, foreign key (contact_id, account_id) references contacts (id, account_id) on delete cascade, unique (contact_id, user_id));
+alter table tags add column color smallint check (color between 1 and 6);
+/* Filters of the inbox that were kept. Without a user everybody sees them. */
+create table gp_views (
+  id uuid primary key default gen_random_uuid(), agency_id uuid not null, account_id uuid not null, user_id uuid references users on delete cascade, name text not null, data jsonb not null default '{}', created_at timestamptz not null default now(),
+  foreign key (account_id, agency_id) references accounts (id, agency_id) on delete cascade);
+select tenant('gp_follow', true), tenant('gp_views');
+
+/* What an agency tells its clients, and words to sort the clients by. */
+alter table accounts add column tags text[] not null default '{}';
+create table gp_news (
+  id uuid primary key default gen_random_uuid(), agency_id uuid not null references agencies on delete cascade, title text not null, body text, kind text not null default 'News' check (kind in ('News', 'Maintenance', 'Important')), url text, button text, tags text[] not null default '{}', admins boolean not null default false, from_at timestamptz not null default now(), until_at timestamptz, created_at timestamptz not null default now());
+create index on gp_news (agency_id, from_at desc);
+create table gp_news_seen (news_id uuid not null references gp_news on delete cascade, agency_id uuid not null references agencies on delete cascade, user_id uuid not null references users on delete cascade, at timestamptz not null default now(), primary key (news_id, user_id));
+select agency_table('gp_news', true), agency_table('gp_news_seen');
+create policy mine on gp_news_seen using (app_scope() = 'account' and agency_id = app_agency());
