@@ -75,6 +75,6 @@ test('the name of a block or a step cannot end the attribute it is in', async ()
   const w = await good(A.b.post(P + '/flows', { kind: 'flow', name: 'Fine', draft: flow('a1') })); assert.equal((await A.b.put(`${P}/flows/${w.id}`, { rev: w.rev, draft: flow('a"><img>') })).status, 400);
 });
 test('JSON packed thousands of times is refused, a real nested workflow is not', async () => {
-  const deep = n => { let x = []; for (let i = 0; i < n; i++) x = [x]; return x }, d = n => ({ kind: 'flow', name: 'Deep', draft: { trig: [], nodes: deep(n), set: {} } }); await good(A.b.post(P + '/flows', d(60)));
+  const deep = n => { let x = []; for (let i = 0; i < n; i++) x = [x]; return x }, d = n => ({ kind: 'flow', name: 'Deep', draft: { trig: [], nodes: deep(n), set: {} } }); let steps: any[] = []; for (let i = 0; i < 60; i++) steps = [{ id: 's' + i, t: 'if', rows: [], yes: steps, no: [] }]; await good(A.b.post(P + '/flows', { ...d(1), draft: { trig: [], nodes: steps, set: {} } }));
   for (const n of [1000, 2000]) for (const [u, b] of [['/flows', d(n)], ['/designs', { kind: 'page', name: 'Deep', draft: { th: {}, steps: deep(n), meta: {} } }], ['/contacts', { name: 'Deep', tags: deep(n) }], ['/work-agents', { kind: 'flow', name: 'Deep', draft: { nodes: deep(n) } }]]) assert.equal((await A.b.post(P + u, b)).status, 400, u + n);
 });
