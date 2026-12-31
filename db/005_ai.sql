@@ -182,20 +182,20 @@ create function ai_spent() returns table (own numeric, shared numeric, all_share
   from ai_usage where agency_id = app_agency() and at >= ai_month() and app_scope() = 'account' $$;
 /* Sets the highest possible price of one answer aside. Returns its number, or which limit is in the way: account, cap or agency. */
 create function ai_hold(p_feature text, p_model text, p_key text, p_est numeric, p_ref uuid, p_user uuid) returns text language plpgsql security definer set search_path = public as $$
-declare s record; h record; me record; up record; cap numeric; i uuid;
+declare s record; me record; up record; cap numeric; i uuid;
 begin
   if app_scope() <> 'account' then raise exception 'wrong scope'; end if;
   perform pg_advisory_xact_lock(hashtext('ai:' || app_agency()));
-  select * into s from ai_spent();
-  select coalesce(sum(est) filter (where account_id = app_account()), 0) as mine, coalesce(sum(est) filter (where account_id = app_account() and key = 'agency'), 0) as mine_shared, coalesce(sum(est) filter (where key = 'agency'), 0) as shared into h from ai_holds where agency_id = app_agency();
+  /* One statement, so one moment: an answer that ends right now moves its money from set aside to spent, and must not be missed in between. */
+  select x.own, x.shared, x.all_shared, y.mine, y.mine_shared, y.shared as held into s from ai_spent() x, (select coalesce(sum(est) filter (where account_id = app_account()), 0) as mine, coalesce(sum(est) filter (where account_id = app_account() and key = 'agency'), 0) as mine_shared, coalesce(sum(est) filter (where key = 'agency'), 0) as shared from ai_holds where agency_id = app_agency()) y;
   select limit_usd into me from ai_settings where agency_id = app_agency() and account_id = app_account();
   select limit_usd, each_usd, shared into up from ai_settings where agency_id = app_agency() and account_id is null;
-  if s.own + h.mine + p_est > coalesce(me.limit_usd, 20) then return 'account'; end if;
+  if s.own + s.mine + p_est > coalesce(me.limit_usd, 20) then return 'account'; end if;
   if p_key = 'agency' then
     if up is null or not up.shared then return 'agency'; end if;
     select cap_usd into cap from ai_caps where account_id = app_account();
-    if s.shared + h.mine_shared + p_est > coalesce(cap, up.each_usd) then return 'cap'; end if;
-    if s.all_shared + h.shared + p_est > up.limit_usd then return 'agency'; end if;
+    if s.shared + s.mine_shared + p_est > coalesce(cap, up.each_usd) then return 'cap'; end if;
+    if s.all_shared + s.held + p_est > up.limit_usd then return 'agency'; end if;
   end if;
   insert into ai_holds (agency_id, account_id, feature, model, key, est, ref, user_id) values (app_agency(), app_account(), p_feature, p_model, p_key, p_est, p_ref, p_user) returning id into i;
   return i::text;

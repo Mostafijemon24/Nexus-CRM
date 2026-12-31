@@ -28,6 +28,15 @@ Nothing to do on the server. Each sub-account connects its own Twilio account un
 
 A mail server inside your own network is refused for safety. If you really use one, put `MAIL_PRIVATE=on` in `.env`.
 
+## AI
+
+Nothing to do on the server. The AI is Claude by Anthropic, and you use your own key. Make an account at platform.claude.com, add some credit under Billing, and make a key under API keys. Then paste it in the CRM: under AI in the agency for all clients together, or in one sub-account under Settings, AI. Anthropic charges you directly.
+
+- Set the monthly limit first. It starts at 20 dollars. When it is reached the AI stops, and agents hand over to a person.
+- The best model (Claude Opus 5.6) needs Anthropic to keep the texts for 30 days. If your agreement does not allow that, choose Claude Opus 5.5.
+- When a model declines an answer for safety reasons, another Claude model may answer in its place. The ledger shows which one did.
+- Phone agents use the sub-account's Twilio number. In many countries people must be told that they talk to an AI, and must agree before an AI calls them. Ask a lawyer in your country before you let it call people.
+
 ## Pages on a client's own domain
 
 Nothing to do on the server. The client adds the domain in the CRM under Settings, Page domains, and puts the two records shown there at the company where the domain was bought (`CNAME` and `TXT`). After "Check now" the page opens there with its own certificate. A domain without `www` often cannot have a `CNAME`; use `www` and forward the short address to it.

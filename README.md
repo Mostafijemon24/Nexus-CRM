@@ -2,7 +2,7 @@
 
 An all-in-one CRM for agencies and their clients. It runs on your own server, under your own name.
 
-**What works today (steps 1 to 4)**
+**What works today (steps 1 to 5)**
 
 - Three levels: platform owner, agencies, sub-accounts. Each agency has its own address, name, colour and logo, and can use its own domain.
 - Logins with roles, invitations, password reset, two-step login and a list of devices.
@@ -23,6 +23,12 @@ An all-in-one CRM for agencies and their clients. It runs on your own server, un
 - Campaigns: one text message or email to many people, at a steady pace, with a second subject to compare. Unsubscribe and STOP are respected.
 - Email forwarding by rules, answers to key words in text messages, and a target for how fast customers get an answer.
 - Forms and a booking button on a website made elsewhere (one line of code, or a WordPress plugin to download), and pages on a client's own domain.
+- AI chat agents that answer on a website, by text message and by email: by themselves, or as a suggestion that a person sends. They look up free times, book and move visits, save details, start workflows and hand over to a person.
+- AI phone agents that take missed calls or all calls, call people from a workflow, put callers through and write a summary.
+- Knowledge for the agents: a website, files (PDF, Word, text), tables, questions and answers. Questions without an answer are collected for the team.
+- A live chat for websites, with or without AI. The messages arrive in the inbox.
+- Ask AI: a helper on every screen that sees only what the person may see and changes nothing until a button is pressed. First versions of forms, pages, emails and workflows from words, speech, a photo or a sketch.
+- Every AI answer is one line in a ledger that nobody can change, with its price. Monthly limits for the agency and every account; the highest price of an answer is set aside before it is asked for.
 - Audit log. 11 languages, right to left included. Light and dark. Phone and desktop.
 
 The screen "Build progress" inside the CRM shows what comes next.
@@ -37,6 +43,7 @@ Node.js 22 (TypeScript runs without a build step), Fastify, PostgreSQL 17 with r
 |---|---|
 | `db/` | database changes, applied once each in order |
 | `server/` | the API, the worker for backups, messages and mailboxes, one file per area in `routes/` |
+| `server/ai/` | agents, knowledge, prices and limits; `client.ts` is the only place that talks to the AI service |
 | `web/` | screens, styles, fonts, translations in `js/lang/` |
 | `scripts/` | restore the whole system, open a backup file by hand |
 | `test/` | automatic tests: `npm ci && npm test` (needs a PostgreSQL in `TEST_ADMIN_URL`) |

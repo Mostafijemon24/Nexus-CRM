@@ -26,7 +26,7 @@ const VISIT=['Confirmed','Showed','No-show','Cancelled'],DEALST=['Open','Won','L
 const nameIn=(l,i)=>l?.find(x=>x.id===i)?.name,stageName=i=>{for(const p of D.pipelines||[])for(const s of p.stages)if(s.id===i)return s.name};
 const wDates=()=>(D.fields||[]).filter(f=>f.type==='date').map(f=>[f.key,f.label,1]),wBase={name:'Name',email:'Email',phone:'Phone',company:'Company',source:'Source'},wFieldName=k=>wBase[k]?wBase[k]:u((D.fields||[]).find(f=>'custom.'+f.key===k||f.key===k)?.label||k||'');
 const words=(l='Only when it has one of these words')=>wI('words',l,{h:'Put a comma between words. Empty means any.'});
-const chan=(l='Channel')=>wS('channel',l,[['','Any'],['SMS','Text message'],['Email','Email']]);
+const chan=(l='Channel')=>wS('channel',l,[['','Any'],['SMS','Text message'],['Email','Email'],['Chat','Website chat']]);
 const bit=(l,v)=>v?`${l?`${l} `:''}${u(v)}`:'';
 
 /** How it can start. f: the fields, s: what the box says under its name, m: the values of a new one, ev: something that happens (not a time). */
@@ -35,11 +35,11 @@ contact_new:{n:'A contact is added',i:'user-plus',g:'Contacts',ev:1,f:()=>wI('so
 contact_changed:{n:'A contact changes',i:'pen-line',g:'Contacts',ev:1,f:()=>wS('field','Only when this changes',[['','Anything'],...Object.entries(wBase),['owner','Owner'],...(D.fields||[]).map(f=>['custom.'+f.key,f.label,1])]),s:n=>n.field?`<span>${n.field==='owner'?'Owner':wFieldName(n.field)}</span>`:'Anything'},
 tag_added:{n:'A tag is added',i:'tag',g:'Contacts',ev:1,f:()=>wI('tag','Tag',{list:D.tags||[],h:'Empty means any tag.'}),s:n=>n.tag?u(n.tag):'Any tag'},
 tag_removed:{n:'A tag is removed',i:'tags',g:'Contacts',ev:1,f:()=>wI('tag','Tag',{list:D.tags||[],h:'Empty means any tag.'}),s:n=>n.tag?u(n.tag):'Any tag'},
-opted_out:{n:'Somebody opts out',i:'ban',g:'Contacts',ev:1,f:()=>chan(),s:n=>n.channel||'Any channel'},
+opted_out:{n:'Somebody opts out',i:'ban',g:'Contacts',ev:1,f:()=>chan(),s:n=>n.channel==='SMS'?'Text message':n.channel||'Any channel'},
 note:{n:'A note is written',i:'notebook',g:'Contacts',ev:1,f:()=>words(),s:n=>bit('',n.words)},
 task_new:{n:'A task is added',i:'list-todo',g:'Contacts',ev:1,f:()=>words(),s:n=>bit('',n.words)},
 task_done:{n:'A task is done',i:'list-checks',g:'Contacts',ev:1,f:()=>words(),s:n=>bit('',n.words)},
-replied:{n:'The customer writes',i:'message-square',g:'Messages and calls',ev:1,f:n=>chan()+words()+(n.words?wT('exact','The message is exactly this word'):''),s:n=>`<span>${n.channel==='SMS'?'Text message':n.channel||'Any channel'}</span> ${bit('',n.words)}`},
+replied:{n:'The customer writes',i:'message-square',g:'Messages and calls',ev:1,f:n=>chan()+words()+(n.words?wT('exact','The message is exactly this word'):''),s:n=>`<span>${n.channel==='SMS'?'Text message':n.channel==='Chat'?'Website chat':n.channel||'Any channel'}</span> ${bit('',n.words)}`},
 call:{n:'A phone call ends',i:'phone',g:'Messages and calls',ev:1,f:()=>wS('way','Direction',[['','Any'],['in','Incoming'],['out','Outgoing']])+wS('status','Result',[['','Any'],'Answered','Missed','Voicemail','No answer','Busy']),s:n=>[n.way==='in'?'Incoming':n.way==='out'?'Outgoing':'',n.status].filter(Boolean).map(x=>`<span>${x}</span>`).join(' · ')||'Any call'},
 not_delivered:{n:'A message is not delivered',i:'triangle-alert',g:'Messages and calls',ev:1,f:()=>'',s:()=>''},
 opened:{n:'An email is opened',i:'mail-open',g:'Messages and calls',ev:1,f:()=>note('Some mail programs hide this or open every email by themselves. Use a click when it matters.'),s:()=>''},
@@ -76,6 +76,9 @@ loop:{n:'Repeat',i:'repeat',g:'Timing and paths',b:['Each round','After the last
 goto:{n:'Go to another step',i:'redo-2',g:'Timing and paths',f:n=>wS('to','Step',[['','Choose'],...WROOT.flow().filter(x=>x.id!==n.id).map(x=>[x.id,`${tr(x.name||WSTEP[x.t].n)}${x.text||x.subject||x.title?': '+cut1(x.text||x.subject||x.title).slice(0,40):''}`,1])],{h:'Going back is fine, but put a wait in between.'}),s:n=>{const x=WROOT.flow().find(x=>x.id===n.to);return x?`<span>${esc(x.name||WSTEP[x.t].n)}</span> ${u(cut1(x.text||x.subject||x.title||''))}`:''}},
 goal:{n:'Goal',i:'flag',g:'Timing and paths',m:()=>({ev:'booked'}),f:n=>`<p class="muted sm">When this happens, the person jumps here at once, wherever they are above this step.</p>`+wEv(n),s:n=>`<span>${WSTART[n.ev]?.n||'…'}</span>`},
 stop:{n:'End here',i:'circle-stop',g:'Timing and paths',f:()=>'<p class="muted">The person leaves the automation here.</p>',s:()=>''},
+ai_write:{n:'AI writes a text',i:'sparkles',g:'AI',m:()=>({know:true}),f:()=>wNoAi()+wA('text','What it should write',{h:'For example: a short, friendly text message that answers what the person wrote in the form.'})+wT('know','It may use the knowledge of your agents',{d:true})+note('<span>The next steps can use the text as</span> <code data-no-tr>{{ai}}</code>'),s:n=>u(cut1(n.text))},
+ai_if:{n:'AI decides yes or no',i:'sparkles',g:'AI',b:['Yes','No'],f:()=>wNoAi()+wA('text','Question',{h:'For example: does this person sound unhappy? The AI reads the contact and the last messages.'})+note('When the AI cannot answer, the person takes the path “No”.'),s:n=>u(cut1(n.text))},
+ai_call:{n:'AI agent calls',i:'phone-outgoing',g:'AI',m:()=>({agent:D.agents?.[0]?.id||''}),f:()=>wNoAi()+(D.agents?.length?wS('agent','Phone agent',[['','Choose'],...D.agents.map(a=>[a.id,a.name,1])]):note(`<span>There is no phone agent yet.</span> ${btn('Make one',{v:'s',go:'voice-ai'})}`,'warn'))+wA('why','Why it calls',{h:'The agent says this at the start and keeps it in mind.'})+note('In many countries people must agree before an AI may call them.','warn'),s:n=>u(nameIn(D.agents,n.agent)||'')},
 deal:{n:'Add or move a deal',i:'kanban',g:'Sales and bookings',m:()=>({stage:D.pipelines?.[0]?.stages[0]?.id||'',name:'{{name}}'}),f:()=>wS('stage','Stage',wStages('','Choose'))+wI('name','Name of a new deal')+wI('value','Value',{h:'Empty leaves it as it is.'})+wS('status','Status',[['','As it is'],...DEALST])+wT('always','Always make a new deal',{h:'Otherwise an open deal of this person is moved.'}),s:n=>[u(stageName(n.stage)||''),n.status?`<span>${n.status}</span>`:''].filter(Boolean).join(' · ')},
 visit:{n:'Change the status of the visit',i:'calendar-clock',g:'Sales and bookings',m:()=>({status:'Confirmed',tell:true}),f:()=>wS('status','New status',VISIT)+wT('tell','Send the usual message about it',{d:true}),s:n=>`<span>${n.status}</span>`},
 talk:{n:'Change the conversation',i:'messages-square',g:'Sales and bookings',m:()=>({do:'close'}),f:()=>wS('do','Do this',[['close','Close it'],['open','Open it again'],['star','Add a star'],['unstar','Take the star away'],['read','Mark as read'],['unread','Mark as not read']]),s:n=>`<span>${{close:'Close it',open:'Open it again',star:'Add a star',unstar:'Take the star away',read:'Mark as read',unread:'Mark as not read'}[n.do]||''}</span>`},
@@ -86,6 +89,7 @@ const cut1=s=>{s=String(s||'').replace(/\s+/g,' ').trim();return s.length>70?s.s
 const wSee='<div><span class="lbl">What they receive</span><div class="card wsee" data-no-tr id="wsee"></div></div>';
 /** Says so when the way out is not connected. The step is left out until it is. */
 const wNo=k=>k==='mailserver'?(ST.boot.mail?'':note('Email is not set up on this server yet, so the team is not told.','warn')):D.ways?.[k]===false?note(`<p>${k==='sms'?'Text messages are not connected yet, so this step is left out.':'The mailbox is not connected yet, so this step is left out.'}</p>${isAdmin()?btn(k==='sms'?'Connect a number':'Connect a mailbox',{v:'s',go:k==='sms'?'set-phone':'set-email'}):''}`,'warn'):'';
+const wNoAi=()=>D.ai===false?note(`<p>No AI key is connected yet, so this step is left out.</p>${isAdmin()?btn('Connect a key',{v:'s',go:'set-ai'}):''}`,'warn'):'';
 const wEv=n=>wS('ev','What happens',[['','Choose'],...Object.entries(WSTART).filter(([,x])=>x.ev).map(([k,x])=>[k,x.n])])+(WSTART[n.ev]?.f(n)||'');
 /* An email: written here, designed, or a saved design */
 const wMailMode=n=>n.saved!=null?'saved':n.design?'design':'write';

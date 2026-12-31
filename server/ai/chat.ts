@@ -57,7 +57,7 @@ async function hand(q: Q, at: At, t: any, d: any, reason: string, why = '') {
 }
 /** Sends the suggestion of an agent, after a person has read it. */
 export async function useDraft(q: Q, at: At, t: any, body: string, user: string) {
-  const s = String(t.subject || '').trim(), i = await queue(q, at, { contact: t.contact_id, channel: t.channel, body, ours: t.ours, theirs: t.theirs, user, ...(t.channel === 'Email' ? { subject: /^re:/i.test(s) ? s : 'Re: ' + s, reply: t.reply_to?.startsWith('<') ? t.reply_to : null } : {}) });
+  const s = String(t.subject || '').trim(), i = t.channel === 'Chat' ? await say(q, at, { contact: t.contact_id, visitor: t.visitor_id, body, user }) : await queue(q, at, { contact: t.contact_id, channel: t.channel, body, ours: t.ours, theirs: t.theirs, user, ...(t.channel === 'Email' ? { subject: /^re:/i.test(s) ? s : 'Re: ' + s, reply: t.reply_to?.startsWith('<') ? t.reply_to : null } : {}) });
   await q.all(`update ai_talks set status = 'On', reason = null, resume_at = null, draft = null, sent = sent + 1, updated_at = now() where id = $1`, [t.id]); return i; // the agent goes on with its suggestions
 }
 
