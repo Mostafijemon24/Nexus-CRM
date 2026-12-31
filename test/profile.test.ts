@@ -14,7 +14,7 @@ const crc = (b: Buffer) => { let c = ~0; for (const x of b) { c ^= x; for (let k
 const png = (w = 20, extra: Buffer[] = []) => { const h = Buffer.alloc(13); h.writeUInt32BE(w); h.writeUInt32BE(w, 4); h[8] = 8; h[9] = 0; return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', h), ...extra, chunk('IDAT', deflateSync(Buffer.alloc((w + 1) * w, 120))), chunk('IEND', Buffer.alloc(0))]) }, url = (b: Buffer) => 'data:image/png;base64,' + b.toString('base64');
 const p = await S.owner(), { b: ag, id: agency } = await newAgency(p, 'North', 'north'), acc = await newAccount(ag, 'Corner Bakery'), other = await newAccount(ag, 'Second'), P = `/api/accounts/${acc}`, H = 'north.crm.test';
 const adm = await join_(ag, H, P + '/team', 'ada@bakery.example', 'admin'), usr = await join_(ag, H, P + '/team', 'uma@bakery.example', 'user'), Z = await newAgency(p, 'Zeta', 'zeta'), zacc = await newAccount(Z.b, 'Z One');
-const about = (o: object = {}) => ({ part: 'about', name: 'Ada Lind', title: 'Baker', phone: '+1 555 0100', bio: 'Bread <b>and</b> more', langs: ['English', ' Spanish '], week: { MONDAY: [['09:00', '17:00']] }, state: { kind: 'available' }, links: [{ net: 'linkedin', url: 'example.com/ada' }], ...o });
+const about = (o: object = {}) => ({ part: 'about', name: 'Ada Lind', title: 'Baker', timezone: 'Europe/London', phone: '+1 555 0100', bio: 'Bread <b>and</b> more', langs: ['English', ' Spanish '], week: { MONDAY: [['09:00', '17:00']] }, state: { kind: 'available' }, links: [{ net: 'linkedin', url: 'example.com/ada' }], ...o });
 
 test('small parts: hours, web addresses, pictures without hidden notes', () => {
   eq(weekLines(readWeek({ MONDAY: [['09:00', '17:00']], TUESDAY: [['09:00', '17:00']], SUNDAY: [['00:00', '00:00']] }), 'en'), [['Monday – Tuesday', '09:00 – 17:00'], ['Wednesday – Saturday', 'Closed'], ['Sunday', 'Open all day']]);
@@ -37,7 +37,7 @@ test('look of the program: only known values, and one part does not remove anoth
 });
 test('business card: off at first, safe text, contact file, only where the person works', async () => {
   const v = S.browser(H); eq((await v.get('/card/ada-lind')).status, 404); eq((await adm.put('/api/me/profile', { part: 'card', on: true, slug: 'ada-lind', account: acc, show: { phone: false } })).status, 200); eq((await usr.put('/api/me/profile', { part: 'card', on: true, slug: 'ada-lind' })).status, 409); eq((await usr.put('/api/me/profile', { part: 'card', on: true, slug: 'uma', account: other })).status, 400);
-  const h = await v.get('/card/ada-lind'); eq(h.status, 200); assert.match(h.raw.body, /Ada Lind/); assert.match(h.raw.body, /Corner Bakery/); assert.ok(!h.raw.body.includes('555 0100')); assert.ok(h.raw.body.includes('Bread &lt;b&gt;')); assert.match(h.raw.body, /Away/); assert.match(h.raw.body, /noindex/);
+  const h = await v.get('/card/ada-lind'); eq(h.status, 200); assert.match(h.raw.body, /Ada Lind/); assert.match(h.raw.body, /Corner Bakery/); assert.ok(!h.raw.body.includes('555 0100')); assert.ok(h.raw.body.includes('Bread &lt;b&gt;')); assert.match(h.raw.body, /Europe\/London/); assert.match(h.raw.body, /Away/); assert.match(h.raw.body, /noindex/);
   const c = await v.get('/card/ada-lind/contact.vcf'); eq(c.raw.headers['content-type'], 'text/vcard; charset=utf-8'); assert.match(c.raw.body, /BEGIN:VCARD/); assert.ok(!c.raw.body.includes('0100')); eq((await S.browser('zeta.crm.test').get('/card/ada-lind')).status, 404);
   const s = (await adm.post('/api/me/profile/preview', { card: { on: true } })).json.html; assert.match(s, /Ada Lind/);
 });
