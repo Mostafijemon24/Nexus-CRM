@@ -9,6 +9,9 @@ import { api, e164, el, hookUrl, say, twiml } from '../twilio.ts';
 import { answer, context, inHours, situation, tellPeople, type Line } from './agent.ts';
 import { AiError, ask, ready } from './client.ts';
 import { pick } from '../line/pools.ts';
+import { token, sha } from '../crypto.ts';
+import { baseHost, urlFor } from '../config.ts';
+import { bridgeUp } from '../wavoice/way.ts';
 
 /** Languages in which Twilio understands speech, and the name of the same language for reading aloud. */
 export const SPEAK: Record<string, string> = { 'en-US': 'en-US', 'en-GB': 'en-GB', 'en-AU': 'en-AU', 'en-IN': 'en-IN', 'es-ES': 'es-ES', 'es-MX': 'es-MX', 'es-US': 'es-US', 'fr-FR': 'fr-FR', 'fr-CA': 'fr-CA', 'de-DE': 'de-DE', 'pt-BR': 'pt-BR', 'pt-PT': 'pt-PT', 'hi-IN': 'hi-IN', 'bn-BD': 'bn-IN', 'bn-IN': 'bn-IN', 'id-ID': 'id-ID', 'cmn-Hans-CN': 'cmn-CN', 'ar-EG': 'arb', 'ar-SA': 'arb', 'ar-AE': 'arb' };
@@ -41,7 +44,12 @@ const listen = (h: H, t: any, d: any, n: number, text: string, quiet = 0) => twi
 export async function take(h: H, a: any, m: any): Promise<string> {
   const d = a.live, w = fillers(d.voice.lang), hello = d.greeting || `${(await homeOf(h.q, h.at)).name}.`, first = [d.record && d.notice, d.say_ai && w.ai, hello].filter(Boolean).join(' ');
   const t = await h.q.one(`insert into ai_talks (agency_id, account_id, agent_id, contact_id, channel, message_id, out, data, lines) values ($1, $2, $3, $4, 'Call', $5, $6, $7, $8) on conflict (message_id) where message_id is not null do update set updated_at = now() returning *`, [h.at.agency, h.at.account, a.id, m.contact_id, m.id, !!m.is_out, { ours: m.ours, theirs: m.theirs, turn: 0 }, JSON.stringify([{ r: 'us', x: hello, at: new Date().toISOString() }])]);
-  await h.q.all(`update messages set status = 'In progress', auto = 'AI agent', record = $2 where id = $1 and status in ('Ringing', 'In progress')`, [m.id, !!d.record]); if (d.record) record(h, m); return listen(h, t, d, 1, first);
+  await h.q.all(`update messages set status = 'In progress', auto = 'AI agent', record = $2 where id = $1 and status in ('Ringing', 'In progress')`, [m.id, !!d.record]); if (d.record) record(h, m); if ((d.engine === 'openai' || d.engine === 'gemini') && await bridgeUp(true)) return await stream(h, t); return listen(h, t, d, 1, first);
+}
+/** The sound of the call goes to our sound service, where an AI hears and speaks by itself. The ticket works once. When the service is not there, the call goes on in the usual way. */
+async function stream(h: H, t: any) {
+  const k = token(), next = hookUrl(h.c.hook, 'ai-next', { t: t.id }); await h.q.all('update ai_talks set data = data || $2 where id = $1', [t.id, { ticket: sha(k).toString('hex') }]);
+  return twiml(el('Connect', { action: next, method: 'POST' }, el('Stream', { url: urlFor(baseHost!).replace(/^http/, 'ws') + '/voice-stream' }, el('Parameter', { name: 'token', value: `${t.id}.${k}` }))), el('Redirect', { method: 'POST' }, next.replace(/&/g, '&#38;')));
 }
 /** Recording starts beside the call; when it does not work the call goes on. */
 const record = (h: H, m: any) => { const l = { sid: h.c.config.sid, token: secret(h.c).token }; if (m.provider_id) setTimeout(() => { api(l, 'POST', `/Calls/${m.provider_id}/Recordings.json`, { RecordingChannels: 'dual', RecordingStatusCallback: hookUrl(h.c.hook, 'recorded', { m: m.id }) }).catch(e => console.error('recording:', e.message)) }, 300).unref() };
@@ -84,6 +92,11 @@ export const AI_HOOKS: Record<string, (h: Raw) => Promise<string>> = {
       await q.all(`update ai_talks set data = data || $2, lines = lines || $3::jsonb, updated_at = now() where id = $1`, [t.id, { turn: n, quiet: 0 }, JSON.stringify([{ r: 'them', x: said, at: new Date().toISOString() }])]); return null;
     }); return x ?? next({ c, at }, z.t!, n, 0);
   },
+  /** The line to the sound service is closed: the call ends, somebody takes over, or it goes on step by step. */
+  'ai-next': ({ c, at, z }) => tx({ scope: 'account', ...at }, async q => {
+    const t = await load(q, String(z.t)); if (!t || t.status !== 'On') return twiml(el('Hangup')); const d = t.live, w = fillers(d.voice.lang), n = t.data.next; if (n === 'end') return twiml(el('Hangup')); if (n === 'transfer') return twiml(el('Redirect', { method: 'POST' }, hookUrl(c.hook, 'ai-pass', { m: t.message_id })));
+    const first = !t.data.started, turn = (Number(t.data.turn) || 0) + 1; await q.all('update ai_talks set reason = null where id = $1 and $2', [t.id, first]); return listen({ q, at, c }, t, d, turn, first ? [d.record && d.notice, d.say_ai && w.ai, d.greeting || `${(await homeOf(q, at)).name}.`].filter(Boolean).join(' ') : w.hello);
+  }),
   'ai-wait': ({ c, at, z }) => next({ c, at }, z.t!, Number(z.n) || 1, Math.min(20, Number(z.p) || 1)),
 };
 
@@ -117,6 +130,7 @@ export async function afterCall(at: At, id: string, plain = false) {
 }
 /** Starts one call. The row in messages is written first, so a second try never calls twice. */
 export async function dialOut(at: At, job: any): Promise<string | null> {
+  if (job.data.over === 'wa' || job.data.over === 'any') { const r = await (await import('../wavoice/dial.ts')).dialWa(at, job); if (job.data.over === 'wa' || !r || !r.other) return r?.why || null }
   const scope = { scope: 'account', ...at } as const, x = await tx(scope, async q => {
     const c = await q.one<Channel>(`select * from channels where kind = 'twilio'`), a = await q.one(`select id, coalesce(live, draft) as live from ai_agents where id = $1 and kind = 'voice' and deleted_at is null`, [job.data.agent]), k = await q.one('select id, name, phone, no_calls, deleted_at from contacts where id = $1', [job.data.contact]), own = a && await q.one('select id from numbers where voice and id::text = any($1) order by is_main desc, created_at limit 1', [a.live.numbers]);
     const to = e164(job.data.to || k?.phone, c?.config.dial), n = a && await pick(q, at, { kind: 'voice', use: 'automations', to, contact: k?.id, asked: own?.id }); if (!c || !n) return { why: 'Connect a phone number for calls first' }; const no = await noCall(q, at.account, c); if (no) return { why: no }; if (!a) return { why: 'This agent is gone' }; if (!await ready(q)) return { why: 'No AI key is connected yet' }; if (!k || k.deleted_at) return { why: 'This contact was deleted' }; if (k.no_calls && !job.data.to) return { why: 'This person does not want calls' }; if (!to) return { why: 'This contact has no full phone number' };

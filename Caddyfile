@@ -16,6 +16,7 @@ https:// {
 		try_files {host}
 	}
 	reverse_proxy @website wh-gate:8080
+	reverse_proxy /voice-stream voice:3100
 	reverse_proxy app:3000
 }
 # The video server, when it is turned on. See docs/VIDEO.md.

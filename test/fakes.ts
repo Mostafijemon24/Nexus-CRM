@@ -158,7 +158,7 @@ export async function outFake(port = 0) {
   }) });
   await new Promise<void>(ok => s.listen(port, '127.0.0.1', ok)); s.unref();
   /** answer(/^GET www.googleapis.com\/calendar/, a => ({ items: [] })). The newest one that fits wins. Return { status, json } for an error. */
-  return { url: `http://127.0.0.1:${(s.address() as any).port}`, log, answer: (x: RegExp, f: (a: Ask) => any) => { on.push([x, f]) }, close: () => s.close() };
+  return { server: s, url: `http://127.0.0.1:${(s.address() as any).port}`, log, answer: (x: RegExp, f: (a: Ask) => any) => { on.push([x, f]) }, close: () => s.close() };
 }
 
 /** Meta as WhatsApp, Messenger and Instagram see it. Give it the outFake; it answers for graph.facebook.com and keeps what was sent. news() signs a delivery like Meta does. */
