@@ -12,6 +12,7 @@ import './report.ts';
 import './agencies.ts';
 import './meta.ts';
 import './meta-wa.ts';
+import './meta-tpl.ts';
 import './meta-social.ts';
 import './meta-flows.ts';
 import './meta-touch.ts';
