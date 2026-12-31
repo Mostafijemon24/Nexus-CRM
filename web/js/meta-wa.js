@@ -6,11 +6,12 @@ const wcS=s=>({CONNECTED:wcTag('Connected','ok'),PENDING:wcTag('Pending','warn')
 const wcNm=s=>({APPROVED:wcTag('Approved','ok'),AVAILABLE_WITHOUT_REVIEW:wcTag('Approved','ok'),PENDING_REVIEW:wcTag('In review','warn'),DECLINED:wcTag('Declined','bad'),EXPIRED:wcTag('Expired','bad')})[s]||wcTag('No review yet');
 const wcL=t=>{if(!t)return'<span>Not known</span>';if(/UNLIMITED/.test(t))return'<span>No limit</span>';const n=+t.replace(/^TIER_/,'').replace('K','000');return n?`<span class="num" data-no-tr>${n.toLocaleString(loc())}</span> <span class="muted sm">people in 24 hours</span>`:'<span>Not known</span>'};
 const WCR={APPROVED:['Approved','ok'],PENDING:['In review','warn'],REJECTED:['Declined','bad'],LIMIT_REACHED:['Limit reached','warn'],VERIFIED:['Verified','ok'],UNVERIFIED:['Not verified','warn'],NOT_VERIFIED:['Not verified','warn']},wcR=s=>WCR[s]?wcTag(...WCR[s]):wcTag('Not known');
-const wcA=p=>A('/whatsapp'+p),wcNum=()=>D.numbers?.find(n=>n.id===ST.tab.wcnum)||D.numbers?.[0],wcNA=p=>wcA('/numbers/'+wcNum().id+p),wcWho=n=>u(n.label?`${n.label} (${n.phone})`:n.phone);
+let WCD=null;/* set before a tab loads: on a direct link the screen before is still shown */
+const wcA=p=>A('/whatsapp'+p),wcNum=()=>{const l=(D?.numbers?D:WCD)?.numbers;return l?.find(n=>n.id===ST.tab.wcnum)||l?.[0]},wcNA=p=>wcA('/numbers/'+wcNum().id+p),wcWho=n=>u(n.label?`${n.label} (${n.phone})`:n.phone);
 /** Which number a tab is about. Shown only when there is more than one. */
 const wcPick=()=>D.numbers.length>1?`<label class="f wcpick"><span>Number</span><select class="in" data-ch="wcnum">${D.numbers.map(n=>`<option value="${n.id}" data-no-tr ${n===wcNum()?'selected':''}>${esc((n.label||n.name)+' '+n.phone)}</option>`).join('')}</select></label>`:'';
 const wcTab=()=>WATABS.find(t=>t.id===ST.arg.split('/')[0])||WATABS[0];
-const wcLoad=async d=>{const t=wcTab();try{return{...d,W:await t.load(d),werr:null,busy:false}}catch(e){if(!(e instanceof ApiError))console.error(e);return{...d,W:null,werr:e,busy:false}}};
+const wcLoad=async d=>{WCD=d;const t=wcTab();try{return{...d,W:await t.load(d),werr:null,busy:false}}catch(e){if(!(e instanceof ApiError))console.error(e);return{...d,W:null,werr:e,busy:false}}};
 const WCSK='<div class="sk"><i></i><i></i></div>',wcBody=()=>{const t=wcTab();return D.busy?WCSK:D.werr?note(`<p>${esc(D.werr.message)}</p>${btn('Try again',{v:'s',act:'wcreload'})}`,'warn'):t.render(D.W)};
 let wcSeq=0;const wcReload=async()=>{const n=++wcSeq,b=$('#wcbody');if(!b)return render(true);D.busy=true;b.innerHTML=WCSK;const d=await wcLoad(D);if(n!==wcSeq||ST.route!=='set-whatsapp')return;D=d;draw(true)};
 const wcLeft=()=>D.until?Math.ceil((D.until-Date.now())/864e5):null;
