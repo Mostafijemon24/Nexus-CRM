@@ -47,7 +47,7 @@ const add = async (name: string, x: object = {}) => (await good(A.b.post(P + '/c
 
 test('nobody gets into the customer page of another person with an address that was only said', async () => {
   const vera = await add('Vera Victim', { phone: '+15125550188' });
-  const L = '/api/public/portal/' + acc, evil = browser(H), login = async (email: string) => { outbox.length = 0; const r = await good(evil.post(L + '/login', { email })); let m; for (let i = 0; i < 80 && !m; i++) { await tick(); await idle(); m = outbox.find(x => x.to === email); if (!m) await new Promise(ok => setTimeout(ok, 25)) } return { ticket: r.ticket, code: m && /^(\d{6})/.exec(m.subject)?.[1] } };
+  const L = '/api/public/portal/' + acc, evil = browser(H), login = async (email: string) => { outbox.length = 0; const r = await good(evil.post(L + '/login', { email })); let m; for (let i = 0; i < 80 && !m; i++) { await tick(); await idle(); m = outbox.find(x => x.to === email && /^\d{6} /.test(x.subject)); if (!m) await new Promise(ok => setTimeout(ok, 25)) } return { ticket: r.ticket, code: m && /^(\d{6})/.exec(m.subject)?.[1] } };
   // Somebody types the phone number of Vera into the chat, and tells the AI agent another email address. The same with a false caller number.
   for (const known of [false, true]) {
     const mail = known ? 'thief2@evil.example' : 'thief@evil.example', doc = agent.agentDoc(known ? 'voice' : 'chat', { act: { save: true } }), c = await tx({ scope: 'account', ...at }, q => agent.context(q, at, { kind: known ? 'voice' : 'chat', name: 'Ava', doc }, { channel: known ? 'Call' : 'Chat', contact: vera, known }));
