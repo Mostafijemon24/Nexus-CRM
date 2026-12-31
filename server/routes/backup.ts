@@ -67,7 +67,7 @@ export default async function (app: FastifyInstance) {
     };
     app.post(B + '/places', async r => {
       const c = await ctx(r), b = r.body as any, kind = oneOf(b?.kind, ['Amazon S3', 'Cloudflare R2', 'Backblaze B2'] as const, 'a place'); await limit('place:' + c.me.id, 20, 15);
-      const conf = { bucket: text(b.bucket, 'bucket name', 63), key: text(b.key, 'access key', 200), secret: text(b.secret, 'secret key', 300), region: String(b.region || '').trim().toLowerCase(), account: String(b.account || '').trim().toLowerCase() }; try { s3Url(kind, conf) } catch (e) { fail(400, (e as Error).message) } return await add(r, c, kind, conf.bucket, conf);
+      const conf = { bucket: text(b.bucket, 'bucket name', 63, 1, 'bucket'), key: text(b.key, 'access key', 200, 1, 'key'), secret: text(b.secret, 'secret key', 300, 1, 'secret'), region: String(b.region || '').trim().toLowerCase(), account: String(b.account || '').trim().toLowerCase() }; try { s3Url(kind, conf) } catch (e) { fail(400, (e as Error).message) } return await add(r, c, kind, conf.bucket, conf);
     });
     app.post(B + '/places/:id/test', async r => { const c = await ctx(r), p = await tx(c.scope, q => q.one(`select * from backup_places where ${ME} and id = $4`, [...v(c.who), id((r.params as any).id)])); if (!p) return fail(404, 'Not found'); await limit('place:' + c.me.id, 20, 15); const dir = mkdtempSync(join(tmpdir(), 'nexus-place-')), f = join(dir, 'a'); writeFileSync(f, 'test'); let error: string | null = null; try { const o = openPlace(p); await o.del(await o.put(`nexus-backups/test-${p.id.slice(0, 8)}.txt`, f, 4)) } catch (e) { error = (e as any).cause ? 'The other side did not answer' : (e as Error).message } finally { rmSync(dir, { recursive: true, force: true }) } await tx(c.scope, q => q.all('update backup_places set error = $2 where id = $1', [p.id, error])); return error ? fail(400, error) : {} });
     app.delete(B + '/places/:id', async r => { const c = await ctx(r); await tx(c.scope, async q => { const p = await q.one(`delete from backup_places where ${ME} and id = $4 returning kind, label`, [...v(c.who), id((r.params as any).id)]); if (p) await audit(q, r, c.me, 'Disconnected a backup place', `${p.kind}: ${p.label}`, c.at) }); return {} });
@@ -75,7 +75,7 @@ export default async function (app: FastifyInstance) {
     // Google Drive sign-in: start here, Google returns to one fixed address on the main domain, and that sends the person back here,
     // where the same login must finish it.
     app.post(B + '/google', async r => {
-      const c = await ctx(r), m = await me(r); if (!config.google.id) fail(400, 'Google Drive is not set up on this server yet'); const folder = text((r.body as any)?.folder || `Nexus backups - ${c.name}`, 'folder name', 100);
+      const c = await ctx(r), m = await me(r); if (!config.google.id) fail(400, 'Google Drive is not set up on this server yet'); const folder = text((r.body as any)?.folder || `Nexus backups - ${c.name}`, 'folder name', 100, 1, 'folder');
       const state = sign({ s: m.session, h: hostOf(r), w: c.who, folder }, 15 * 60_000);
       return { url: 'https://accounts.google.com/o/oauth2/v2/auth?' + new URLSearchParams({ client_id: config.google.id, redirect_uri: urlFor(baseHost) + '/oauth/google', response_type: 'code', scope: 'https://www.googleapis.com/auth/drive.file', access_type: 'offline', prompt: 'consent', state }) };
     });

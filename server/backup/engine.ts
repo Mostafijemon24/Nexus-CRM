@@ -11,6 +11,7 @@ import { tx, type Q, type Scope } from '../db.ts';
 import { b32, open, seal } from '../crypto.ts';
 import { audit } from '../http.ts';
 import { mail } from '../mail.ts';
+import { planReminders } from '../calendar.ts';
 import { gunzipTo, lines, unlock, writeFile } from './file.ts';
 import { place } from './places.ts';
 
@@ -19,8 +20,15 @@ export type Who = { level: Level; agency: string | null; account: string | null 
 type Row = { id: string; level: Level; agency_id: string | null; account_id: string | null; name: string; key_enc: string; kind: string; stored: { place: string; label: string; ref?: string; error?: string }[]; created_at: Date };
 
 /** What each part of a sub-account's copy holds. Every new tenant table must be added here; a test fails when one is forgotten. */
-export const PARTS: Record<string, string[]> = { 'Settings': ['custom_fields'], 'Contacts and notes': ['contacts', 'notes'] };
+export const PARTS: Record<string, string[]> = { 'Settings': ['custom_fields'], 'Contacts and notes': ['contacts', 'notes'], 'Deals and tasks': ['pipelines', 'stages', 'deals', 'tasks'], 'Calendars and bookings': ['calendars', 'appointments', 'appointment_people'] };
 export const TABLES = Object.values(PARTS).flat();
+/** Which row each column points to. need: without that row this one is left out; otherwise only the link is left empty. */
+const LINKS: Record<string, Record<string, { to: string; need?: true }>> = {
+  notes: { contact_id: { to: 'contacts', need: true } }, stages: { pipeline_id: { to: 'pipelines', need: true } },
+  deals: { pipeline_id: { to: 'pipelines', need: true }, stage_id: { to: 'stages', need: true }, contact_id: { to: 'contacts' } }, tasks: { contact_id: { to: 'contacts' }, deal_id: { to: 'deals' } },
+  appointments: { calendar_id: { to: 'calendars', need: true }, contact_id: { to: 'contacts' } }, appointment_people: { appointment_id: { to: 'appointments', need: true } } };
+const PEOPLE = ['owner_id', 'user_id', 'assignee_id', 'created_by', 'done_by'], OTHER_IDS = ['session', 'next_id'];
+const LATER = ['stages', 'pipelines']; // removed last: until then deals from the copy may still stand in them
 
 const DIR = resolve(config.dataDir, 'backups'); mkdirSync(DIR, { recursive: true, mode: 0o700 });
 export const fileOf = (id: string) => join(DIR, id + '.nxb');
@@ -149,19 +157,29 @@ async function restoreAccount(b: Row, plain: string, saved: Record<string, strin
   await tx(scope, async q => {
     if (mode === 'copy') { await q.all(`select set_config('app.scope', 'agency', true)`); await q.all('insert into accounts (id, agency_id, name, timezone, profile) values ($1, $2, $3, $4, $5)', [target, b.agency_id, gone ? first.r.name : `${first.r.name} (copy ${b.created_at.toISOString().slice(0, 10)})`.slice(0, 80), first.r.timezone, first.r.profile]); await q.all(`select set_config('app.scope', 'account', true)`) }
     else await q.all('select 1 from accounts where id = $1 for update', [target]);
-    if (mode === 'replace') { for (const t of [...tables].reverse()) await q.all(`delete from ${t}`); if (tables.includes('custom_fields')) await q.all('update accounts set name = $2, timezone = $3, profile = $4 where id = $1', [target, first.r.name, first.r.timezone, first.r.profile]) }
-    const team = new Set((await q.all('select user_id from memberships')).map(x => x.user_id)), now = await columns(q); let table = '', batch: any[] = [];
+    if (mode === 'replace') {
+      // Only what is not in the copy is removed. The rest is written over in place, so other parts keep their links to it.
+      await q.all('create temp table saved_ids (t text, id uuid) on commit drop'); let ids: { t: string; id: string }[] = []; const put = async () => { if (ids.length) await q.all('insert into saved_ids select * from jsonb_to_recordset($1::jsonb) as x(t text, id uuid)', [JSON.stringify(ids)]); ids = [] };
+      for await (const l of lines(plain)) { const { t, r } = JSON.parse(l); if (!tables.includes(t)) continue; ids.push({ t, id: r.id }); if (ids.length >= 5000) await put() } await put(); await q.all('create index on saved_ids (t, id)'); await q.all('analyze saved_ids');
+      for (const t of [...tables].reverse().filter(t => !LATER.includes(t))) await q.all(t === 'appointment_people' ? `delete from ${t}` : `delete from ${t} x where not exists (select 1 from saved_ids s where s.t = $1 and s.id = x.id)`, t === 'appointment_people' ? [] : [t]);
+      if (tables.includes('custom_fields')) await q.all('update accounts set name = $2, timezone = $3, profile = $4 where id = $1', [target, first.r.name, first.r.timezone, first.r.profile])
+    }
+    const team = new Set((await q.all('select user_id from memberships')).map(x => x.user_id)), now = await columns(q), taken = async (slug: string, id: string) => { await q.all(`select set_config('app.scope', 'agency', true)`); const x = await q.one('select 1 from calendars where slug = $1 and id <> $2', [slug, id]); await q.all(`select set_config('app.scope', 'account', true)`); return !!x }; let table = '', batch: any[] = [];
     const flush = async () => {
-      if (!batch.length) return; const cols = now[table]!.filter(c => saved[table]?.includes(c)), list = cols.map(c => `"${c}"`).join(', '), skipOrphans = table === 'notes' ? ' where exists (select 1 from contacts c where c.id = r.contact_id)' : '', data = JSON.stringify(batch);
-      let n = (await q.all(`insert into ${table} (${list}) select ${list} from jsonb_populate_recordset(null::${table}, $1::jsonb) r${skipOrphans} on conflict do nothing returning id`, [data])).length;
-      if (table === 'contacts' && mode === 'missing') n += (await q.all(`update contacts c set deleted_at = null from jsonb_populate_recordset(null::contacts, $1::jsonb) r where r.id = c.id and c.deleted_at is not null and r.deleted_at is null returning c.id`, [data])).length;
+      if (!batch.length) return; const cols = now[table]!.filter(c => saved[table]?.includes(c)), list = cols.map(c => `"${c}"`).join(', '), links = LINKS[table] || {}, there = (c: string) => `exists (select 1 from ${links[c]!.to} y where y.id = r.${c})`, data = JSON.stringify(batch);
+      const from = cols.map(c => links[c] && !links[c].need ? `case when ${there(c)} then r.${c} end` : `r."${c}"`).join(', '), whole = [...Object.keys(links).filter(c => links[c]!.need).map(c => `(r.${c} is null or ${there(c)})`), ...(table === 'appointment_people' ? ['r.user_id is not null'] : [])].join(' and ') || 'true', clash = mode === 'replace' ? `(id) do update set ${cols.filter(c => c !== 'id').map(c => `"${c}" = excluded."${c}"`).join(', ')}` : 'do nothing';
+      if (table === 'calendars') for (const c of batch) if (await taken(c.slug, c.id)) c.slug = `${String(c.slug).slice(0, 50)}-${randomBytes(3).toString('hex')}`;
+      let n = (await q.all(`insert into ${table} (${list}) select ${from} from jsonb_populate_recordset(null::${table}, $1::jsonb) r where ${whole} on conflict ${clash} returning id`, [JSON.stringify(batch)])).length;
+      if ((table === 'contacts' || table === 'calendars') && mode === 'missing') n += (await q.all(`update ${table} c set deleted_at = null from jsonb_populate_recordset(null::${table}, $1::jsonb) r where r.id = c.id and c.deleted_at is not null and r.deleted_at is null returning c.id`, [data])).length;
       counts[table] = (counts[table] || 0) + n; batch = [];
     };
     for await (const l of lines(plain)) {
       const { t, r } = JSON.parse(l); if (!tables.includes(t)) continue; if (t !== table || batch.length >= 1000) { await flush(); table = t }
-      r.agency_id = b.agency_id; r.account_id = target; r.id = remap(r.id); if (r.contact_id) r.contact_id = remap(r.contact_id); for (const k of ['owner_id', 'user_id']) if (r[k] && !team.has(r[k])) r[k] = null; batch.push(r);
+      r.agency_id = b.agency_id; r.account_id = target; r.id = remap(r.id); for (const k of [...Object.keys(LINKS[t] || {}), ...OTHER_IDS]) if (r[k]) r[k] = remap(r[k]); for (const k of PEOPLE) if (r[k] && !team.has(r[k])) r[k] = null; if (Array.isArray(r.people)) r.people = r.people.filter((x: string) => team.has(x)); batch.push(r);
     }
-    await flush(); await audit(q, null, { name: who }, 'Restored a backup', b.created_at.toISOString().slice(0, 16).replace('T', ' '), { agency: b.agency_id!, account: target });
+    await flush(); if (mode === 'replace') for (const t of LATER) if (tables.includes(t)) await q.all(`delete from ${t} x where not exists (select 1 from saved_ids s where s.t = $1 and s.id = x.id)`, [t]);
+    if (tables.includes('appointments') && (mode !== 'copy' || gone)) await planReminders(q); // a test copy never writes to customers
+    await audit(q, null, { name: who }, 'Restored a backup', b.created_at.toISOString().slice(0, 16).replace('T', ' '), { agency: b.agency_id!, account: target });
   });
   return { ...counts, account: target, made: mode === 'copy' };
 }

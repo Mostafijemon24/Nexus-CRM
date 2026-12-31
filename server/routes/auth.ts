@@ -1,10 +1,10 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import QR from 'qrcode';
-import { baseHost, config, urlFor } from '../config.ts';
+import { config, urlFor } from '../config.ts';
 import { tx, type Q } from '../db.ts';
 import { b32, checkPassword, checkTotp, dummyHash, hashPassword, open, seal, sha, token, same } from '../crypto.ts';
 import { canMail, mail } from '../mail.ts';
-import { audit, email, fail, hostOf, id, limit, me, RESERVED, session, setCookie, site, text, type Agency } from '../http.ts';
+import { audit, email, fail, hostOf, id, limit, me, RESERVED, session, setCookie, site, text, type Agency, agencyHost } from '../http.ts';
 import { randomBytes } from 'node:crypto';
 
 export const pass = (v: unknown) => { const s = typeof v === 'string' ? v : ''; if (s.length < 10) fail(400, 'Use at least 10 characters for the password', 'password'); if (s.length > 200) fail(400, 'This text is too long', 'password'); return s };
@@ -34,7 +34,6 @@ export async function sendLink(q: Q, o: { kind: 'invite' | 'reset'; email: strin
   await q.all(`insert into links (token_hash, kind, email, agency_id, account_id, role, only_assigned, created_by, expires_at) values ($1, $2, $3, $4, $5, $6, $7, $8, now() + $9 * interval '1 hour')`, [sha(t), o.kind, o.email, o.agency || null, o.account || null, o.role || null, !!o.onlyAssigned, o.by || null, o.hours]);
   return `${urlFor(o.host)}/#${o.kind}/${t}`;
 }
-export const agencyHost = (a: Pick<Agency, 'slug' | 'custom_domain' | 'domain_ok'>) => a.custom_domain && a.domain_ok ? a.custom_domain : `${a.slug}.${baseHost}`;
 
 export default async function (app: FastifyInstance) {
   app.get('/api/boot', async r => {
@@ -44,7 +43,7 @@ export default async function (app: FastifyInstance) {
       if (s.kind === 'platform') Object.assign(base, { setup: !(await q.one('select 1 from users where is_platform')), signup: await setting(q, 'signup', false) });
       if (!m) return base; if (m.step === 'totp') return { ...base, step: 'totp' };
       const mine = s.kind === 'agency' ? await q.all('select account_id, role from memberships where user_id = $1 and agency_id = $2', [m.id, s.agency.id]) : [], top = mine.find(x => !x.account_id)?.role;
-      const accounts = s.kind !== 'agency' ? [] : await q.all(`select a.id, a.name, a.timezone, a.status, coalesce(m.role, 'admin') as role from accounts a left join memberships m on m.account_id = a.id and m.user_id = $1 where a.agency_id = $2 and ($3 or m.id is not null) order by lower(a.name)`, [m.id, s.agency.id, top === 'owner' || top === 'admin']);
+      const accounts = s.kind !== 'agency' ? [] : await q.all(`select a.id, a.name, a.timezone, a.status, coalesce(a.profile->>'currency', 'USD') as currency, coalesce(m.role, 'admin') as role, coalesce(m.only_assigned and m.role = 'user' and $3 is not true, false) as only from accounts a left join memberships m on m.account_id = a.id and m.user_id = $1 where a.agency_id = $2 and ($3 or m.id is not null) order by lower(a.name)`, [m.id, s.agency.id, top === 'owner' || top === 'admin']);
       return { ...base, me: { id: m.id, name: m.name, email: m.email, lang: m.lang }, platform: s.kind === 'platform' && m.is_platform, agencyRole: top || null, agency: s.kind === 'agency' ? { id: s.agency.id, name: s.agency.name } : null, accounts };
     });
   });
@@ -136,7 +135,7 @@ export default async function (app: FastifyInstance) {
       if (!(await setting(q, 'signup', false))) fail(403, 'New agencies are added by the owner of this system');
       const mail = email(b.email), known = await q.one('select id from users where email = $1', [mail]);
       const u = known ? await check(q, mail, String(b.password || '')) || fail(401, 'This email already has a login. Use its password.', 'password') : await makeUser(q, text(b.name, 'name'), mail, pass(b.password));
-      const a = await makeAgency(q, r, u, text(b.agency, 'agency name', 80), slug(b.slug)); return { url: urlFor(agencyHost(a)) };
+      const a = await makeAgency(q, r, u, text(b.agency, 'agency name', 80, 1, 'agency'), slug(b.slug)); return { url: urlFor(agencyHost(a)) };
     });
   });
 

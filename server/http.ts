@@ -22,6 +22,7 @@ export async function findSite(host: string): Promise<Site | null> {
   const agency = await tx({ scope: 'auth' }, q => slug ? q.one<Agency>(`select ${AG} from agencies where slug = $1`, [slug]) : q.one<Agency>(`select ${AG} from agencies where custom_domain = $1 and domain_ok`, [host]));
   return agency ? { kind: 'agency', agency } : null;
 }
+export const agencyHost = (a: Pick<Agency, 'slug' | 'custom_domain' | 'domain_ok'>) => a.custom_domain && a.domain_ok ? a.custom_domain : `${a.slug}.${baseHost}`;
 export const site = async (r: FastifyRequest) => ((r as any).site ??= await findSite(hostOf(r))) as Site || fail(404, 'There is nothing at this address');
 
 export const COOKIE = config.https ? '__Host-nexus' : 'nexus';
@@ -81,7 +82,8 @@ export async function limit(key: string, max: number, minutes: number) {
     await q.all('insert into attempts (key) values ($1)', [key]);
   });
 }
-export const text = (v: unknown, name: string, max = 200, min = 1) => { const s = typeof v === 'string' ? v.trim() : ''; if (s.length < min) fail(400, `Enter ${name}`, name); if (s.length > max) fail(400, 'This text is too long', name); return s };
+/** `field` is the key in the form, when it is not the same as the words in the message. */
+export const text = (v: unknown, name: string, max = 200, min = 1, field = name) => { const s = typeof v === 'string' ? v.trim() : ''; if (s.length < min) fail(400, `Enter ${name}`, field); if (s.length > max) fail(400, 'This text is too long', field); return s };
 export const maybe = (v: unknown, name: string, max = 200) => { const s = typeof v === 'string' ? v.trim() : ''; if (s.length > max) fail(400, 'This text is too long', name); return s || null };
 export const email = (v: unknown, name = 'email') => { const s = text(v, name, 254).toLowerCase(); return /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[^\s@<>"',;]{2,}$/.test(s) ? s : fail(400, 'Enter a full email address', name) };
 export const oneOf = <T extends string>(v: unknown, list: readonly T[], name: string): T => list.includes(v as T) ? v as T : fail(400, `Choose ${name}`, name);

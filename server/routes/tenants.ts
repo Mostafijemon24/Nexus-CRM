@@ -3,8 +3,8 @@ import type { FastifyInstance } from 'fastify';
 import { resolveCname, resolveTxt } from 'node:dns/promises';
 import { baseHost, urlFor } from '../config.ts';
 import { tx } from '../db.ts';
-import { account, agency, audit, email, fail, id, maybe, oneOf, platform, text, zone } from '../http.ts';
-import { agencyHost, makeAgency, sendLink, slug } from './auth.ts';
+import { account, agency, audit, email, fail, id, maybe, oneOf, platform, text, zone, agencyHost } from '../http.ts';
+import { makeAgency, sendLink, slug } from './auth.ts';
 import { canMail, mail } from '../mail.ts';
 import { backupNow } from '../backup/engine.ts';
 
@@ -22,7 +22,7 @@ export default async function (app: FastifyInstance) {
   // Platform owner
   app.get('/api/platform/agencies', async r => { const c = await platform(r); return (await tx(c.scope, q => q.all(`select a.id, a.name, a.slug, a.custom_domain, a.domain_ok, a.status, a.created_at, (select count(*)::int from accounts where agency_id = a.id) as accounts, (select count(distinct user_id)::int from memberships where agency_id = a.id) as people, (select u.email from memberships m join users u on u.id = m.user_id where m.agency_id = a.id and m.role = 'owner' order by m.created_at limit 1) as owner from agencies a order by a.created_at desc`))).map(a => ({ ...a, url: urlFor(agencyHost(a)) })) });
   app.post('/api/platform/agencies', async r => {
-    const c = await platform(r), b = r.body as any, to = email(b?.email), name = text(b.name, 'agency name', 80), address = slug(b.slug);
+    const c = await platform(r), b = r.body as any, to = email(b?.email), name = text(b.name, 'agency name', 80, 1, 'name'), address = slug(b.slug);
     const o = await tx(c.scope, async q => { const a = await makeAgency(q, r, null, name, address, c.me); return { a, link: await sendLink(q, { kind: 'invite', email: to, host: agencyHost(a), hours: 168, by: c.me.id, agency: a.id, role: 'owner' }) } });
     const sent = canMail() && await mail(to, `Your agency ${name} is ready`, `Open this link to set your password and start. It works for 7 days.\n\n${o.link}`);
     return { id: o.a.id, link: o.link, sent };
@@ -63,7 +63,7 @@ export default async function (app: FastifyInstance) {
     return { txt, cname };
   });
   app.get('/api/agency/accounts', async r => { const c = await agency(r); return await tx(c.scope, q => q.all(`select a.id, a.name, a.status, a.timezone, a.created_at, a.profile->>'email' as email, (select count(*)::int from memberships where account_id = a.id) as people from accounts a order by a.created_at desc`)) });
-  app.post('/api/agency/accounts', async r => { const c = await agency(r), b = r.body as any; return await tx(c.scope, async q => { const a = await q.one('insert into accounts (agency_id, name, timezone, profile) values ($1, $2, $3, $4) returning id', [c.agency.id, text(b?.name, 'business name', 80), zone(b.timezone || 'UTC'), { email: maybe(b.email, 'email', 254), phone: maybe(b.phone, 'phone', 40) }]); await audit(q, r, c.me, 'Created a sub-account', b.name, { agency: c.agency.id, account: a!.id }); return a }) });
+  app.post('/api/agency/accounts', async r => { const c = await agency(r), b = r.body as any; return await tx(c.scope, async q => { const a = await q.one('insert into accounts (agency_id, name, timezone, profile) values ($1, $2, $3, $4) returning id', [c.agency.id, text(b?.name, 'business name', 80, 1, 'name'), zone(b.timezone || 'UTC'), { email: maybe(b.email, 'email', 254), phone: maybe(b.phone, 'phone', 40) }]); await audit(q, r, c.me, 'Created a sub-account', b.name, { agency: c.agency.id, account: a!.id }); return a }) });
   app.post('/api/agency/accounts/:id/status', async r => { const c = await agency(r), s = oneOf((r.body as any)?.status, ['Active', 'Suspended'] as const, 'a status'); await tx(c.scope, async q => { const a = await q.one('update accounts set status = $2 where id = $1 returning id, name', [id((r.params as any).id), s]); if (!a) return fail(404, 'Not found'); await audit(q, r, c.me, s === 'Active' ? 'Turned the account on' : 'Suspended the account', a.name, { agency: c.agency.id, account: a.id }) }); return {} });
   app.delete('/api/agency/accounts/:id', async r => {
     const c = await agency(r); if (c.role !== 'owner') fail(403, 'Only an owner can do this');
@@ -77,12 +77,12 @@ export default async function (app: FastifyInstance) {
   // Sub-account
   const P = ['legal', 'email', 'phone', 'website', 'address', 'city', 'country', 'currency'] as const;
   app.get('/api/accounts/:acc/profile', async r => { const c = await account(r); return { name: c.account.name, timezone: c.account.timezone, ...c.account.profile, can: c.admin } });
-  app.put('/api/accounts/:acc/profile', async r => { const c = await account(r, 'admin'), b = r.body as any; await tx(c.scope, async q => { await q.all('update accounts set name = $2, timezone = $3, profile = $4 where id = $1', [c.account.id, text(b?.name, 'business name', 80), zone(b.timezone), Object.fromEntries(P.map(k => [k, maybe(b[k], k, 300)]))]); await audit(q, r, c.me, 'Changed the business profile', b.name, { agency: c.agency.id, account: c.account.id }) }); return {} });
+  app.put('/api/accounts/:acc/profile', async r => { const c = await account(r, 'admin'), b = r.body as any; await tx(c.scope, async q => { await q.all('update accounts set name = $2, timezone = $3, profile = $4 where id = $1', [c.account.id, text(b?.name, 'business name', 80, 1, 'name'), zone(b.timezone), Object.fromEntries(P.map(k => [k, maybe(b[k], k, 300)]))]); await audit(q, r, c.me, 'Changed the business profile', b.name, { agency: c.agency.id, account: c.account.id }) }); return {} });
   app.get('/api/accounts/:acc/audit', async r => { const c = await account(r, 'admin'); return await tx(c.scope, q => q.all('select id, at, who, action, item, host(ip) as ip from audit_log where ($1::bigint is null or id < $1) order by id desc limit 50', [keyset(r)])) });
 
   app.get('/api/accounts/:acc/fields', async r => { const c = await account(r); return await tx(c.scope, q => q.all('select id, key, label, type, options from custom_fields order by position, created_at')) });
   app.post('/api/accounts/:acc/fields', async r => {
-    const c = await account(r, 'admin'), b = r.body as any, label = text(b?.label, 'field name', 60), type = oneOf(b.type, ['text', 'number', 'date', 'select', 'toggle'] as const, 'a type'), options = type === 'select' ? [...new Set((Array.isArray(b.options) ? b.options : []).map((x: unknown) => String(x).trim().slice(0, 80)).filter(Boolean))].slice(0, 100) : [];
+    const c = await account(r, 'admin'), b = r.body as any, label = text(b?.label, 'field name', 60, 1, 'label'), type = oneOf(b.type, ['text', 'number', 'date', 'select', 'toggle'] as const, 'a type'), options = type === 'select' ? [...new Set((Array.isArray(b.options) ? b.options : []).map((x: unknown) => String(x).trim().slice(0, 80)).filter(Boolean))].slice(0, 100) : [];
     if (type === 'select' && options.length < 2) fail(400, 'Write at least two choices', 'options');
     return await tx(c.scope, async q => {
       await q.all('select 1 from accounts where id = $1 for update', [c.account.id]); const have = await q.all('select key from custom_fields'); if (have.length >= 100) fail(400, 'You can have up to 100 fields');

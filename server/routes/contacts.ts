@@ -1,4 +1,6 @@
 import type { FastifyInstance } from 'fastify';
+import { bookingsOf, today } from './calendar.ts';
+import { counts, tasksOf } from './tasks.ts';
 import { tx, type Q } from '../db.ts';
 import { account, audit, email, fail, id, isId, maybe, text } from '../http.ts';
 import { csvCell, parseCsv } from '../csv.ts';
@@ -26,6 +28,7 @@ export default async function (app: FastifyInstance) {
   app.get('/api/accounts/:acc/dashboard', async r => {
     const c = await account(r), mine = c.onlyMine ? c.me.id : null, totp = await tx({ scope: 'auth' }, q => q.one('select totp_on from user_secrets where user_id = $1', [c.me.id]));
     return await tx(c.scope, async q => ({
+      today: await today(q, mine, c.account.timezone), tasks: await counts(q, mine, c.account.timezone, c.me.id), deals: await q.one(`select count(*)::int as n, coalesce(sum(value), 0)::float8 as value from deals where status = 'Open' and ($1::uuid is null or owner_id = $1)`, [mine]), calendars: (await q.one('select count(*)::int n from calendars where deleted_at is null')).n,
       ...await q.one(`select count(*)::int total, (count(*) filter (where created_at > now() - interval '7 days'))::int week, (count(*) filter (where owner_id is null))::int free, (count(*) filter (where owner_id = $2))::int mine from contacts c where deleted_at is null and ${MINE}`, [mine, c.me.id]),
       days: await q.all(`select to_char(d, 'YYYY-MM-DD') d, coalesce(n, 0)::int n from generate_series((now() at time zone $2)::date - 29, (now() at time zone $2)::date, interval '1 day') d left join (select (created_at at time zone $2)::date t, count(*) n from contacts c where deleted_at is null and ${MINE} and created_at > now() - interval '32 days' group by 1) x on x.t = d::date order by 1`, [mine, c.account.timezone]),
       newest: await q.all(`select id, name, created_at from contacts c where deleted_at is null and ${MINE} order by created_at desc limit 6`, [mine]), totp: !!totp?.totp_on,
@@ -49,7 +52,8 @@ export default async function (app: FastifyInstance) {
   app.get(B + '/:id', async r => {
     const c = await account(r), mine = c.onlyMine ? c.me.id : null; return await tx(c.scope, async q => {
       const x = await q.one(`select c.id, c.name, c.email, c.phone, c.company, c.source, c.tags, c.custom, c.owner_id, c.created_at, c.updated_at, c.deleted_at, u.name as owner from contacts c left join users u on u.id = c.owner_id where ${MINE} and c.id = $2`, [mine, id((r.params as any).id)]); if (!x) return fail(404, 'Not found');
-      return { ...x, fields: await fields(q), people: await q.all('select distinct u.id, u.name from users u join memberships m on m.user_id = u.id order by u.name'), notes: await q.all('select n.id, n.body, n.created_at, u.name as who from notes n left join users u on u.id = n.user_id where n.contact_id = $1 order by n.created_at desc limit 200', [x.id]) };
+      return { ...x, fields: await fields(q), people: await q.all('select distinct u.id, u.name from users u join memberships m on m.user_id = u.id order by u.name'), notes: await q.all('select n.id, n.body, n.created_at, u.name as who from notes n left join users u on u.id = n.user_id where n.contact_id = $1 order by n.created_at desc limit 200', [x.id]),
+        deals: await q.all(`select d.id, d.name, d.value::float8 as value, d.status, s.name as stage from deals d join stages s on s.id = d.stage_id where d.contact_id = $2 and ($1::uuid is null or d.owner_id = $1) order by d.status = 'Open' desc, d.created_at desc limit 100`, [mine, x.id]), tasks: await tasksOf(q, mine, c.account.timezone, 'contact_id', x.id), bookings: await bookingsOf(q, mine, c.account.timezone, x.id) };
     });
   });
   app.post(B, async r => {
@@ -78,7 +82,7 @@ export default async function (app: FastifyInstance) {
     }); return { n };
   });
   app.post(B + '/:id/notes', async r => {
-    const c = await account(r), body = text((r.body as any)?.body, 'a note', 5000); return await tx(c.scope, async q => { const x = await q.one(`select c.id from contacts c where ${MINE} and c.id = $2`, [c.onlyMine ? c.me.id : null, id((r.params as any).id)]); if (!x) return fail(404, 'Not found'); return await q.one('insert into notes (agency_id, account_id, contact_id, user_id, body) values ($1, $2, $3, $4, $5) returning id', [c.agency.id, c.account.id, x.id, c.me.id, body]) });
+    const c = await account(r), body = text((r.body as any)?.body, 'a note', 5000, 1, 'body'); return await tx(c.scope, async q => { const x = await q.one(`select c.id from contacts c where ${MINE} and c.id = $2`, [c.onlyMine ? c.me.id : null, id((r.params as any).id)]); if (!x) return fail(404, 'Not found'); return await q.one('insert into notes (agency_id, account_id, contact_id, user_id, body) values ($1, $2, $3, $4, $5) returning id', [c.agency.id, c.account.id, x.id, c.me.id, body]) });
   });
   app.delete(B + '/:id/notes/:note', async r => { const c = await account(r); await tx(c.scope, q => q.all(`delete from notes n using contacts c where c.id = n.contact_id and ${MINE} and n.contact_id = $2 and n.id = $3 and (n.user_id = $4 or $5)`, [c.onlyMine ? c.me.id : null, id((r.params as any).id), id((r.params as any).note), c.me.id, c.admin])); return {} });
 

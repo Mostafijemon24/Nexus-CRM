@@ -4,6 +4,9 @@ const NAV={sub:[
 ['Dashboard','layout-dashboard','dashboard'],
 'Leads and sales',
 ['Contacts','users',[['contacts','Contacts'],['restore','Restore']]],
+['Deals','kanban',[['opps','Pipeline board'],['forecast','Forecast'],['set-pipelines','Pipeline setup']]],
+['Calendar','calendar',[['calendar','Calendar'],['appointments','Bookings'],['set-calendars','Calendar setup']]],
+['Tasks','list-checks','tasks'],
 '',
 ['Settings','settings',[['set-profile','Business profile'],['set-staff','Team and permissions'],['set-fields','Custom fields'],['set-backup','Backups'],['set-audit','Audit log']],'admin']],
 agency:[
@@ -16,7 +19,7 @@ platform:[
 ['Overview','gauge','p-home'],['Agencies','building-2','p-agencies'],['Backups','database-backup','p-backups'],['Audit log','clock','p-audit'],['Platform settings','settings','p-config'],['Build progress','list-checks','p-ready']]};
 const LEVELS={sub:['Sub-account','building'],agency:['Agency','building-2'],platform:['Platform owner','shield-check']},ROUTES={};
 for(const [lv,gs] of Object.entries(NAV))for(const [g,i,k] of gs.filter(Array.isArray))(Array.isArray(k)?k:[[k,g]]).forEach(([r,l])=>ROUTES[r]={lv,g,l,i});
-Object.assign(ROUTES,{contact:{lv:'sub',g:'Contacts',l:'Contact',i:'users',par:'contacts'},me:{g:'',l:'My login',i:'user',any:1}});
+Object.assign(ROUTES,{contact:{lv:'sub',g:'Contacts',l:'Contact',i:'users',par:'contacts'},'set-calendar':{lv:'sub',g:'Calendar',l:'Calendar setup',i:'calendar',par:'set-calendars'},me:{g:'',l:'My login',i:'user',any:1}});
 const crumb=r=>{const x=ROUTES[r];return!x||x.any?'':x.lv==='sub'?x.g:LEVELS[x.lv][0]},parOf=r=>ROUTES[r]?.par||r;
 const scr=(id,o)=>SCREENS[id]=o;
 
@@ -55,23 +58,25 @@ const isAdmin=()=>ST.acc?.role==='admin',agAdmin=()=>/owner|admin/.test(ST.boot.
 const navGroup=r=>{const x=ROUTES[r];return NAV[x?.lv]?.find(g=>Array.isArray(g)&&g[0]===x.g)};
 const sideHTML=()=>{const lv=ST.level,c=parOf(ST.route),cg=navGroup(c)?.[0],pins=ST.pins.filter(p=>ROUTES[p]?.lv===lv&&can(p)),b=(r,l,i,on)=>`<button data-go="${r}" ${on?'aria-current="page"':''}>${ic(i)}<span class="trunc">${esc(l)}</span></button>`;
 return`${brandRow()}<button class="switcher" data-act="switcher" aria-label="Switch account or level">${ic(LEVELS[lv][1])}<span class="grow trunc">${lv==='platform'?'Your platform':u(lv==='sub'?ST.acc.name:ST.boot.agency.name)}<small>${esc(LEVELS[lv][0])}</small></span>${ic('chevrons-up-down')}</button><nav class="nav" aria-label="Main">${pins.length?`<div class="cap">Pinned</div>${pins.map(p=>b(p,ROUTES[p].l,ROUTES[p].i,p===c)).join('')}`:''}${menu(lv).map(g=>!Array.isArray(g)?g?`<div class="cap">${esc(g)}</div>`:'<div style="height:14px"></div>':b(Array.isArray(g[2])?g[2][0][0]:g[2],g[0],g[1],g[0]===cg)).join('')}</nav><div class="sidefoot"><button data-act="lang">${ic('languages')}<span data-no-tr>${LANGS[ST.lang][0]}</span></button><button data-act="theme">${ic('sun')}<span>Light or dark</span></button></div>`};
-const subHTML=()=>{const k=navGroup(ST.route)?.[2];if(!Array.isArray(k)||k.length<2||ROUTES[ST.route].par)return'';return`<nav class="subnav" aria-label="${esc(ROUTES[ST.route].g)}">${k.map(([r,l])=>`<button data-go="${r}" ${r===ST.route?'aria-current="page"':''}>${esc(l)}</button>`).join('')}</nav>`};
-const topHTML=()=>`<button class="iconbtn menubtn" data-act="menu" aria-label="Open menu">${ic('menu')}</button><button class="searchbtn" data-act="cmd" aria-label="Search">${ic('search')}<span>${ST.level==='sub'?'Search contacts and screens':'Search screens'}</span><kbd>Ctrl K</kbd></button><span class="grow"></span>${ST.level==='sub'?icb('plus','Add contact','newc'):''}<button class="iconbtn" data-act="me" aria-label="Your account">${av(ST.boot.me.name)}</button>`;
+const subHTML=()=>{const k=navGroup(ST.route)?.[2];if(!Array.isArray(k)||k.length<2||ROUTES[ST.route].par)return'';return`<nav class="subnav" aria-label="${esc(ROUTES[ST.route].g)}">${k.filter(([r])=>can(r)).map(([r,l])=>`<button data-go="${r}" ${r===ST.route?'aria-current="page"':''}>${esc(l)}</button>`).join('')}</nav>`};
+const topHTML=()=>`<button class="iconbtn menubtn" data-act="menu" aria-label="Open menu">${ic('menu')}</button><button class="searchbtn" data-act="cmd" aria-label="Search">${ic('search')}<span>${ST.level==='sub'?'Search contacts, deals and screens':'Search screens'}</span><kbd>Ctrl K</kbd></button><span class="grow"></span>${ST.level==='sub'?icb('plus','Add','quick'):''}<button class="iconbtn" data-act="me" aria-label="Your account">${av(ST.boot.me.name)}</button>`;
 
 /* Router: #screen/argument. Each screen first loads its data, then draws. */
 const can=r=>{const x=ROUTES[r];if(!x||!SCREENS[r])return false;if(x.any)return true;if(x.lv==='platform')return!!ST.boot.platform;if(x.lv==='agency')return agAdmin();return!!ST.acc&&(isAdmin()||!/^set-/.test(r))};
 const home=()=>ST.boot.platform?'p-home':agAdmin()&&!ST.acc?'a-dashboard':ST.acc?'dashboard':agAdmin()?'a-dashboard':'none';
 let D={},seq=0;
-function draw(keep){const app=$('#app'),s=SCREENS[ST.route],old=$('#view'),y=keep&&old?old.scrollTop:0,ny=$('.nav')?.scrollTop||0,body=ST.err?empty('triangle-alert','This page could not be opened',ST.err.message,btn('Try again',{act:'again',v:'pri'})):s.render();
+/** Redraws the screen. A search box somebody is typing in keeps its text, focus and cursor. */
+function draw(keep){const a=document.activeElement,k=keep&&a?.id&&a.type==='search'?[a.id,a.value,a.selectionStart]:null;paint(keep);const e=k&&document.getElementById(k[0]);if(e){e.value=k[1];e.focus({preventScroll:true});e.setSelectionRange(k[2],k[2])}}
+function paint(keep){const app=$('#app'),s=SCREENS[ST.route],old=$('#view'),y=keep&&old?old.scrollTop:0,ny=$('.nav')?.scrollTop||0,body=ST.err?empty('triangle-alert','This page could not be opened',ST.err.message,btn('Try again',{act:'again',v:'pri'})):s.render();
 document.title=(ROUTES[ST.route]?.l?tr(ROUTES[ST.route].l)+' | ':'')+ST.brand.name;
-app.className=s.full?'full':'';app.innerHTML=s.full?`<main id="view">${body}</main>`:`<aside class="side" id="side">${sideHTML()}</aside><div class="main"><header class="topbar">${topHTML()}</header>${subHTML()}<main class="view" id="view" tabindex="-1">${body}</main></div>`;
+app.className=s.full?'full':'';app.innerHTML=s.full?`<main id="view">${body}</main>`:`<aside class="side" id="side">${sideHTML()}</aside><div class="main"><header class="topbar">${topHTML()}</header>${subHTML()}<main class="view ${s.flush&&!ST.err?'flush':''}" id="view" tabindex="-1">${body}</main></div>`;
 applyBrand();if($('.nav'))$('.nav').scrollTop=ny;if(keep)$('#view').scrollTop=y;$('.subnav [aria-current]')?.scrollIntoView({block:'nearest',inline:'nearest'});if(!ST.err)s.after?.();drawCharts()}
 /** Loads again and draws. keep: stay at the same place and show the old content until the new one is there. */
 async function render(keep){const s=SCREENS[ST.route],n=++seq;clearTimeout(ST.timer);if(s.load){if(!keep&&!s.full){D={};const v=$('#view');if(v&&$('#side')){v.innerHTML='<div class="sk"><i></i><i></i><i></i></div>';$('#side').innerHTML=sideHTML()}}try{const d=await s.load();if(n!==seq)return;D=d||{};ST.err=null}catch(e){if(n!==seq)return;if(!(e instanceof ApiError))console.error(e);ST.err=e}}else ST.err=null;draw(keep)}
 ACT.again=()=>render();ACT.tab=(k,...v)=>{ST.tab[k]=v.join(':');draw(true)};
 const go=r=>{if(location.hash==='#'+r)return enter(r);location.hash=r};
 const enter=h=>{const[r0,...a]=h.split('/');let r=r0;if(!ST.boot.me&&!/^(login|signup|forgot|invite|reset|setup)$/.test(r))r=ST.boot.setup?'setup':'login';if(!ST.boot.me&&ST.boot.setup)r='setup';if(ST.boot.me&&!/^(invite|reset)$/.test(r)&&!can(r))r=home();popClose();if($('#layer').innerHTML)close();if(ST.route!==r){ST.sel=new Set();ST.job=null}ST.route=r;ST.arg=a.join('/');const x=ROUTES[r];if(x&&!x.any)ST.level=x.lv;else if(ST.boot.me)ST.level=ST.boot.platform?'platform':ST.acc?'sub':'agency';$('#side')?.classList.remove('open');render()};
-addEventListener('hashchange',()=>enter(location.hash.slice(1)));
+addEventListener('hashchange',()=>ST.pub||enter(location.hash.slice(1)));
 const useAcc=i=>{ST.acc=ST.boot.accounts.find(a=>a.id===i)||null;if(ST.acc){store.set('acc',i);try{sessionStorage.setItem('nexus.acc',i)}catch{}}ST.q={};ST.sel=new Set();ST.tab={}};
 
 /* Clicks, keys, typing */
@@ -84,9 +89,10 @@ let rz;addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(()=>{popClo
 
 /* Search palette: screens at once, contacts from the server */
 let cmdI=0,cmdT;const cmdShow=l=>{cmdI=0;const r=$('.cmd .res');if(r)r.innerHTML=l.map((x,i)=>`<button type="button" class="mi ${i?'':'on'}" data-act="cmdgo:${esc(x[3])}">${ic(x[2])}<span class="grow">${x[4]?u(x[0]):esc(x[0])}</span><span class="muted sm">${x[4]?u(x[1]):esc(x[1])}</span></button>`).join('')||'<div class="empty">Nothing found. Try another word.</div>'};
-const cmdList=q=>{q=q.toLowerCase().trim();const s=Object.entries(ROUTES).filter(([r,x])=>can(r)&&!x.par&&(!q||(x.l+' '+crumb(r)+' '+(I18N[ST.lang]?.[x.l]||'')).toLowerCase().includes(q))).map(([r,x])=>[x.l,x.any?'':LEVELS[x.lv][0],x.i,r]);cmdShow(s);clearTimeout(cmdT);if(ST.acc&&q.length>1)cmdT=setTimeout(async()=>{const r=await get(A('/contacts'+qs({q}))).catch(()=>null);if(r&&$('#cmdq')?.value.toLowerCase().trim()===q)cmdShow([...r.rows.slice(0,8).map(c=>[c.name,c.email||c.phone||'','user','contact/'+c.id,1]),...s])},200)};
+const cmdList=q=>{q=q.toLowerCase().trim();const s=Object.entries(ROUTES).filter(([r,x])=>can(r)&&!x.par&&(!q||(x.l+' '+crumb(r)+' '+(I18N[ST.lang]?.[x.l]||'')).toLowerCase().includes(q))).map(([r,x])=>[x.l,x.any?'':LEVELS[x.lv][0],x.i,r]);cmdShow(s);clearTimeout(cmdT);if(ST.acc&&q.length>1)cmdT=setTimeout(async()=>{const[r,d]=await Promise.all([get(A('/contacts'+qs({q}))).catch(()=>null),get(A('/deals'+qs({view:'list',pipeline:'all',q}))).catch(()=>null)]);if(r&&$('#cmdq')?.value.toLowerCase().trim()===q)cmdShow([...r.rows.slice(0,8).map(c=>[c.name,c.email||c.phone||'','user','contact/'+c.id,1]),...(d?.rows||[]).slice(0,5).map(x=>[x.name,x.contact||'','kanban','opps/'+x.id,1]),...s])},200)};
 document.addEventListener('keydown',e=>{if(!$('#cmdq'))return;const l=$$('.cmd .mi');if(/^Arrow(Down|Up)$/.test(e.key)){e.preventDefault();l[cmdI]?.classList.remove('on');cmdI=(cmdI+(e.key==='ArrowDown'?1:-1)+l.length)%l.length;l[cmdI]?.classList.add('on');l[cmdI]?.scrollIntoView({block:'nearest'})}else if(e.key==='Enter'){e.preventDefault();l[cmdI]?.click()}});
 INPUT.cmd=t=>cmdList(t.value);
+ACT.quick=()=>pop(EL,[['Add contact','newc','user-plus'],['Add deal','newdeal','kanban'],['Add task','newtask','list-checks'],['Book appointment','newap','calendar-plus']]);
 Object.assign(ACT,{close,cmd:()=>{layer(`<div class="scrim" data-scrim><div class="modal cmd" role="dialog" aria-modal="true" aria-label="Search"><input id="cmdq" data-in="cmd" type="search" autocomplete="off" placeholder="Search" aria-label="Search"><div class="res"></div></div></div>`);cmdList('')},cmdgo:(...r)=>{close();go(r.join(':'))},menu:()=>$('#side').classList.add('open'),go:(...r)=>go(r.join(':')),
 switcher:()=>pop(EL,`${ST.boot.accounts.length>8?`<input class="in" type="search" data-in="acc" placeholder="Search" aria-label="Search" style="margin-bottom:6px">`:''}${ST.boot.accounts.length?`<div class="muted sm" style="padding:4px 10px">Sub-accounts</div>`:''}<div id="accl">${ST.boot.accounts.map(x=>`<button class="mi ${ST.level==='sub'&&ST.acc?.id===x.id?'on':''}" data-act="acc:${x.id}" data-n="${esc(x.name.toLowerCase())}">${av(x.name)}${u(x.name)}</button>`).join('')}</div>${agAdmin()?`<div class="muted sm" style="padding:10px 10px 4px">Other levels</div><button class="mi" data-go="a-dashboard">${ic('building-2')}<span>Agency</span></button>`:''}${ST.boot.platform?`<button class="mi" data-go="p-home">${ic('shield-check')}<span>Platform owner</span></button>`:''}`),
 acc:i=>{useAcc(i);go('dashboard')},

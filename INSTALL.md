@@ -20,7 +20,7 @@ You need a VPS with Ubuntu 24.04, at least 2 GB of memory, and a domain. Nothing
 
 ## Email (recommended)
 
-Invitations, password resets and backup warnings need it. Fill in `SMTP_URL` and `MAIL_FROM` in `.env`, then run `docker compose up -d`. Without it, the CRM shows you each link so that you can send it yourself.
+Invitations, password resets, booking confirmations and reminders, and backup warnings need it. Fill in `SMTP_URL` and `MAIL_FROM` in `.env`, then run `docker compose up -d`. Without it, the CRM shows you each link so that you can send it yourself.
 
 ## Google Drive for backups
 

@@ -1,13 +1,14 @@
-// The background program: plans, makes and tests backups. Run exactly one; a second one waits until the first stops.
+// The background program: plans, makes and tests backups, and sends the emails about bookings. Run exactly one; a second one waits until the first stops.
 import pg from 'pg';
 import { config } from './config.ts';
 import { tx, pool } from './db.ts';
+import { sendDue } from './calendar.ts';
 import { ensureSettings, planDue, planTests, pruneDeleted, runBackup, runRestore } from './backup/engine.ts';
 
 let on = true; const busy = new Set<Promise<void>>(), SYS = { scope: 'system' } as const;
 const wait = (ms: number) => new Promise(r => setTimeout(r, ms)), safe = async (n: string, f: () => Promise<unknown>) => { try { await f() } catch (e) { console.error(n + ':', (e as Error).message) } };
 export async function tick() {
-  await safe('settings', ensureSettings); await safe('plan', planDue);
+  await safe('settings', ensureSettings); await safe('plan', planDue); await safe('booking mails', sendDue);
   while (busy.size < 3) {
     const j = await tx(SYS, q => q.one(`(select id, 'b' as k, created_at from backups where status = 'Waiting' order by created_at limit 1) union all (select id, 'r', created_at from restores where status = 'Waiting' order by created_at limit 1) order by created_at limit 1`)); if (!j) break;
     const p = safe('job', () => j.k === 'b' ? runBackup(j.id) : runRestore(j.id)).then(() => { busy.delete(p) }); busy.add(p); await wait(150);

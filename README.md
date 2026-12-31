@@ -2,11 +2,16 @@
 
 An all-in-one CRM for agencies and their clients. It runs on your own server, under your own name.
 
-**What works today (step 1)**
+**What works today (steps 1 and 2)**
 
 - Three levels: platform owner, agencies, sub-accounts. Each agency has its own address, name, colour and logo, and can use its own domain.
 - Logins with roles, invitations, password reset, two-step login and a list of devices.
 - Contacts: search, tags, owner, notes, custom fields, CSV import and export, duplicate check, and deleted contacts can be brought back.
+- Deals: any number of pipelines, a board to drag deals on, a list with filters, reasons for lost deals, export, and a forecast.
+- Tasks with day, hour, priority, person and repeats, alone or for a contact or a deal.
+- Calendars: opening hours, free time before and after, one free person, everybody together, or groups with seats. Nobody can be booked twice at the same time; the database itself refuses it.
+- A public booking page for every calendar, in the visitor's time zone and in 11 languages, also inside another website. Customers change or cancel by themselves. Confirmations and reminders by email.
+- A private link that shows bookings in Google Calendar, Outlook or on a phone (one way).
 - Automatic daily backups, separate for the whole system, every agency and every sub-account. Encrypted and checked. Kept on the server and in Google Drive, Amazon S3, Cloudflare R2 or Backblaze B2.
 - Audit log. 11 languages, right to left included. Light and dark. Phone and desktop.
 
@@ -21,7 +26,7 @@ Node.js 22 (TypeScript runs without a build step), Fastify, PostgreSQL 17 with r
 | Folder | What is inside |
 |---|---|
 | `db/` | database changes, applied once each in order |
-| `server/` | the API, the worker for backups, one file per area in `routes/` |
+| `server/` | the API, the worker for backups and booking emails, one file per area in `routes/` |
 | `web/` | screens, styles, fonts, translations in `js/lang/` |
 | `scripts/` | restore the whole system, open a backup file by hand |
 | `test/` | automatic tests: `npm ci && npm test` (needs a PostgreSQL in `TEST_ADMIN_URL`) |

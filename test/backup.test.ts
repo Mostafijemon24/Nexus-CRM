@@ -26,7 +26,7 @@ await A.b.post(P + '/fields', { label: 'Plan', type: 'text' }); const c1 = await
 const manual = async (b = A.b, k = K) => { const r = await b.post(k + '/now'); eq(r.status, 200, JSON.stringify(r.json)); await work(); return (await b.get(k)).json.list.find((x: any) => x.id === r.json.id) };
 const restore = async (i: string, o: any, b = A.b, k = K) => { const r = await b.post(`${k}/${i}/restore`, o); eq(r.status, 200, JSON.stringify(r.json)); await work(); const [j] = await sys('select * from restores where id = $1', [r.json.id]); return j };
 
-test('every new table that belongs to an account is in the backup', async () => { const t = (await sys(`select table_name from information_schema.columns where table_schema = 'public' and column_name = 'account_id' and table_name not in ('memberships', 'links', 'audit_log', 'backup_settings', 'backup_places', 'backups', 'restores')`)).map(x => x.table_name).sort(); assert.deepEqual([...E.TABLES].sort(), t) });
+test('every new table that belongs to an account is in the backup', async () => { const t = (await sys(`select table_name from information_schema.columns where table_schema = 'public' and column_name = 'account_id' and table_name not in ('memberships', 'links', 'audit_log', 'backup_settings', 'backup_places', 'backups', 'restores', 'booking_mails', 'calendar_feeds')`)).map(x => x.table_name).sort(); assert.deepEqual([...E.TABLES].sort(), t) });
 
 test('each level gets its own schedule without anybody setting it up', async () => {
   await work(); const s = await sys(`select level, is_on, at_time, timezone, next_run from backup_settings`); eq(s.length, 1 + 2 + 3); assert.ok(s.every(x => x.is_on && +x.next_run > Date.now() && +x.next_run < Date.now() + 86400_000)); eq(s.filter(x => x.level === 'account' && x.timezone === 'Asia/Dhaka').length, 3);
@@ -34,7 +34,7 @@ test('each level gets its own schedule without anybody setting it up', async () 
 });
 
 test('a copy is locked, holds only its own account, and opens with the recovery key alone', async () => {
-  const b = await manual(), f = E.fileOf(b.id), raw = readFileSync(f); assert.ok(!raw.includes('Grace')); assert.deepEqual(b.counts, { custom_fields: 1, contacts: 2, notes: 1 });
+  const b = await manual(), f = E.fileOf(b.id), raw = readFileSync(f); assert.ok(!raw.includes('Grace')); assert.deepEqual(b.counts, { custom_fields: 1, contacts: 2, notes: 1, pipelines: 0, stages: 0, deals: 0, tasks: 0, calendars: 0, appointments: 0, appointment_people: 0 });
   const key = (await A.b.post(K + '/key')).json.key, out = execFileSync('node', ['scripts/open-backup.ts', f, '--key', key], { encoding: 'utf8', env: { PATH: process.env.PATH } }); assert.match(out, /Grace/); assert.match(out, /বাংলা নোট/); assert.ok(!/Elsewhere|Zed/.test(out));
   assert.throws(() => execFileSync('node', ['scripts/open-backup.ts', f, '--key', (key as string).replace(/^./, c => c === 'A' ? 'B' : 'A')], { stdio: 'pipe' }));
   const bad = Buffer.from(raw); bad[bad.length - 40]! ^= 1; writeFileSync(f, bad); const j = await restore(b.id, { mode: 'test' }); eq(j.status, 'Failed'); assert.match(j.error, /damaged/); eq(await total(), 2); writeFileSync(f, raw); eq((await restore(b.id, { mode: 'test' })).status, 'Completed');
