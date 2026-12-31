@@ -10,12 +10,14 @@ import { b32, checkPassword, checkTotp, dummyHash, hashPassword, open, seal, sha
 import { alarm, arrived, askTries, codeTries, strip, tries } from '../login/core.ts';
 import { isFresh, useCode } from '../login/proof.ts';
 import { newsOf } from '../login/routes.ts';
+import { endVisit } from '../more2/closed.ts';
+import { visitBoot } from '../more2/support.ts';
 import { hoursFor } from '../login/rules.ts';
 import { keepOld, newPassword } from '../login/words.ts';
 import { canMail, mail } from '../mail.ts';
 import { byMail, evenly, later } from '../pay/mailed.ts';
 import { langIn } from './pay.ts';
-import { audit, email, fail, hostOf, id, limit, me, RESERVED, session, setCookie, site, text, type Agency, agencyHost } from '../http.ts';
+import { audit, email, fail, real, hostOf, id, limit, me, RESERVED, session, setCookie, site, text, type Agency, agencyHost } from '../http.ts';
 import { missing, standing } from '../pay/access.ts';
 import { planOf } from '../pay/plans.ts';
 import { randomBytes } from 'node:crypto';
@@ -68,8 +70,8 @@ export default async function (app: FastifyInstance) {
       if (!m) return base; if (m.step === 'totp') return { ...base, step: 'totp' };
       const mine = s.kind === 'agency' ? await q.all('select account_id, role from memberships where user_id = $1 and agency_id = $2', [m.id, s.agency.id]) : [], only = s.kind === 'agency' ? (await q.one('select x.account_id from sessions z join lw_sso x on x.id = z.sso_id where z.id = $1', [m.session]))?.account_id || null : null, top = only ? undefined : mine.find(x => !x.account_id)?.role; // a login of one sub-account opens only that one
       const accounts = s.kind !== 'agency' ? [] : await q.all(`select a.id, a.name, a.timezone, a.status, coalesce(a.profile->>'currency', 'USD') as currency, coalesce(m.role, 'admin') as role, coalesce(m.only_assigned and m.role = 'user' and $3 is not true, false) as only, plan_of(a.agency_id, a.id) as plan, (select is_on from resell where agency_id = a.agency_id) as wallet, (select objects_off from people_settings p where p.account_id = a.id) as hide, a.profile->'inside' as inside, (select jsonb_build_object('logo', b.data->>'logo', 'dark', b.data->>'dark') from brands b where b.account_id = a.id and b.is_default limit 1) as board from accounts a left join memberships m on m.account_id = a.id and m.user_id = $1 where a.agency_id = $2 and ($3 or m.id is not null) and ($4::uuid is null or a.id = $4) order by lower(a.name)`, [m.id, s.agency.id, top === 'owner' || top === 'admin', only]);
-      const wait = s.kind === 'agency' ? (await q.one('select lg_wait($1, $2, $3, $4) as x', [s.agency.id, m.id, r.ip, m.session]))!.x : s.kind === 'platform' && m.is_platform && (await q.one('select lg_two($1, $2) as x', [m.id, m.session]))!.x;
-      return { ...base, must: wait ? 'two' : undefined, news: await newsOf(q, m.id), me: { id: m.id, name: m.name, email: m.email, lang: m.lang, ...pf.me }, help: pf.help, welcome: pf.welcome, about: pf.about, platform: s.kind === 'platform' && m.is_platform, agencyRole: top || null, agency: s.kind === 'agency' ? { id: s.agency.id, name: s.agency.name } : null, pay: s.kind === 'agency' ? standing(await planOf(q, s.agency.id, null)) : 'ok', accounts: accounts.map(({ plan, hide, ...a }) => ({ ...a, off: [...missing(plan), ...(hide || [])], pay: standing(plan) })) };
+      const wait = s.kind === 'agency' ? (await q.one('select lg_wait($1, $2, $3, $4) as x', [s.agency.id, real(m), r.ip, m.session]))!.x : s.kind === 'platform' && m.is_platform && (await q.one('select lg_two($1, $2) as x', [m.id, m.session]))!.x;
+      return { ...base, must: wait ? 'two' : undefined, news: m.by ? [] : await newsOf(q, m.id), ...await visitBoot(q, s, m), me: { id: m.id, name: m.name, email: m.email, lang: m.lang, ...pf.me }, help: pf.help, welcome: pf.welcome, about: pf.about, platform: s.kind === 'platform' && m.is_platform, agencyRole: top || null, agency: s.kind === 'agency' ? { id: s.agency.id, name: s.agency.name } : null, pay: s.kind === 'agency' ? standing(await planOf(q, s.agency.id, null)) : 'ok', accounts: accounts.map(({ plan, hide, ...a }) => ({ ...a, off: [...missing(plan), ...(hide || [])], pay: standing(plan) })) };
     });
   });
 
@@ -107,7 +109,7 @@ export default async function (app: FastifyInstance) {
     });
   });
 
-  app.post('/api/auth/logout', async (r, p) => { const m = await session(r); if (m) await tx({ scope: 'auth' }, q => q.all('delete from sessions where id = $1', [m.session])); setCookie(p, ''); return {} });
+  app.post('/api/auth/logout', async (r, p) => { const m = await session(r); if (m?.by) await endVisit(m.by.visit, 'Logged out'); if (m) await tx({ scope: 'auth' }, q => q.all('delete from sessions where id = $1', [m.session])); setCookie(p, ''); return {} });
 
   app.post('/api/auth/forgot', async r => {
     const to = email((r.body as any)?.email); await askTries(r, to); /* bot check */ await mailReset(r, to);
@@ -129,7 +131,7 @@ export default async function (app: FastifyInstance) {
       if (!l.mailed && await q.one(`select 1 from users u where id = $1 and (is_platform or $2::uuid is null or exists (select 1 from memberships m where m.user_id = u.id and not exists (select 1 from memberships o where o.user_id = $2 and o.agency_id = m.agency_id and o.account_id is null and o.role = 'owner')))`, [u.id, l.created_by])) fail(403, 'This person also works elsewhere. They must reset their own password by email.');
       const pw = await newPassword(q, b.password, { ...u, email: l.email });
       // The first time somebody shows that they read these emails, everything that others may have set up before stops working.
-      if (l.mailed) { if (!(await q.one('select proven_at from users where id = $1', [u.id]))!.proven_at) await strip(q, u.id); await q.all('update users set proven_at = coalesce(proven_at, now()) where id = $1', [u.id]) }
+      if (l.mailed) { if (!(await q.one('select proven_at from users where id = $1', [u.id]))!.proven_at) await strip(q, u.id, r); await q.all('update users set proven_at = coalesce(proven_at, now()) where id = $1', [u.id]) }
       await keepOld(q, u.id); await q.all('update user_secrets set password_hash = $2 where user_id = $1', [u.id, await hashPassword(pw)]); alarm(r, [u.id], 'password');
       await q.all('delete from sessions where user_id = $1', [u.id]); await q.all(`delete from links where kind = 'reset' and email = $1`, [l.email]);
       const s = await site(r); await audit(q, r, u, 'Chose a new password', '', { agency: s.kind === 'agency' ? s.agency.id : undefined });
@@ -168,7 +170,7 @@ export default async function (app: FastifyInstance) {
   });
 
   // Your own login
-  app.get('/api/me', async r => { const m = await me(r); return await tx({ scope: 'auth' }, async q => ({ name: m.name, email: m.email, lang: m.lang, totp: (await q.one('select totp_on from user_secrets where user_id = $1', [m.id])).totp_on, sessions: (await q.all('select id, host, ip, agent, created_at, seen_at from sessions where user_id = $1 and expires_at > now() order by seen_at desc limit 50', [m.id])).map(x => ({ ...x, here: x.id === m.session })) })) });
+  app.get('/api/me', async r => { const m = await me(r); return await tx({ scope: 'auth' }, async q => ({ name: m.name, email: m.email, lang: m.lang, totp: (await q.one('select totp_on from user_secrets where user_id = $1', [m.id])).totp_on, sessions: (await q.all('select id, host, ip, agent, created_at, seen_at from sessions where user_id = $1 and ext is null and expires_at > now() order by seen_at desc limit 50', [m.id])).map(x => ({ ...x, here: x.id === m.session })) })) });
   app.put('/api/me', async r => { const m = await me(r), b = r.body as any; await tx({ scope: 'auth' }, q => q.all('update users set name = $2, lang = $3 where id = $1', [m.id, b.name === undefined ? m.name : text(b.name, 'name'), /^[a-z]{2}$/.test(b.lang) ? b.lang : m.lang])); return {} });
   const confirm = async (q: Q, m: { email: string }, pw: unknown) => await check(q, m.email, String(pw || '')) || fail(401, 'Your current password is not right', 'current');
   app.post('/api/me/password', async r => { const m = await me(r), b = r.body as any; await limit('confirm:' + m.id, 10, 15); await tx({ scope: 'auth' }, async q => { await confirm(q, m, b.current); const pw = await newPassword(q, b.password, m); await keepOld(q, m.id); await q.all('update user_secrets set password_hash = $2 where user_id = $1', [m.id, await hashPassword(pw)]); await q.all('update sessions set proved_at = now() where id = $1', [m.session]); alarm(r, [m.id], 'password'); await q.all('delete from sessions where user_id = $1 and id <> $2', [m.id, m.session]); await audit(q, r, m, 'Changed their password') }); return {} });

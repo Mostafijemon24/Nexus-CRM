@@ -35,3 +35,5 @@ import './formb.ts';
 import './pageb.ts';
 import './shield.ts';
 import './gaps.ts';
+import './more1.ts';
+import './more2.ts';

@@ -15,6 +15,7 @@ import { agencyHost, audit, fail, id, limit, text } from '../http.ts';
 import { pack } from '../mobile/pic.ts';
 import { drawPage } from '../pages.ts';
 import { doc as shape, maker } from '../routes/designs.ts';
+import { lottieOf } from '../more1/lottie.ts';
 import { DIR, kindOf, putMedia, SMALL } from '../sites/media.ts';
 import { frame, pathOf, settings } from '../sites/web.ts';
 import { apart } from '../apart.ts';
@@ -24,7 +25,8 @@ import { withParts } from './live.ts';
 import { refsOf, type Refs } from './refs.ts';
 import { isZip } from './zip.ts';
 
-const MOST = 60 * 1048576, UID = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', EXT: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp', 'video/mp4': 'mp4', 'video/webm': 'webm', 'audio/mpeg': 'mp3', 'audio/mp4': 'm4a', 'audio/wav': 'wav', 'audio/ogg': 'ogg', 'application/pdf': 'pdf', 'font/woff2': 'woff2' };
+const animation = (d: Buffer) => { try { return lottieOf(d) } catch { return null } };
+const MOST = 60 * 1048576, UID = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', EXT: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp', 'video/mp4': 'mp4', 'video/webm': 'webm', 'audio/mpeg': 'mp3', 'audio/mp4': 'm4a', 'audio/wav': 'wav', 'audio/ogg': 'ogg', 'application/pdf': 'pdf', 'application/json': 'json', 'font/woff2': 'woff2' };
 type File = { name: string; data: Buffer | string };
 const each = (d: any, f: (b: any, sec: boolean) => void) => { for (const p of d.steps || []) for (const s of p.s || []) { f(s, true); for (const b of draw.pxFlat([s])) f(b, false) } }, fresh = (name: string) => `${name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'page'}-${token().replace(/[^a-z0-9]/gi, '').slice(0, 5).toLowerCase()}`, fileName = (s: string) => s.normalize('NFKD').replace(/[^\w -]+/g, '').trim().replace(/\s+/g, '-').slice(0, 60) || 'design';
 
@@ -62,7 +64,7 @@ async function htmlFiles(q: Q, c: Acc, o: Out): Promise<File[]> {
     let x = await drawPage(q, at(c), { id: p.id, name: p.name, live: p.draft } as any, k, n => nameOf(p, i, n), f && s ? { css: f.css, top: f.top, end: f.end, lang: s.lang || h.lang, links: y => f.own(y, slugs), name: s.seo.title || o.name, about: s.seo.about, image: '', index: s.seo.index, head: '' } : undefined) || ''; if (!x) continue;
     const words = /<script type="application\/json" id="data">([\s\S]*?)<\/script>/.exec(x)?.[1]; let w: any = {}; try { w = JSON.parse(words || '{}').words } catch { /* Without words the English ones are used. */ }
     const link = (u: string, l: string) => u ? `<p style="text-align:center"><a href="${esc(u)}" target="_blank" rel="noopener" style="display:inline-block;padding:13px 24px;border-radius:10px;background:${draw.themeOf(p.draft.th).c};color:#fff;font-weight:700;text-decoration:none">${esc(l)}</a></p>` : '';
-    x = x.replace(/<div id="rp-cookies"[\s\S]*?<\/div><\/div>/, () => { server.add('The question about cookies'); return '' }).replace(/ data-rp-src="/g, ' src="').replace(/<script\b(?![^>]*src="\/js\/(page-parts|sites-live)\.js")[^>]*>[\s\S]*?<\/script>/g, '').replace(/<link rel="stylesheet" href="\/css\/(?!fonts|page-parts|sites-live)[\w-]+\.css">/g, '')
+    x = x.replace(/<div id="rp-cookies"[\s\S]*?<\/div><\/div>/, () => { server.add('The question about cookies'); return '' }).replace(/ data-rp-src="/g, ' src="').replace(/<script\b(?![^>]*src="\/js\/(page-parts|sites-live|page-lottie)\.js")[^>]*>[\s\S]*?<\/script>/g, '').replace(/<link rel="stylesheet" href="\/css\/(?!fonts|page-parts|sites-live)[\w-]+\.css">/g, '')
       .replace(/<div data-form="([^"]+)"[^>]*><\/div>/g, (_m, i: string) => { server.add('Forms'); const f = forms.find(f => f.id === i); return link(f ? f.is_on ? `${base}/f/${f.slug}` : '' : there, 'Open the form') })
       .replace(/<form class="si-of"[\s\S]*?<\/form>/g, () => { server.add('Orders and payments'); return link(there, 'Go to the order') })
       .replace(/<iframe src="\/code\/[^"]*\/([^"/]+)"([^>]*)>/g, (_m, b: string, r: string) => { const y = draw.pxFlat(p.draft.steps[k].s).find(z => z.id === decodeURIComponent(b)), n = `code/${codes.length + 1}.html`; if (!y) return ''; codes.push({ name: n, data: `<!DOCTYPE html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body style="margin:0">${String(y.x || '')}</body>` }); return `<iframe src="${n}"${r}>` })
@@ -73,14 +75,14 @@ async function htmlFiles(q: Q, c: Acc, o: Out): Promise<File[]> {
     raw.push({ file: nameOf(p, i, k), html: x });
   }
   if (!raw.length) return fail(400, 'Add at least one page first'); const f = await filesOf(q, raw.map(r => r.html).join('\n')), put = (t: string) => t.replace(new RegExp(`/(?:a|media)/${UID}`, 'g'), m => f.map.get(m) || base + m), css = ['fonts', 'page-parts', 'sites-live'].map(n => ({ name: `css/${n}.css`, data: web(`css/${n}.css`) })), all = raw.map(r => r.html).join('');
-  return [...raw.map(r => ({ name: r.file, data: put(r.html) })), ...css.filter(x => all.includes(x.name)), ...(all.includes('js/page-parts.js') ? [{ name: 'js/page-parts.js', data: web('js/page-parts.js') }] : []), ...(all.includes('js/sites-live.js') ? [{ name: 'js/sites-live.js', data: web('js/sites-live.js') }] : []), { name: 'js/page.js', data: ALONE }, ...FONTS.map(n => ({ name: 'fonts/' + n, data: web('fonts/' + n) })), ...codes, ...f.files,
-    { name: 'README.txt', data: `${o.name}\n\nOpen index.html in a browser, or put all files on a web server.\n${server.size ? `\nThese parts need the CRM and lead to it:\n${[...server].map(x => '- ' + x).join('\n')}\n` : ''}${f.big.length ? `\nToo large to come along, they are still loaded from the CRM:\n${f.big.map(x => '- ' + x).join('\n')}\n` : ''}` }];
+  return [...raw.map(r => ({ name: r.file, data: put(r.html) })), ...css.filter(x => all.includes(x.name)), ...(all.includes('js/page-parts.js') ? [{ name: 'js/page-parts.js', data: web('js/page-parts.js') }] : []), ...(all.includes('js/sites-live.js') ? [{ name: 'js/sites-live.js', data: web('js/sites-live.js') }] : []), ...(all.includes('js/page-lottie.js') ? [{ name: 'js/page-lottie.js', data: web('js/page-lottie.js') }, { name: 'vendor/lottie-light.min.js', data: web('vendor/lottie-light.min.js') }, { name: 'vendor/lottie-light.LICENSE.txt', data: web('vendor/lottie-light.LICENSE.txt') }] : []), { name: 'js/page.js', data: ALONE }, ...FONTS.map(n => ({ name: 'fonts/' + n, data: web('fonts/' + n) })), ...codes, ...f.files,
+    { name: 'README.txt', data: `${o.name}\n\nOpen index.html in a browser, or put all files on a web server.\n${all.includes('js/page-lottie.js') ? '\nAnimations move only when the files are on a web server, not when index.html is opened from a folder.\n' : ''}${server.size ? `\nThese parts need the CRM and lead to it:\n${[...server].map(x => '- ' + x).join('\n')}\n` : ''}${f.big.length ? `\nToo large to come along, they are still loaded from the CRM:\n${f.big.map(x => '- ' + x).join('\n')}\n` : ''}` }];
 }
 /* ---- In ---- */
 type Pics = { map: Map<string, string>; disk: string[]; miss: number };
 /** Keeps pictures and files in the media of the account. What they are is decided by what is in them. */
 async function keepFiles(q: Q, c: Acc, l: [string, Buffer][]): Promise<Pics> {
-  const o: Pics = { map: new Map(), disk: [], miss: 0 }; for (const [k, d] of l) { const type = kindOf(d); if (!type || !EXT[type] || (type.startsWith('image/') && d.length > SMALL)) { o.miss++; continue } const disk = d.length > SMALL ? randomUUID() : null; if (disk) { await mkdir(DIR, { recursive: true }); await writeFile(join(DIR, disk), d); o.disk.push(disk) } const x = await putMedia(q, c, { name: posix.basename(k).replace(/[?#].*$/, '').slice(0, 120) || 'Picture', type, data: disk ? null : d, size: d.length, disk }); o.map.set(k, (x.src === 'asset' ? '/a/' : '/media/') + x.id) } return o;
+  const o: Pics = { map: new Map(), disk: [], miss: 0 }; for (const [k, d] of l) { const type = kindOf(d) || animation(d); if (!type || !EXT[type] || (type.startsWith('image/') && d.length > SMALL)) { o.miss++; continue } const disk = d.length > SMALL ? randomUUID() : null; if (disk) { await mkdir(DIR, { recursive: true }); await writeFile(join(DIR, disk), d); o.disk.push(disk) } const x = await putMedia(q, c, { name: posix.basename(k).replace(/[?#].*$/, '').slice(0, 120) || 'Picture', type, data: disk ? null : d, size: d.length, disk }); o.map.set(k, (x.src === 'asset' ? '/a/' : '/media/') + x.id) } return o;
 }
 const fromData = (u: string) => { const m = /^data:image\/(?:png|jpe?g|gif|webp);base64,([\w+/=\s]+)$/i.exec(u); return m ? Buffer.from(m[1]!, 'base64') : null };
 /** Reads a design from outside into a new one of our own. Things are looked for by name in this account. */

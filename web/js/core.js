@@ -19,7 +19,8 @@ const cur=(key,d)=>ST.tab[key]??d;
 const seg=(key,list,d)=>{const c=ST.tab[key]??d??list[0];return`<div class="seg">${list.map(t=>`<button type="button" aria-pressed="${t===c}" data-act="tab:${esc(key)}:${esc(t)}">${esc(t)}</button>`).join('')}</div>`};
 const note=(t,k='')=>`<div class="note ${k}">${ic(k==='warn'?'triangle-alert':k==='ok'?'circle-check':'info')}<div>${t}</div></div>`;
 const hbars=(a,fmt=v=>v)=>{const m=Math.max(...a.map(x=>x[1]))||1;return`<div class="hb">${a.map(([l,v,c,own],i)=>`<span class="trunc" ${own?'data-no-tr':''}>${esc(l)}</span><div class="bar"><i style="width:${v/m*100}%;background:var(--c${c||1})" data-tip="${esc(l)}: ${esc(fmt(v))}"></i></div><b class="num">${esc(fmt(v))}</b>`).join('')}</div>`};
-const money=n=>new Intl.NumberFormat(pfNum(),{style:'currency',currency:ST.acc?.currency||'USD',currencyDisplay:'narrowSymbol',minimumFractionDigits:n%1?2:0,maximumFractionDigits:n%1?2:0}).format(n),cash=n=>`<span class="num nowrap" data-no-tr>${esc(money(n))}</span>`;
+/** Amounts in the currency of the account. A screen that was asked for another currency has the rate in D.fxc. */
+const money=n=>{const x=D?.fxc,c=x&&x.want!==x.from;if(c)n=Math.round(n*x.rate*100)/100;return new Intl.NumberFormat(pfNum(),{style:'currency',currency:c?x.want:ST.acc?.currency||'USD',currencyDisplay:'narrowSymbol',minimumFractionDigits:n%1?2:0,maximumFractionDigits:n%1?2:0}).format(n)},cash=n=>`<span class="num nowrap" data-no-tr>${esc(money(n))}</span>`;
 // Text that people typed is wrapped in u(), so it is escaped and never translated.
 const u=s=>`<span data-no-tr>${esc(s)}</span>`;
 // Fields: [key, label, type, value, help, options]. Types: text email tel number date time password area select toggle color

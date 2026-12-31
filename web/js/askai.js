@@ -1,13 +1,22 @@
 // Ask AI, speaking instead of typing, better words, and first versions of forms, pages, emails and workflows.
 
-/* Speaking: the browser turns speech into text where it can. Where it cannot, there is no button. */
-const SRec=window.SpeechRecognition||window.webkitSpeechRecognition;let MICR=null;
+/* Speaking: the browser turns speech into text where it can. Where it cannot, and in health mode, the sound goes to the speech service of this account. */
+const SRec=window.SpeechRecognition||window.webkitSpeechRecognition,micRecs=!!(navigator.mediaDevices?.getUserMedia&&window.MediaRecorder&&window.OfflineAudioContext);let MICR=null,MICI=null;
 const SLANG={en:'en-US',bn:'bn-BD',hi:'hi-IN',es:'es-ES',de:'de-DE',ar:'ar-SA',fr:'fr-FR',pt:'pt-BR',ur:'ur-PK',id:'id-ID',zh:'zh-CN'};
-const micB=id=>typeof SRec==='function'?icb('mic','Speak instead of typing','aimic:'+id).replace('iconbtn','iconbtn micb'):'';
-ACT.aimic=id=>{const b=EL,t=document.getElementById(id);if(MICR){MICR.stop();return}if(!t)return;const r=MICR=new SRec(),was=t.value?t.value.trimEnd()+' ':'';r.lang=SLANG[ST.lang]||'en-US';r.continuous=true;r.interimResults=true;b.classList.add('on');b.setAttribute('aria-pressed','true');
-r.onresult=e=>{const x=document.getElementById(id);if(!x)return r.stop();x.value=was+[...e.results].map(y=>y[0].transcript).join('').trim();x.dispatchEvent(new Event('input',{bubbles:true}))};
-r.onerror=e=>{if(/not-allowed|service/.test(e.error))toast('The browser may not use the microphone. Allow it next to the address.');else if(e.error==='network')toast('Speaking does not work in this browser right now')};
-r.onend=()=>{MICR=null;b.classList.remove('on');b.removeAttribute('aria-pressed')};r.start()};
+const micB=id=>typeof SRec==='function'||micRecs?icb('mic','Speak instead of typing','aimic:'+id).replace('iconbtn','iconbtn micb'):'';
+const micOff=b=>{MICR=null;b.classList.remove('on','wait');b.removeAttribute('aria-pressed')},micOn=b=>{b.classList.add('on');b.setAttribute('aria-pressed','true')},micPut=(id,v)=>{const x=document.getElementById(id);if(x){x.value=v;x.dispatchEvent(new Event('input',{bubbles:true}))}return x},micNo=()=>toast('The browser may not use the microphone. Allow it next to the address.');
+/** MICR.stop() throws away what still comes, for example after sending. MICR.finish() is the second press on the button. */
+ACT.aimic=async id=>{const b=EL,t=document.getElementById(id);if(MICR)return(MICR.finish||MICR.stop)();if(!t)return;let gone=false;MICR={stop:()=>{gone=true;micOff(b)}};if(MICI?.acc!==ST.acc?.id)MICI={acc:ST.acc?.id,...(ST.acc?await get(A('/ai/listen')).catch(()=>({})):{})};if(gone)return;const own=()=>micRecs&&MICI.can?micRec(id,b):(micOff(b),toast('Speaking does not work in this browser. It works in every browser once Deepgram or OpenAI is connected in the settings.'));if(typeof SRec!=='function'||MICI.only||MICI.bad)return own();
+/* Some browsers have the button for speech and nothing behind it: no start and no error. Then the own service takes over. */
+const chr=!!navigator.userAgentData;if(chr&&micRecs){try{(await navigator.mediaDevices.getUserMedia({audio:true})).getTracks().forEach(x=>x.stop())}catch{if(!gone)micOff(b);return micNo()}if(gone)return}
+const r=new SRec(),dead=chr?setTimeout(()=>{MICI.bad=1;off=true;try{r.abort()}catch{}own()},3000):0,was=t.value?t.value.trimEnd()+' ':'';let off=false,next=false,on=false;r.onstart=()=>{on=true;clearTimeout(dead)};MICR={stop:()=>{off=true;clearTimeout(dead);r.stop();micOff(b)},finish:()=>on?r.stop():MICR.stop()};r.lang=SLANG[ST.lang]||'en-US';r.continuous=true;r.interimResults=true;micOn(b);
+r.onresult=e=>{if(!off&&!micPut(id,was+[...e.results].map(y=>y[0].transcript).join('').trim()))r.stop()};
+r.onerror=e=>{if(off)return;if(e.error==='not-allowed'||e.error==='audio-capture')micNo();else if(/network|service|language/.test(e.error)){MICI.bad=1;next=true}};
+r.onend=()=>{if(off)return;clearTimeout(dead);micOff(b);if(next)own()};r.start()};
+/** Records up to two minutes and lets the speech service of the account write it down. */
+const micRec=async(id,b)=>{let off=false,s=null;MICR={stop:()=>{off=true;s?.getTracks().forEach(t=>t.stop());micOff(b)}};try{s=await navigator.mediaDevices.getUserMedia({audio:true})}catch{micOff(b);return micNo()}if(off)return s.getTracks().forEach(t=>t.stop());const m=new MediaRecorder(s),l=[],z=setTimeout(()=>MICR?.finish?.(),12e4),acc=ST.acc.id;m.ondataavailable=e=>l.push(e.data);micOn(b);toast('Speak now. Press the button again when you are done.');
+m.onstop=async()=>{clearTimeout(z);s.getTracks().forEach(t=>t.stop());if(off)return;b.classList.add('wait');MICR={stop:()=>{off=true;micOff(b)},finish:()=>{}};try{const d=await new OfflineAudioContext(1,1,16000).decodeAudioData(await new Blob(l,{type:m.mimeType}).arrayBuffer()),f=d.getChannelData(0),n=d.numberOfChannels>1?d.getChannelData(1):f,p=new Int16Array(f.length);for(let i=0;i<p.length;i++)p[i]=Math.max(-1,Math.min(1,(f[i]+n[i])/2))*32767;const r=await api('POST',`/api/accounts/${acc}/ai/listen`,{lang:SLANG[ST.lang]||'en-US',sound:await b64(new Blob([p.buffer]))});if(off)return;const t=document.getElementById(id);if(r.text)micPut(id,(t?.value?t.value.trimEnd()+' ':'')+r.text);else toast('Nothing was heard')}catch(e){if(!off)toast(e.message)}finally{if(!off)micOff(b)}};
+const all=MICR.stop;MICR={finish:()=>m.state!=='inactive'&&m.stop(),stop:()=>{clearTimeout(z);all();if(m.state!=='inactive')m.stop()}};m.start()};
 
 /** Answers come as plain text with a few signs for bold and lists. Everything is made safe first. */
 const mdOf=t=>{const out=[];let l=null;for(const x of esc(t).split('\n')){const m=/^\s*(?:[-*•]|\d+[.)])\s+(.*)/.exec(x),s=(m?m[1]:x.replace(/^#+\s*/,'')).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/`([^`]+)`/g,'$1');if(m){if(!l)out.push(l=[]);l.push(`<li>${s}</li>`)}else{l=null;if(x.trim())out.push(`<p>${s}</p>`)}}return out.map(x=>Array.isArray(x)?`<ul>${x.join('')}</ul>`:x).join('')};

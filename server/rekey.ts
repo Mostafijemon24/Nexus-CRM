@@ -13,7 +13,8 @@ export const SEALED: Record<string, { key: string[]; also?: string[]; about: (r:
   'ai_settings.key_enc': { key: ['id'], about: id('ai') }, 'app_keys.secret_enc': { key: ['id'], about: id('app') }, 'backup_places.config_enc': { key: ['id'], about: id('place') },
   'backup_settings.key_enc': { key: ['id'], also: ['level', 'agency_id', 'account_id'], about: place }, 'backups.key_enc': { key: ['id'], also: ['level', 'agency_id', 'account_id'], about: place }, 'file_copies.key_enc': { key: ['id'], also: ['agency_id', 'account_id'], about: place },
   'bk_doors.secret_enc': { key: ['shop_id'], about: r => 'shop:' + r.shop_id }, 'channels.secret_enc': { key: ['id'], about: id('channel') }, 'connections.secret_enc': { key: ['id'], about: id('connection') }, 'lw_sso.secret_enc': { key: ['id'], about: id('sso') },
-  'mb_keys.secret_enc': { key: ['agency_id', 'kind'], about: r => `push:${r.agency_id}:${r.kind}` }, 'pay_logins.secret_enc': { key: ['id'], about: id('pay') }, 'rp_hooks.secret_enc': { key: ['id'], about: id('rp_hook') }, 'user_secrets.totp_enc': { key: ['user_id'], about: r => r.user_id },
+  'mz_rate_set.key_enc': { key: ['agency_id'], about: r => 'mz-rate:' + r.agency_id }, 'mz_wallets.secret_enc': { key: ['id'], about: id('mz-wallet') },
+  'mb_keys.secret_enc': { key: ['agency_id', 'kind'], about: r => `push:${r.agency_id}:${r.kind}` }, 'pay_logins.secret_enc': { key: ['id'], about: id('pay') }, 'rp_hooks.secret_enc': { key: ['id'], about: id('rp_hook') }, 'sites.user_key_enc': { key: ['id'], about: id('site-user') }, 'user_secrets.totp_enc': { key: ['user_id'], about: r => r.user_id },
   'vr_platform.secret_enc': { key: ['one'], about: () => 'vr:platform' }, 'vr_platform.store_enc': { key: ['one'], about: () => 'vr:platform' }, 'wa_numbers.pin_enc': { key: ['id'], about: id('wa-pin') }, 'wh_servers.key_enc': { key: ['id'], about: id('wh-server') },
 };
 type Swap = (box: string, about: string) => string;

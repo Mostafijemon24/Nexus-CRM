@@ -1,4 +1,5 @@
 // Meetings on our own video server: their links, who comes in, who was there and how long, and what happens when they are over.
+import { dropRooms, groupRound, roomsOf } from './groups.ts';
 import { randomBytes } from 'node:crypto';
 import { setStatus } from '../calendar.ts';
 import { j } from '../crud.ts';
@@ -77,13 +78,14 @@ export const emit = (q: Q, at: At, kind: string, contact: string | null, m: any,
 export async function close(q: Q, at: At, i: string) {
   const m = await q.one('select * from vr_meetings where id = $1 for update', [i]); if (!m || !m.opened_at) return; await q.all(`update vr_people set ${ADD}, state = 'Left' where meeting_id = $1 and run = $3 and state in ('In', 'Allowed', 'Waiting')`, [i, new Date(), m.run]);
   for (const p of await q.all(`select contact_id, sum(seconds)::int as s from vr_people where meeting_id = $1 and run = $2 and contact_id is not null and joined_at is not null and role <> 'Host' group by 1`, [i, m.run])) await emit(q, at, 'vr_ended', p.contact_id, m, { minutes: Math.round(p.s / 60), hook: { video_minutes: String(Math.max(1, Math.round(p.s / 60))) } });
-  await lessonOver(q, at, m); await q.all(m.keep ? 'update vr_meetings set run = run + 1, opened_at = null, live_at = null, quiet_at = null, locked = false, offer = null, server = null where id = $1' : 'update vr_meetings set ended_at = now(), quiet_at = null, locked = false where id = $1', [i]); if (m.keep) await q.all('delete from vr_polls where meeting_id = $1', [i]);
+  await lessonOver(q, at, m); await q.all('update vr_meetings set split_at = null, split_until = null where id = $1', [i]); await q.all('delete from m2_groups where meeting_id = $1', [i]); await q.all(m.keep ? 'update vr_meetings set run = run + 1, opened_at = null, live_at = null, quiet_at = null, locked = false, offer = null, server = null where id = $1' : 'update vr_meetings set ended_at = now(), quiet_at = null, locked = false where id = $1', [i]); if (m.keep) await q.all('delete from vr_polls where meeting_id = $1', [i]);
 }
 /** Ends a meeting for everybody: first here, then in the video server. */
-export async function endAll(at: At, m: { id: string; server: string | null }) { await tx(S(at), q => close(q, at, m.id)); const v = m.server ? await videoOf(at, m.server) : null; if (v) await R(v, 'DeleteRoom', { room: m.id }).catch(e => { if (!gone(e)) console.error('video room:', (e as Error).message) }) }
+export async function endAll(at: At, m: { id: string; server: string | null }) { const l = await tx(S(at), async q => { const l = await q.all('select id from m2_groups where meeting_id = $1', [m.id]); await close(q, at, m.id); return l.map(x => x.id as string) }); await dropRooms(at, m, l); const v = m.server ? await videoOf(at, m.server) : null; if (v) await R(v, 'DeleteRoom', { room: m.id }).catch(e => { if (!gone(e)) console.error('video room:', (e as Error).message) }) }
 /** Rooms that are already there are left as they are. */
 export async function openRoom(v: Video, m: { id: string }, most: number) { await R(v, 'CreateRoom', { name: m.id, empty_timeout: 300, departure_timeout: 60, max_participants: most }) }
-export const nudge = async (at: At, m: { id: string; server: string | null }, data: object, to?: string[]) => { const v = m.server ? await videoOf(at, m.server) : null; if (v && (!to || to.length)) await say(v, m.id, data, to) };
+/** room: only there. Without it everybody hears it, also in the groups. */
+export const nudge = async (at: At, m: { id: string; server: string | null; split_at?: Date | null }, data: object, to?: string[], room?: string) => { const v = m.server ? await videoOf(at, m.server) : null; if (v && (!to || to.length)) for (const x of room ? [room] : m.split_at ? await tx(S(at), q => roomsOf(q, m)) : [m.id]) await say(v, x, data, to) };
 export const hostsOf = async (q: Q, m: { id: string; run: number }) => (await q.all(`select id from vr_people where meeting_id = $1 and run = $2 and role = 'Host' and state = 'In'`, [m.id, m.run])).map(x => x.id as string);
 /** Minutes that all people of an account spent in rooms on the server of the platform this month. */
 export const spent = async (q: Q) => (await q.one(`select coalesce(sum(p.seconds + case when p.in_since is null then 0 else extract(epoch from now() - p.in_since)::int end), 0)::float8 / 60 as n from vr_people p join vr_meetings m on m.id = p.meeting_id where p.joined_at >= date_trunc('month', now()) and coalesce(m.server, 'platform') = 'platform'`))!.n as number;
@@ -94,6 +96,7 @@ export const knock = async (q: Q, at: At, m: any, p: any) => { if ((p.told as st
 /* ---- The background program ---- */
 const each = async (l: any[], name: string, f: (x: any, at: At) => Promise<unknown>) => { for (const x of l) try { await f(x, { agency: x.agency_id, account: x.account_id }) } catch (e) { console.error(name + ':', (e as Error).message) } };
 export async function round() {
+  await groupRound();
   await each(await tx(SYS, q => q.all(`select distinct a.agency_id, a.account_id ${FROM} where a.ends_at > now() - interval '2 hours' and ${WRONG} limit 200`)), 'video rooms', (_x, at) => tx(S(at), q => bookRooms(q, at)));
   // Browsers tell every few seconds that they are there. Whoever is silent has left, also when the video server could not say so.
   await each(await tx(SYS, q => q.all(`select id, agency_id, account_id, seen_at from vr_people where state in ('In', 'Waiting') and seen_at < now() - interval '75 seconds' limit 500`)), 'video people', (x, at) => tx(S(at), q => left(q, x.id, x.seen_at)));

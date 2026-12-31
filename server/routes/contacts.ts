@@ -4,6 +4,7 @@ import { counts, tasksOf } from './tasks.ts';
 import { tx, type Q } from '../db.ts';
 import { account, audit, email, fail, id, isId, maybe, own, text } from '../http.ts';
 import { room } from '../pay/plans.ts';
+import { fx } from '../more1/rates.ts';
 import { csvCell, parseCsv } from '../csv.ts';
 import { check, checkAll, rulesOf, tidy } from '../people/clean.ts';
 import { once } from '../mobile/once.ts';
@@ -38,7 +39,7 @@ export default async function (app: FastifyInstance) {
   app.get('/api/accounts/:acc/dashboard', async r => {
     const c = await account(r), mine = c.onlyMine ? c.me.id : null, totp = await tx({ scope: 'auth' }, q => q.one('select totp_on from user_secrets where user_id = $1', [c.me.id]));
     return await tx(c.scope, async q => ({
-      today: await today(q, mine, c.account.timezone), tasks: await counts(q, mine, c.account.timezone, c.me.id), deals: await q.one(`select count(*)::int as n, coalesce(sum(value), 0)::float8 as value from deals where status = 'Open' and ($1::uuid is null or owner_id = $1)`, [mine]), calendars: (await q.one('select count(*)::int n from calendars where deleted_at is null')).n,
+      today: await today(q, mine, c.account.timezone), tasks: await counts(q, mine, c.account.timezone, c.me.id), deals: await q.one(`select count(*)::int as n, coalesce(sum(value), 0)::float8 as value from deals where status = 'Open' and ($1::uuid is null or owner_id = $1)`, [mine]), fxc: await fx(q, c.agency.id, c.account.profile?.currency || 'USD', (r.query as any).cur), calendars: (await q.one('select count(*)::int n from calendars where deleted_at is null')).n,
       ...await q.one(`select count(*)::int total, (count(*) filter (where created_at > now() - interval '7 days'))::int week, (count(*) filter (where owner_id is null))::int free, (count(*) filter (where owner_id = $2))::int mine from contacts c where deleted_at is null and ${MINE}`, [mine, c.me.id]),
       days: await q.all(`select to_char(d, 'YYYY-MM-DD') d, coalesce(n, 0)::int n from generate_series((now() at time zone $2)::date - 29, (now() at time zone $2)::date, interval '1 day') d left join (select (created_at at time zone $2)::date t, count(*) n from contacts c where deleted_at is null and ${MINE} and created_at > now() - interval '32 days' group by 1) x on x.t = d::date order by 1`, [mine, c.account.timezone]),
       newest: await q.all(`select id, name, created_at from contacts c where deleted_at is null and ${MINE} order by created_at desc limit 6`, [mine]), totp: !!totp?.totp_on,

@@ -8,7 +8,7 @@ const T=()=>SCREENS[ST.route],roleField=(v='')=>[['role','Role','select',v||T().
 teamScreen('set-staff',()=>A('/team'),()=>['admin','user']);teamScreen('a-team',()=>'/api/agency/team',()=>ST.boot.agencyRole==='owner'?['owner','admin','staff']:['admin','staff']);
 Object.assign(ACT,{inv:()=>modal('Invite a person',form([['email','Email','email'],...roleField()],'in'),{ok:'Make invitation',onOk:async v=>linkBox('Invitation is ready',await api('POST',T().base(),v),v.email)}),
 uninv:async i=>{await api('DELETE',T().base()+'/invites/'+i);saved('Invitation cancelled')},
-tmenu:i=>pop(EL,[['Change role','trole:'+i,'pencil'],...(ST.route==='a-team'&&ST.boot.agencyRole==='owner'?[['Make a password reset link','treset:'+i,'key-round']]:[]),['Remove from team','tdel:'+i,'trash-2']]),
+tmenu:i=>pop(EL,[...m2Tm(i),['Change role','trole:'+i,'pencil'],...(ST.route==='a-team'&&ST.boot.agencyRole==='owner'?[['Make a password reset link','treset:'+i,'key-round']]:[]),['Remove from team','tdel:'+i,'trash-2']]),
 trole:i=>{const p=D.people.find(x=>x.id===i),f=roleField(p.role);if(f[1])f[1][3]=p.only_assigned;modal('Change role',`<p class="b">${u(p.name)}</p>`+form(f,'ro'),{onOk:async v=>{await api('PUT',T().base()+'/'+i,v);if(p.me)return location.reload();saved()}})},
 tdel:i=>{const p=D.people.find(x=>x.id===i);modal('Remove from team?',`<p class="b">${u(p.name)}</p><p>They are logged out of here at once. Their contacts, deals and bookings stay.</p>`,{ok:'Remove',danger:1,onOk:async()=>{await api('DELETE',T().base()+'/'+i);if(p.me)return location.reload();saved('Removed')}})},
 treset:async i=>{const p=D.people.find(x=>x.id===i);linkBox('Password reset link',await api('POST',`/api/agency/team/${i}/reset`,{}),p.email)}});

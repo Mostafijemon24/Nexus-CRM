@@ -104,6 +104,7 @@ We tested our own server for real. LiveKit Cloud and the storage way were tested
 - **Courses:** a lesson of the kind **Live lesson** has a date and a room of its own. Learners get an email a day before and an hour before, and the door opens 15 minutes early. Who was there long enough has finished the lesson. If the host records it, the video becomes the lesson afterwards.
 - **Automations** can start when a guest joins, when a meeting has ended and when nobody came.
 - A meeting counts as ended about 4 minutes after the last person left, so that a short break in the connection does not end it.
+- **Groups:** the host presses **Groups**, moves people by hand or shares them out, sets a time and calls everybody back. A recording films the main room only.
 - Blur of the background appears only on devices whose browser offers it.
 
 ## 8. When something does not work
