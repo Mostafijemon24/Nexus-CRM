@@ -40,6 +40,7 @@ services:
   worker:
     <<: *app
     command: ["node", "server/worker.ts"]
+    environment: { <<: *env, WEB_CHECK: "http://app:3000/healthz" }
     depends_on: { migrate: { condition: service_completed_successfully } }
   # The only part the internet can reach. It gets a free certificate for every agency address by itself.
   caddy:

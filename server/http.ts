@@ -21,7 +21,7 @@ const AG = 'id, name, slug, custom_domain, domain_ok, brand, status';
 export async function findSite(host: string): Promise<Site | null> {
   if (host === baseHost) return { kind: 'platform' };
   const slug = host.endsWith('.' + baseHost) ? host.slice(0, -baseHost.length - 1) : null;
-  const agency = await tx({ scope: 'auth' }, q => slug ? q.one<Agency>(`select ${AG} from agencies where slug = $1`, [slug]) : q.one<Agency>(`select ${AG} from agencies where custom_domain = $1 and domain_ok`, [host]));
+  const agency = await tx({ scope: 'auth' }, q => slug ? q.one<Agency>(`select ${AG} from agencies where slug = $1 or id = (select agency_id from old_hosts where slug = $1 and until > now())`, [slug]) : q.one<Agency>(`select ${AG} from agencies where custom_domain = $1 and domain_ok`, [host]));
   if (agency || slug) return agency ? { kind: 'agency', agency } : null;
   // A web address of a client. It shows their pages and nothing of the CRM.
   return await tx({ scope: 'auth' }, async q => { const d = await q.one('select agency_id, account_id, home_id from page_domains where host = $1 and ok', [host]), a = d && await q.one<Agency>(`select ${AG} from agencies where id = $1`, [d.agency_id]); return a ? { kind: 'pages' as const, agency: a, account: d.account_id as string, home: d.home_id as string | null } : null });
@@ -50,13 +50,16 @@ export async function platform(r: FastifyRequest) {
   if (s.kind !== 'platform' || !m.is_platform) fail(403, 'You do not have access to this');
   return { me: m, scope: { scope: 'platform' } as Scope };
 }
+type Gate = 'two' | 'ip' | null;
+/** Login rules that the agency set under Company. */
+const gate = (g: Gate, r: FastifyRequest) => { if (g) fail(403, g === 'two' ? 'Your agency asks everyone for two-step login. Turn it on under My login.' : `Your agency allows access only from certain places. Your address is ${r.ip}.`) };
 /** role: owner or admin manage the agency. Staff may only list and open the sub-accounts they were added to. */
 export async function agency(r: FastifyRequest, staffToo = false) {
   const s = await site(r), m = await me(r); if (s.kind !== 'agency') return fail(404, 'There is nothing at this address');
   if (s.agency.status !== 'Active') fail(403, 'This agency is suspended');
-  const x = await tx({ scope: 'auth' }, q => q.one<{ role: string }>('select role from memberships where user_id = $1 and agency_id = $2 and account_id is null', [m.id, s.agency.id]));
+  const x = await tx({ scope: 'auth' }, q => q.one<{ role: string; gate: Gate }>('select role, agency_gate(agency_id, user_id, $3) as gate from memberships where user_id = $1 and agency_id = $2 and account_id is null', [m.id, s.agency.id, r.ip]));
   if (!x || (x.role === 'staff' && !staffToo)) return fail(403, 'You do not have access to this');
-  if (!/^\/api\/agency\/billing/.test(r.url)) { const p = await tx({ scope: 'auth' }, async q => (await q.one('select plan_of($1, null) as p', [s.agency.id]))?.p as Access); if (standing(p) === 'off' && r.method !== 'GET') fail(402, 'Your agency is paused because a payment is missing. Your data is safe.'); if (standing(p) === 'read' && r.method !== 'GET') fail(402, 'You can look at everything, but not change it, until the open bill is paid') }
+  gate(x.gate, r); if (!/^\/api\/agency\/billing/.test(r.url)) { const p = await tx({ scope: 'auth' }, async q => (await q.one('select plan_of($1, null) as p', [s.agency.id]))?.p as Access); if (standing(p) === 'off' && r.method !== 'GET') fail(402, 'Your agency is paused because a payment is missing. Your data is safe.'); if (standing(p) === 'read' && r.method !== 'GET') fail(402, 'You can look at everything, but not change it, until the open bill is paid') }
   await licensed(r); return { me: m, agency: s.agency, role: x.role, scope: { scope: 'agency', agency: s.agency.id } as Scope };
 }
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -68,11 +71,11 @@ export async function account(r: FastifyRequest, need: 'any' | 'admin' = 'any') 
   if (s.agency.status !== 'Active') fail(403, 'This agency is suspended');
   const f = await tx({ scope: 'auth' }, async q => {
     const a = await q.one('select id, name, timezone, profile, status from accounts where id = $1 and agency_id = $2', [acc, s.agency.id]);
-    return a && { a, plan: (await q.one('select plan_of($1, $2) as mine, plan_of($1, null) as above', [s.agency.id, acc]))! as { mine: Access; above: Access }, ms: await q.all<{ account_id: string | null; role: string; only_assigned: boolean }>('select account_id, role, only_assigned from memberships where user_id = $1 and agency_id = $2 and (account_id is null or account_id = $3)', [m.id, s.agency.id, acc]) };
+    return a && { a, gate: (await q.one('select agency_gate($1, $2, $3) as x', [s.agency.id, m.id, r.ip]))!.x as Gate, plan: (await q.one('select plan_of($1, $2) as mine, plan_of($1, null) as above', [s.agency.id, acc]))! as { mine: Access; above: Access }, ms: await q.all<{ account_id: string | null; role: string; only_assigned: boolean }>('select account_id, role, only_assigned from memberships where user_id = $1 and agency_id = $2 and (account_id is null or account_id = $3)', [m.id, s.agency.id, acc]) };
   });
   const top = f?.ms.some((x: any) => !x.account_id && x.role !== 'staff'), own = f?.ms.find((x: any) => x.account_id);
   if (!f || (!top && !own)) return fail(404, 'Not found'); // the same answer whether it is missing or not yours
-  if (f.a.status !== 'Active' && !top) fail(403, 'This account is suspended');
+  gate(f.gate, r); if (f.a.status !== 'Active' && !top) fail(403, 'This account is suspended');
   guard(r.method, r.url.split('?')[0]!, f.plan.mine, f.plan.above, !!top); await licensed(r);
   const admin = !!top || own!.role === 'admin'; if (need === 'admin' && !admin) fail(403, 'Only an admin of this account can do this');
   return { me: m, agency: s.agency, account: f.a, admin, top: !!top, onlyMine: !admin && !!own?.only_assigned, scope: { scope: 'account', agency: s.agency.id, account: acc, user: m.id } as Scope };

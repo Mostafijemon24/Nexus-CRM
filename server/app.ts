@@ -2,10 +2,11 @@ import Fastify from 'fastify';
 import { servicesAt } from './selling/services.ts';
 import files from '@fastify/static';
 import { fileURLToPath } from 'node:url';
-import { baseHost, config } from './config.ts';
+import { baseHost, config, urlFor } from './config.ts';
 import { tx } from './db.ts';
 import { sha, same } from './crypto.ts';
-import { Fail, findSite, hostOf, site } from './http.ts';
+import { answered, failed } from './agencies/health.ts';
+import { agencyHost, Fail, findSite, hostOf, site } from './http.ts';
 import auth from './routes/auth.ts';
 import people from './routes/people.ts';
 import tenants from './routes/tenants.ts';
@@ -32,7 +33,7 @@ import './mods/index.ts';
 import { FRAMES, ROUTES } from './registry.ts';
 
 const WEB = fileURLToPath(new URL('../web/', import.meta.url));
-const CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://eventgw.twilio.com wss://voice-js.roaming.twilio.com https://media.twiliocdn.com https://sdk.twilio.com; media-src 'self' mediastream: blob: https://media.twiliocdn.com https://sdk.twilio.com; form-action 'self'; base-uri 'none'; frame-src 'self'; frame-ancestors 'none'";
+const CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://eventgw.twilio.com wss://voice-js.roaming.twilio.com https://media.twiliocdn.com https://sdk.twilio.com; media-src 'self' mediastream: blob: https://media.twiliocdn.com https://sdk.twilio.com; form-action 'self'; base-uri 'none'; frame-src 'self' https://www.youtube-nocookie.com https://player.vimeo.com; manifest-src 'self'; worker-src 'self'; frame-ancestors 'none'";
 
 export async function build() {
   // The proxy in front (Caddy) is the only one that can reach this port, so its X-Forwarded-For is trusted when TRUST_PROXY=on.
@@ -44,17 +45,20 @@ export async function build() {
     if (/^\/book\/[^/]+$/.test(r.url.split('?')[0]!) || FRAMES.some(f => f.test(r.url.split('?')[0]!))) p.header('content-security-policy', CSP.replace("frame-ancestors 'none'", 'frame-ancestors *')).removeHeader('x-frame-options');
     // A client's own web address shows that client's pages. The CRM itself is not reachable there.
     const host = hostOf(r); if (host !== baseHost && !host.endsWith('.' + baseHost) && !/^\/(internal|hooks|healthz)/.test(r.url)) { const s = (r as any).site = await findSite(host); if (s?.kind === 'pages' && !isOpen(r.url.split('?')[0]!)) return await clientSite(r, p, s) }
+    // A page at the address that an agency had before leads to the new one.
+    if (r.method === 'GET' && host.endsWith('.' + baseHost) && /text\/html/.test(String(r.headers.accept))) { const s = (r as any).site = await findSite(host) || undefined; if (s?.kind === 'agency' && `${s.agency.slug}.${baseHost}` !== host) return p.redirect(urlFor(agencyHost(s.agency)) + r.url) }
     if (!r.url.startsWith('/api/')) return; p.header('cache-control', 'no-store');
     // The API for other programs takes a key and never looks at cookies, so it needs no such check.
     // Other subdomains count as the "same site" for cookies, so every change must come from exactly this address.
     if (r.method !== 'GET' && r.method !== 'HEAD' && !r.url.startsWith('/api/v1/')) { let from = ''; try { from = new URL(String(r.headers.origin)).host } catch {} if (from !== String(r.headers.host).toLowerCase() || r.headers['x-nexus'] !== '1') throw new Fail(403, 'This request was blocked') }
     await site(r);
   });
+  app.addHook('onResponse', answered);
   app.setErrorHandler((e: any, r, p) => {
     if (e instanceof Fail) return p.status(e.status).send({ error: e.message, field: e.field });
     if (e.code === '23P01') return p.status(409).send({ error: 'This person already has a booking at this time' });
     if (e.code === '23505') return p.status(409).send({ error: 'This already exists' }); if (e.statusCode === 413) return p.status(413).send({ error: 'This file is too large' }); if (e.statusCode && e.statusCode < 500) return p.status(e.statusCode).send({ error: 'This request is not complete' });
-    r.log.error(e); if (config.test) console.error(e); return p.status(500).send({ error: 'Something went wrong on the server. Try again.' });
+    failed(r, e); r.log.error(e); if (config.test) console.error(e); return p.status(500).send({ error: 'Something went wrong on the server. Try again.' });
   });
   app.setNotFoundHandler((r, p) => p.status(404).send({ error: 'Not found' }));
   app.get('/healthz', async () => { await tx({ scope: 'auth' }, q => q.one('select 1')); return { ok: true } });

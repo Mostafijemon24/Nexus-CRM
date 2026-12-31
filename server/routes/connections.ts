@@ -1,4 +1,5 @@
 // Connecting outside services: keys of the agency at Google and others, sign-in, and logins with a key.
+import { appsOff } from '../agencies/agency.ts';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { baseHost, urlFor } from '../config.ts';
 import { seal, sha, sign, unsign } from '../crypto.ts';
@@ -15,12 +16,13 @@ export default async function (app: FastifyInstance) {
     const may = (c: Ctx, k: unknown) => { const kind = oneOf(k, Object.keys(SERVICES), 'a service'), s = SERVICES[kind]!; if ((s.level || 'account') !== level && s.level !== 'both') fail(404, 'Not found'); if (!s.own && !c.admin) fail(403, 'Only an admin of this account can do this'); return { kind, s } };
     app.get(B, async r => {
       const c = await ctx(r); return await tx(c.scope, async q => {
-        const rows = await q.all('select id, kind, label, config, error, checked_at, created_at, user_id from connections order by created_at'), have: Record<string, boolean> = {}; for (const p of Object.keys(PROVIDERS)) have[p] = !!await appKeys(q, p);
-        return { services: Object.entries(SERVICES).filter(([, s]) => (s.level || 'account') === level || s.level === 'both').map(([kind, s]) => ({ kind, name: s.name, about: s.about, icon: s.icon, own: !!s.own, approval: s.approval || null, provider: s.oauth?.provider || null, ready: !s.oauth || have[s.oauth.provider], keys: s.keys || [], rows: rows.filter(x => x.kind === kind && (!s.own || c.admin || x.user_id === c.me.id)).map(x => ({ ...x, mine: x.user_id === c.me.id })) })) };
+        const off = c.at.account ? await appsOff(q, c.at.agency, c.at.account) : new Set<string>(), rows = await q.all('select id, kind, label, config, error, checked_at, created_at, user_id from connections order by created_at'), have: Record<string, boolean> = {}; for (const p of Object.keys(PROVIDERS)) have[p] = !!await appKeys(q, p);
+        return { services: Object.entries(SERVICES).filter(([, s]) => (s.level || 'account') === level || s.level === 'both').filter(([kind]) => !off.has(kind) || rows.some(x => x.kind === kind)).map(([kind, s]) => ({ kind, name: s.name, about: s.about, icon: s.icon, own: !!s.own, approval: s.approval || null, provider: s.oauth?.provider || null, ready: !s.oauth || have[s.oauth.provider], keys: s.keys || [], rows: rows.filter(x => x.kind === kind && (!s.own || c.admin || x.user_id === c.me.id)).map(x => ({ ...x, mine: x.user_id === c.me.id })) })) };
       });
     });
     app.post(B + '/:kind', async r => {
       const c = await ctx(r), { kind, s } = may(c, (r.params as any).kind), b = r.body as any; await limit('connect:' + c.me.id, 30, 10);
+      if (c.at.account && (await tx(c.scope, q => appsOff(q, c.at.agency, c.at.account!))).has(kind)) return fail(403, 'Your agency has turned this service off');
       if (s.oauth) { const k = await tx(c.scope, q => appKeys(q, s.oauth!.provider)); if (!k) return fail(400, 'The agency has to enter the keys for this provider first'); const p = PROVIDERS[s.oauth.provider]!, go = String(b?.back || '').replace(/[^\w/-]/g, '').slice(0, 80) || (level === 'account' ? 'set-integrations' : 'a-api'); return { url: `${p.auth}?` + new URLSearchParams({ client_id: k.id, redirect_uri: back(), response_type: 'code', scope: s.oauth.scope, ...p.more, state: sign({ k: 'connect', s: c.me.session, h: hostOf(r), at: c.at, kind, go }, 15 * 60_000) }) } }
       const secret: any = {}, conf: any = {}; for (const [k, l, hidden] of s.keys || []) (hidden ? secret : conf)[k] = text(b?.[k], l, 4000, 1, k); let x; try { x = await keep(c.at, kind, secret, conf, s.own ? c.me.id : null) } catch (e) { return fail(400, (e as Error).message) }
       await tx(c.scope, q => audit(q, r, c.me, 'Connected a service', s.name, { agency: c.at.agency, account: c.at.account || undefined })); return x;
