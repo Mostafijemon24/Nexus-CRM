@@ -12,7 +12,7 @@ const NAV={sub:[
 'Leads and sales',
 ['Contacts','users',[['contacts','Contacts'],['contact-board','Contact board'],['companies','Companies'],['tasks','Tasks'],['duplicates','Duplicates'],['visitors','Website visitors'],['bulk-actions','Bulk actions'],['custom-objects','Own record types'],['restore','Restore']]],
 ['Sales','kanban',[['opps','Pipeline board'],['forecast','Forecast'],['goals','Goals and leaderboard'],['lead-routing','Lead routing'],['approvals','Approvals'],['playbooks','Playbooks'],['customer-pages','Customer pages'],['commissions','Commissions'],['set-pipelines','Pipeline setup']]],
-['Calendar','calendar',[['calendar','Calendar'],['appointments','Bookings'],['set-calendars','Calendar setup'],['services','Services'],['rentals','Rentals'],['meeting-rooms','Meeting rooms'],['video-meetings','Video meetings'],['time-polls','Find a time'],['once-links','Single links']]],
+['Calendar','calendar',[['calendar','Calendar'],['appointments','Bookings'],['front-desk','Front desk'],['waiting-list','Waiting list'],['set-calendars','Calendar setup'],['services','Services'],['rentals','Rentals'],['meeting-rooms','Meeting rooms'],['video-meetings','Video meetings'],['time-polls','Find a time'],['once-links','Single links']]],
 ['Automation','workflow',[['workflows','Workflows'],['wf-recipes','Recipes'],['wf-logs','What ran'],['wf-map','Workflow map']]],
 'Build and measure',
 ['Websites and forms','globe',[['pages','Pages'],['websites','Websites'],['funnels','Funnels'],['forms','Forms'],['surveys','Surveys'],['quizzes','Quizzes'],['designs','Templates'],['qr','QR codes'],['site-analytics','Visits'],['stores','Stores'],['blogs','Blogs'],['webinars','Webinars'],['wordpress','WordPress'],['redirects','Redirects']]],

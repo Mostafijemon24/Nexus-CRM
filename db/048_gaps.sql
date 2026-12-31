@@ -112,3 +112,20 @@ create function gp_calc() returns trigger language plpgsql as $$ declare f recor
   end loop; return new; end $$;
 create trigger gp_calc_new before insert on contacts for each row when (new.custom <> '{}') execute function gp_calc();
 create trigger gp_calc before update of custom on contacts for each row when (new.custom <> '{}') execute function gp_calc();
+
+/* The front desk: who is here, and who waits for a time that becomes free. */
+alter table appointments add column arrived_at timestamptz;
+create table gp_wait (
+  id uuid primary key default gen_random_uuid(), agency_id uuid not null, account_id uuid not null, calendar_id uuid not null, contact_id uuid not null, from_on date not null, to_on date not null check (to_on >= from_on), part text not null default 'Any' check (part in ('Any', 'Morning', 'Afternoon')), way text not null default 'Email' check (way in ('Email', 'SMS')), note text, status text not null default 'Waiting' check (status in ('Waiting', 'Booked')), offers timestamptz[] not null default '{}', told_at timestamptz, created_at timestamptz not null default now(),
+  foreign key (account_id, agency_id) references accounts (id, agency_id) on delete cascade, foreign key (calendar_id, account_id) references calendars (id, account_id) on delete cascade, foreign key (contact_id, account_id) references contacts (id, account_id) on delete cascade);
+create unique index on gp_wait (calendar_id, contact_id) where status = 'Waiting';
+create table gp_free (
+  id uuid primary key default gen_random_uuid(), agency_id uuid not null, account_id uuid not null, calendar_id uuid not null, starts_at timestamptz not null, next_at timestamptz not null default now(), unique (calendar_id, starts_at),
+  foreign key (account_id, agency_id) references accounts (id, agency_id) on delete cascade, foreign key (calendar_id, account_id) references calendars (id, account_id) on delete cascade);
+select tenant('gp_wait', true), tenant('gp_free', true);
+create function gp_freed() returns trigger language plpgsql as $$ begin
+  if tg_op = 'INSERT' then update gp_wait set status = 'Booked' where calendar_id = new.calendar_id and contact_id = new.contact_id and status = 'Waiting'; return null; end if;
+  if old.status = 'Confirmed' and old.starts_at > now() and (new.status = 'Cancelled' or new.starts_at <> old.starts_at) and exists (select 1 from gp_wait w where w.calendar_id = old.calendar_id and w.status = 'Waiting') then
+    insert into gp_free (agency_id, account_id, calendar_id, starts_at) values (old.agency_id, old.account_id, old.calendar_id, old.starts_at) on conflict (calendar_id, starts_at) do update set next_at = now(); end if; return null; end $$;
+create trigger gp_freed_new after insert on appointments for each row when (new.calendar_id is not null and new.contact_id is not null) execute function gp_freed();
+create trigger gp_freed after update of status, starts_at on appointments for each row when (old.calendar_id is not null) execute function gp_freed();
