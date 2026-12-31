@@ -98,10 +98,3 @@ create trigger mz_pass after update of balance, tier, is_on on loyalty_cards for
 create trigger mz_pass after update of balance, is_on, ends_on on gift_cards for each row execute function mz_pass_news();
 create trigger mz_pass after update of state, name on sh_tickets for each row execute function mz_pass_news();
 create trigger mz_pass after update of name, starts_at, ends_at, place, address, state on sh_events for each row execute function mz_pass_news();
-
-/* Drawings that move (Lottie), kept as the checked text of the file. */
-create table mz_lottie (
-  id uuid primary key default gen_random_uuid(), agency_id uuid not null, account_id uuid not null, name text not null, w int not null, h int not null, seconds numeric not null default 0, size int not null, doc text not null, user_id uuid references users on delete set null, created_at timestamptz not null default now(),
-  unique (id, account_id), foreign key (account_id, agency_id) references accounts (id, agency_id) on delete cascade);
-create index on mz_lottie (account_id, created_at desc);
-select tenant('mz_lottie', false, true);
