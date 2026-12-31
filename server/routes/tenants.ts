@@ -75,7 +75,7 @@ export default async function (app: FastifyInstance) {
   app.get('/api/agency/audit', async r => { const c = await agency(r); return await tx(c.scope, q => q.all('select l.id, l.at, l.who, l.action, l.item, host(l.ip) as ip, a.name as place from audit_log l left join accounts a on a.id = l.account_id where ($1::bigint is null or l.id < $1) order by l.id desc limit 50', [keyset(r)])) });
 
   // Sub-account
-  const P = ['legal', 'email', 'phone', 'website', 'address', 'city', 'country', 'currency'] as const;
+  const P = ['legal', 'email', 'phone', 'website', 'address', 'city', 'country', 'currency', 'lang'] as const;
   app.get('/api/accounts/:acc/profile', async r => { const c = await account(r); return { name: c.account.name, timezone: c.account.timezone, ...c.account.profile, can: c.admin } });
   app.put('/api/accounts/:acc/profile', async r => { const c = await account(r, 'admin'), b = r.body as any; await tx(c.scope, async q => { await q.all('update accounts set name = $2, timezone = $3, profile = $4 where id = $1', [c.account.id, text(b?.name, 'business name', 80, 1, 'name'), zone(b.timezone), Object.fromEntries(P.map(k => [k, maybe(b[k], k, 300)]))]); await audit(q, r, c.me, 'Changed the business profile', b.name, { agency: c.agency.id, account: c.account.id }) }); return {} });
   app.get('/api/accounts/:acc/audit', async r => { const c = await account(r, 'admin'); return await tx(c.scope, q => q.all('select id, at, who, action, item, host(ip) as ip from audit_log where ($1::bigint is null or id < $1) order by id desc limit 50', [keyset(r)])) });

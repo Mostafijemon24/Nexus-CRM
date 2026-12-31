@@ -8,6 +8,8 @@ const NAV={sub:[
 ['Deals','kanban',[['opps','Pipeline board'],['forecast','Forecast'],['set-pipelines','Pipeline setup']]],
 ['Calendar','calendar',[['calendar','Calendar'],['appointments','Bookings'],['set-calendars','Calendar setup']]],
 ['Tasks','list-checks','tasks'],
+'Builders',
+['Pages and forms','layout-template',[['pages','Pages'],['forms','Forms'],['emails','Email designs']]],
 '',
 ['Settings','settings',[['set-profile','Business profile'],['set-staff','Team and permissions'],['set-phone','Phone and SMS'],['set-email','Mailbox'],['set-fields','Custom fields'],['set-backup','Backups'],['set-audit','Audit log']],'admin']],
 agency:[
@@ -68,10 +70,10 @@ const home=()=>ST.boot.platform?'p-home':agAdmin()&&!ST.acc?'a-dashboard':ST.acc
 let D={},seq=0;
 /** Redraws the screen. A search box somebody is typing in keeps its text, focus and cursor. */
 function draw(keep){const a=document.activeElement,k=keep&&a?.id&&a.type==='search'?[a.id,a.value,a.selectionStart]:null;paint(keep);const e=k&&document.getElementById(k[0]);if(e){e.value=k[1];e.focus({preventScroll:true});e.setSelectionRange(k[2],k[2])}}
-function paint(keep){const app=$('#app'),s=SCREENS[ST.route],old=$('#view'),y=keep&&old?old.scrollTop:0,ny=$('.nav')?.scrollTop||0,body=ST.err?empty('triangle-alert','This page could not be opened',ST.err.message,btn('Try again',{act:'again',v:'pri'})):s.render();
+function paint(keep){const app=$('#app'),s=SCREENS[ST.route],old=$('#view'),y=keep&&old?old.scrollTop:0,ys=keep?$$('.fb>*,.bld>*').map(e=>[e.scrollTop,e.scrollLeft]):[],ny=$('.nav')?.scrollTop||0,body=ST.err?empty('triangle-alert','This page could not be opened',ST.err.message,btn('Try again',{act:'again',v:'pri'})):s.render();
 document.title=(ROUTES[ST.route]?.l?tr(ROUTES[ST.route].l)+' | ':'')+ST.brand.name;
 app.className=s.full?'full':'';app.innerHTML=s.full?`<main id="view">${body}</main>`:`<aside class="side" id="side">${sideHTML()}</aside><div class="main"><header class="topbar">${topHTML()}</header>${subHTML()}<main class="view ${s.flush&&!ST.err?'flush':''}" id="view" tabindex="-1">${body}</main></div>`;
-applyBrand();if($('.nav'))$('.nav').scrollTop=ny;if(keep)$('#view').scrollTop=y;$('.subnav [aria-current]')?.scrollIntoView({block:'nearest',inline:'nearest'});if(ST.level==='sub'&&ST.acc&&!ST.pub){badge();phoneSync().catch(()=>{})}if(!ST.err)s.after?.();drawCharts()}
+applyBrand();if($('.nav'))$('.nav').scrollTop=ny;if(keep){$('#view').scrollTop=y;$$('.fb>*,.bld>*').forEach((e,i)=>{if(ys[i])[e.scrollTop,e.scrollLeft]=ys[i]})}$('.subnav [aria-current]')?.scrollIntoView({block:'nearest',inline:'nearest'});if(ST.level==='sub'&&ST.acc&&!ST.pub){badge();phoneSync().catch(()=>{})}if(!ST.err)s.after?.();drawCharts()}
 /** Loads again and draws. keep: stay at the same place and show the old content until the new one is there. */
 async function render(keep){const s=SCREENS[ST.route],n=++seq;clearTimeout(ST.timer);if(s.load){if(!keep&&!s.full){D={};const v=$('#view');if(v&&$('#side')){v.innerHTML='<div class="sk"><i></i><i></i><i></i></div>';$('#side').innerHTML=sideHTML()}}try{const d=await s.load();if(n!==seq)return;D=d||{};ST.err=null}catch(e){if(n!==seq)return;if(!(e instanceof ApiError))console.error(e);ST.err=e}}else ST.err=null;draw(keep)}
 ACT.again=()=>render();ACT.tab=(k,...v)=>{ST.tab[k]=v.join(':');draw(true)};

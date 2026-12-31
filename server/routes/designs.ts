@@ -63,6 +63,8 @@ export default async function (app: FastifyInstance) {
       if (b.split_id !== undefined) { if (b.split_id && (!isId(b.split_id) || b.split_id === i || !await q.one(`select 1 from designs where id = $1 and kind = 'page' and deleted_at is null`, [b.split_id]))) fail(400, 'Choose another page', 'split_id'); await q.all('update designs set split_id = $2, split_share = $3 where id = $1', [i, b.split_id || null, Math.min(99, Math.max(1, Math.round(Number(b.split_share)) || 50))]) }
     }); return {};
   });
+  /** What the builders can choose from, without opening a certain design. */
+  app.get('/api/accounts/:acc/choices', async r => { const c = await maker(r); return await tx(c.scope, q => choices(q, c)) });
   /** Sends an email as it is in the draft to one address, with sample names in it. */
   app.post('/api/accounts/:acc/test-mail', { bodyLimit: 4e6 }, async r => {
     const c = await maker(r), b = r.body as any, to = b?.to ? email(b.to, 'to') : c.me.email; await limit('testmail:' + c.account.id, 40, 60);

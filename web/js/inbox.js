@@ -43,7 +43,6 @@ const reThread=async()=>{const i=ST.arg;if(!i||!D.k)return;const k=await loadK(i
 INPUT.ibq=t=>{IB.q=t.value;clearTimeout(IB.t);IB.t=setTimeout(()=>reList().catch(e=>toast(e.message)),250)};
 INPUT.cmsg=t=>{const d=draftOf();d.body=t.value;if(d.ch==='SMS')$('#smsn').innerHTML=smsN(t.value)};INPUT.csub=t=>{draftOf().subject=t.value};
 document.addEventListener('keydown',e=>{if(e.target.id==='msgbox'&&e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();$('[data-act=send]')?.click()}});
-const b64=f=>new Promise((r,j)=>{const x=new FileReader();x.onload=()=>r(x.result.slice(x.result.indexOf(',')+1));x.onerror=j;x.readAsDataURL(f)});
 Object.assign(CHANGE,{ibch:t=>{IB.ch=t.value;return reList()},cch:t=>{draftOf().ch=t.value;draftOf().files=[];paintComp(1)},cnum:t=>{draftOf().num=t.value;paintComp()},cvown:async t=>{await api('POST',A('/conversations/'+ST.arg),{owner_id:t.value||null});D.k.contact.owner_id=t.value||null;toast('Saved');await reList()},
 cfile:async t=>{const d=draftOf(),max=d.ch==='SMS'?5e6:10e6;for(const f of t.files){if(d.files.reduce((n,x)=>n+x.size,0)+f.size>max){toast(d.ch==='SMS'?'Pictures in a text message may have 5 MB together':'Files in an email may have 10 MB together');break}d.files.push({name:f.name,type:f.type||'application/octet-stream',size:f.size,data:await b64(f)})}paintComp()}});
 const ins=t=>{popClose();const b=$('#msgbox');if(!b)return;const a=b.selectionStart,z=b.selectionEnd,s=a&&!/\s$/.test(b.value.slice(0,a))&&t.length>2?' ':'';b.setRangeText(s+t,a,z,'end');INPUT.cmsg(b);b.focus()};

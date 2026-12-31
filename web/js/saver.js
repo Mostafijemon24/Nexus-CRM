@@ -1,0 +1,43 @@
+// Saves by itself while somebody works in a builder: pages, emails, forms and automations use this one.
+// Every save names the version it was made from. If somebody else saved in between, nothing is overwritten and the person is told.
+class Saver{
+constructor({url,body,rev,before,done,wait=900}){Object.assign(this,{url,body,rev,before,done,wait,dirty:false,busy:null,dead:false,tries:0})}
+say(t){const e=$('#dst');if(e)e.textContent=t}
+touch(){if(this.dead)return this.lost();this.dirty=true;this.say('Saving…');clearTimeout(this.t);this.t=setTimeout(()=>this.flush().catch(()=>{}),this.wait)}
+/** Saves what is not saved yet. Resolves when the server has everything. */
+async flush(){clearTimeout(this.t);if(this.busy){await this.busy.catch(()=>{});if(this.dirty)return this.flush();return}if(!this.dirty||this.dead)return;this.busy=(async()=>{this.dirty=false;try{await this.before?.();const r=await api('PUT',this.url,{...this.body(),rev:this.rev});this.rev=r.rev;this.tries=0;this.say(this.dirty?'Saving…':'All changes saved');this.done?.(r)}catch(e){if(e.field==='rev'){this.dead=true;this.lost();throw e}this.dirty=true;this.say('Not saved yet');if(!e.status||e.status>=500){clearTimeout(this.t);this.t=setTimeout(()=>this.flush().catch(()=>{}),Math.min(30000,2000*2**this.tries++))}throw e}})();try{await this.busy}finally{this.busy=null}if(this.dirty&&!this.t)return this.flush()}
+lost(){modal('Somebody else changed this','<p>It was changed in another window or by another person. Your last changes here were not saved. Open it again to see the newest version.</p>',{foot:`<div class="mf">${btn('Open it again',{v:'pri',act:'savereload'})}</div>`})}
+stop(){clearTimeout(this.t);this.dead=true}}
+let SVR=null;
+const saveWith=o=>{const old=SVR;if(old&&!old.dead)old.flush().catch(()=>{});return SVR=new Saver(o)};
+ACT.savereload=()=>{SVR?.stop();close();render()};
+addEventListener('beforeunload',e=>{if(SVR&&(SVR.dirty||SVR.busy)&&!SVR.dead)e.preventDefault()});
+addEventListener('hashchange',()=>{if(SVR?.dirty)SVR.flush().catch(x=>toast(x.message))});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&SVR?.dirty)SVR.flush().catch(()=>{})});
+
+/* Pictures: made smaller here, kept on the server, used in pages, emails and forms */
+const toImage=src=>new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=()=>no(new ApiError('This picture could not be opened',400));i.src=src});
+const keepPic=async(name,canvas,type)=>{const b=await new Promise(r=>canvas.toBlob(r,type,.86));return'/a/'+(await api('POST',A('/assets'),{name,data:await b64(b),wide:canvas.width,high:canvas.height})).id};
+const upPic=async f=>{if(!/^image\/(png|jpe?g|webp|gif)$/.test(f.type))throw new ApiError('Choose a PNG, JPG, WEBP or GIF picture',400);const i=await toImage(`data:${f.type};base64,${await b64(f)}`);if(f.type==='image/gif'){if(f.size>8e6)throw new ApiError('This file is too large',400);return'/a/'+(await api('POST',A('/assets'),{name:f.name,data:await b64(f),wide:i.width,high:i.height})).id}const k=Math.min(1,1600/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=Math.round(i.width*k);c.height=Math.round(i.height*k);c.getContext('2d').drawImage(i,0,0,c.width,c.height);return await keepPic(f.name,c,f.type==='image/jpeg'?'image/jpeg':'image/png')};
+/** Mail programs do not show drawings, so the ones an email uses are kept as pictures. */
+const mailPics=async d=>{const th=themeOf(d.th),want=new Set((d.steps||[]).flatMap(p=>p.s).flatMap(s=>s.cols.flat()).flatMap(b=>/^(Image|Video)$/.test(b.t)?safeImg(b.src)?[]:[b.sc||'Shapes']:b.t==='Products'?b.it.some(r=>!safeImg(r[3]))?['Product']:[]:b.t==='Gallery'?b.it.filter(r=>!safeImg(r[3])).map(r=>r[0]):[]));for(const n of want){const k=n+th.c;if(safeImg(d.th.pics?.[k]))continue;const i=await toImage(scene(n,th)),c=document.createElement('canvas');c.width=1200;c.height=720;c.getContext('2d').drawImage(i,0,0,1200,720);(d.th.pics||={})[k]=await keepPic(n,c,'image/png')}for(const k of Object.keys(d.th.pics||{}))if(![...want].some(n=>n+th.c===k))delete d.th.pics[k];return d};
+/** Choose a picture that is already here, or a new one from this computer. */
+let picDone=null;
+const pickPic=async done=>{picDone=done;const l=await get(A('/assets'));modal('Choose a picture',`<label class="dropz">${ic('upload')}<h3>Choose or drop a picture</h3><p class="muted sm">PNG, JPG, WEBP or GIF.</p><input type="file" accept="image/png,image/jpeg,image/webp,image/gif" data-ch="uppic"></label>${l.length?`<h3>Pictures you already have</h3><div class="picgrid">${l.map(x=>`<span><button type="button" data-act="picuse:${x.id}" aria-label="${esc(x.name)}" title="${esc(x.name)}"><img src="/a/${x.id}" alt="" loading="lazy"></button>${icb('x','Delete this picture','picdel:'+x.id)}</span>`).join('')}</div>`:''}`,{wide:1,foot:`<div class="mf">${btn('Cancel',{act:'close'})}</div>`})};
+const picGive=u=>{const f=picDone;picDone=null;close();f?.(u)};
+CHANGE.uppic=async t=>{const f=t.files[0];if(!f)return;t.closest('.dropz').classList.add('over');try{picGive(await upPic(f))}finally{t.closest('.dropz')?.classList.remove('over');t.value=''}};
+ACT.picuse=i=>picGive('/a/'+i);ACT.picdel=async i=>{const b=EL.parentNode;await api('DELETE',A('/assets/'+i));b.remove();toast('Deleted')};
+document.addEventListener('dragover',e=>{const z=e.target.closest?.('.dropz');if(z){e.preventDefault();z.classList.add('over')}});document.addEventListener('dragleave',e=>e.target.closest?.('.dropz')?.classList.remove('over'));
+document.addEventListener('drop',e=>{const z=e.target.closest?.('.dropz'),f=e.dataTransfer?.files?.[0];if(!z||!f)return;e.preventDefault();const i=z.querySelector('input'),d=new DataTransfer();d.items.add(f);i.files=d.files;i.dispatchEvent(new Event('change',{bubbles:true}))});
+
+/* The versions of a page, a form or an automation */
+const versionsBox=async(url,back)=>{const l=await get(url+'/versions');picDone=null;modal('Earlier versions',l.length?`<p class="muted">Each time something goes online, that version is kept.</p><ul class="list">${l.map(v=>`<li><span class="grow"><b>Version ${v.version}</b><br>${when(v.at)} <span class="muted sm">${u(v.who||'')}</span></span>${btn('Bring back',{v:'s',act:'verback:'+v.version})}</li>`).join('')}</ul>`:'<p>There are no versions yet. The first one is kept when you put this online.</p>',{foot:`<div class="mf">${btn('Close',{act:'close'})}</div>`});ACT.verback=async v=>{await SVR?.flush();await api('POST',`${url}/versions/${v}`,{});SVR?.stop();close();await back();toast('This version is in the builder now. Put it online when you are ready.')}};
+ACT.verback=()=>{};
+/** The names that are filled in when a message goes out. */
+const MERGE=d=>[['First name','first_name'],['Full name','name'],['Business','business'],['Booking link','booking_link'],['Visit date','appointment_date'],['Visit time','appointment_time'],['Link to change the visit','reschedule_link'],['Phone of the business','business_phone'],['Who looks after them','owner'],['Company','company'],['Deal','deal'],...(d?.fields||[]).map(f=>[f.label,'custom.'+f.key,1])];
+const SAMPLE=d=>{const x=new Date(Date.now()+12096e5),f=o=>new Intl.DateTimeFormat(loc(),o).format(x),b=d?.business||{};return{first_name:'Grace',last_name:'Lin',name:'Grace Lin',email:'grace@example.com',phone:'(555) 010-0142',company:'Lin Studio',business:b.name||ST.acc?.name,business_phone:b.phone||'(555) 010-0100',business_email:b.email||'hello@example.com',business_address:b.address||'',owner:ST.boot?.me?.name||'',booking_link:(d?.base||'').replace(/^https?:\/\//,'')+'/book',reschedule_link:(d?.base||'').replace(/^https?:\/\//,'')+'/book',appointment_date:f({weekday:'long',day:'numeric',month:'long'}),appointment_time:'10:30',appointment_when:f({weekday:'long',day:'numeric',month:'long'})+', 10:30',deal:'Website',today:f({day:'numeric',month:'long'})}};
+const sayWith=(t,d)=>{const v=SAMPLE(d);return String(t||'').replace(/\{\{\s*([\w.]+)(?::[\w-]+)?\s*(?:\|([^}]*))?\}\}/g,(m,k,x)=>v[k]||x||(/^custom\./.test(k)?'…':''))};
+/** A box for writing with buttons for the names. */
+const mergeRow=(id,d)=>`<div class="row wrap" style="gap:5px">${MERGE(d).slice(0,4).map(([l,k])=>`<button type="button" class="btn s" data-act="mergein:${id}:${k}">${esc(l)}</button>`).join('')}<button type="button" class="btn s ghost" data-act="mergemore:${id}">More</button></div>`;
+const putIn=(id,k)=>{const t=document.getElementById(id);if(!t)return;t.setRangeText(`{{${k}}}`,t.selectionStart,t.selectionEnd,'end');t.focus();t.dispatchEvent(new Event('input',{bubbles:true}))};
+Object.assign(ACT,{mergein:(id,k)=>putIn(id,k),mergemore:id=>pop(EL,MERGE(D).slice(4).map(([l,k,own])=>[own?{html:u(l)}:l,`mergein:${id}:${k}`,'plus']))});
