@@ -1,7 +1,10 @@
 // Automations. The database writes down what happened; this program reads it, starts people on their way and takes each of them from step to step.
 // What a step does, the line in the log and the number of the next step are saved together. If the server stops in between, either all of it happened or nothing.
 import { tx, type Q } from './db.ts';
-import { isId } from './http.ts';
+import { Fail, isId } from './http.ts';
+import { draw } from './draw.ts';
+import { saveInvoice, sendInvoice } from './pay/money.ts';
+import { savePaper, sendPaper } from './pay/papers.ts';
 import { clean, channel, queue } from './talk.ts';
 import { e164 } from './twilio.ts';
 import { answerText, homeOf, mailOf, merge, values, type At, type Values } from './fill.ts';
@@ -18,7 +21,7 @@ export const BRANCH = new Set(['if', 'split', 'loop', 'ai_if']), SENDS = new Set
 
 /* ---- The plan ---- */
 /** Which event each start listens to. The others are looked at by the clock. */
-export const STARTS: Record<string, string> = { contact_new: 'contact_new', contact_changed: 'contact_changed', tag_added: 'tag_added', tag_removed: 'tag_removed', opted_out: 'opted_out', note: 'note', task_new: 'task_new', task_done: 'task_done', form: 'form', replied: 'replied', call: 'call', not_delivered: 'not_delivered', opened: 'opened', clicked: 'clicked', booked: 'booked', visit: 'visit', moved: 'moved', deal_new: 'deal_new', deal_stage: 'deal_stage', deal_status: 'deal_status' };
+export const STARTS: Record<string, string> = { contact_new: 'contact_new', contact_changed: 'contact_changed', tag_added: 'tag_added', tag_removed: 'tag_removed', opted_out: 'opted_out', note: 'note', task_new: 'task_new', task_done: 'task_done', form: 'form', replied: 'replied', call: 'call', not_delivered: 'not_delivered', opened: 'opened', clicked: 'clicked', booked: 'booked', visit: 'visit', moved: 'moved', deal_new: 'deal_new', deal_stage: 'deal_stage', deal_status: 'deal_status', invoice: 'invoice', estimate: 'estimate', paid: 'paid', pay_failed: 'pay_failed', left_order: 'left_order', subscription: 'subscription', document: 'document' };
 export const CLOCK = new Set(['date', 'schedule', 'quiet', 'stale']);
 /** A row of emails is the same thing as waiting and sending, one after the other. */
 export const asFlow = (kind: string, d: any): Doc => kind === 'emails' ? { trig: d.trig || [], set: d.set || {}, nodes: (d.mails || []).flatMap((m: any) => [...(m.wait?.k === 'before' || m.wait?.k === 'after' ? [{ id: m.id + '-w', t: 'wait', k: 'date', field: 'appointment', side: m.wait.k, n: m.wait.n, u: m.wait.u, late: 'skip' }] : Number(m.wait?.n) > 0 ? [{ id: m.id + '-w', t: 'wait', k: 'time', n: m.wait.n, u: m.wait.u }] : []), { id: m.id, t: 'email', subject: m.subject, body: m.body, design: m.design }]) } : { trig: d.trig || [], nodes: d.nodes || [], set: d.set || {} };
@@ -54,10 +57,11 @@ export function fits(n: Node, kind: string, d: any): boolean {
     case 'contact_new': return is(n.source, d.source); case 'contact_changed': return !n.field || (d.fields || []).includes(n.field); case 'tag_added': case 'tag_removed': return !n.tag || list(d.tags).includes(String(n.tag).toLowerCase()); case 'opted_out': return is(n.channel, d.channel);
     case 'replied': return is(n.channel, d.channel) && (!words.length || words.some(w => n.exact ? said.trim() === w : said.includes(w))); case 'call': return is(n.status, d.status) && (!n.way || (n.way === 'out') === !!d.out); case 'form': return !n.form || [d.form, d.page].includes(n.form); case 'clicked': return !words.length || words.some(w => said.includes(w));
     case 'booked': case 'moved': return is(n.calendar, d.calendar); case 'visit': return is(n.calendar, d.calendar) && is(n.status, d.status); case 'deal_new': return is(n.pipeline, d.pipeline); case 'deal_stage': return is(n.pipeline, d.pipeline) && is(n.stage, d.stage); case 'deal_status': return is(n.pipeline, d.pipeline) && is(n.status, d.status);
+    case 'invoice': case 'estimate': case 'subscription': case 'document': return is(n.status, d.status); case 'paid': return !n.product || (d.products || []).includes(n.product);
     case 'note': case 'task_new': case 'task_done': return !words.length || words.some(w => `${d.text || ''} ${d.title || ''}`.toLowerCase().includes(w)); default: return true;
   }
 }
-const about = (kind: string, d: any) => String((/^(booked|visit|moved)$/.test(kind) && d.appointment) || (/^deal_/.test(kind) && d.deal) || '');
+const about = (kind: string, d: any) => String((/^(booked|visit|moved)$/.test(kind) && d.appointment) || (/^deal_/.test(kind) && d.deal) || (kind === 'paid' && d.payment) || (/^(invoice|estimate)$/.test(kind) && d.invoice) || (kind === 'left_order' && d.order) || (kind === 'subscription' && d.subscription) || (kind === 'document' && d.document) || '');
 type Start = { data?: any; depth?: number; about?: string; test?: boolean; fast?: boolean; doc?: Doc | null };
 /** Puts one person at the beginning. Somebody who is already on the way for the same thing does not start twice. */
 export async function start(q: Q, at: At, w: { id: string; version: number }, contact: string, o: Start = {}) {
@@ -144,6 +148,8 @@ async function fact(c: Ctx, f: string): Promise<string[]> {
   if (f === 'visit') return r.data.appointment ? one('select status from appointments where id = $1', [r.data.appointment]) : one('select status from appointments where contact_id = $1 and calendar_id is not null order by starts_at desc limit 1');
   if (f === 'opened' || f === 'clicked') return yes(`select 1 from messages where run_id = $1 and ${f}_at is not null`, [r.id]); if (f === 'no_sms' || f === 'no_email') return yes(`select 1 from contacts where id = $1 and ${f}`);
   if (f === 'deal_stage' || f === 'deal_status' || f === 'deal_pipeline' || f === 'deal_value') { const col = { deal_stage: 'stage_id', deal_status: 'status', deal_pipeline: 'pipeline_id', deal_value: 'value' }[f]; return r.data.deal ? one(`select ${col} from deals where id = $1`, [r.data.deal]) : one(`select ${col} from deals where contact_id = $1 order by status = 'Open' desc, created_at desc limit 1`) }
+  if (f === 'owes') return yes(`select 1 from invoices where contact_id = $1 and kind = 'Invoice' and status in ('Sent', 'Partial')`); if (f === 'bought') return yes(`select 1 from payments where contact_id = $1 and status in ('Paid', 'Partly refunded')`); if (f === 'subscribed') return yes(`select 1 from subscriptions where contact_id = $1 and status in ('Active', 'Trial')`);
+  if (f === 'invoice') return r.data.invoice ? one('select status from invoices where id = $1', [r.data.invoice]) : one('select status from invoices where contact_id = $1 order by created_at desc limit 1');
   if (f === 'owner') return one('select owner_id from contacts where id = $1'); if (f === 'weekday' || f === 'hour') return one(`select extract(${f === 'weekday' ? 'isodow' : 'hour'} from now() at time zone timezone)::int from accounts where id = $1`, [r.account_id]);
   return [(await c.v())[f] || ''];
 }
@@ -217,6 +223,18 @@ const DO: Record<string, (c: Ctx) => Promise<Result>> = {
   async visit({ q, at, r, n }) { const a = r.data.appointment ? await q.one('select * from appointments where id = $1', [r.data.appointment]) : await q.one(`select * from appointments where contact_id = $1 and calendar_id is not null and status = 'Confirmed' order by starts_at > now() desc, abs(extract(epoch from starts_at - now())) limit 1`, [r.contact_id]); if (!a) return skip('There is no booking'); if (!['Confirmed', 'Showed', 'No-show', 'Cancelled'].includes(n.status)) return skip('No status was chosen'); await setStatus(q, at, a as any, n.status, n.tell !== false); return ok('Booking is now: ' + n.status) },
   async talk({ q, r, n }) { await q.all('update conversations set closed = case $2 when $$close$$ then true when $$open$$ then false else closed end, starred = case $2 when $$star$$ then true when $$unstar$$ then false else starred end, unread = case $2 when $$read$$ then 0 when $$unread$$ then greatest(unread, 1) else unread end where contact_id = $1', [r.contact_id, n.do]); return ok('Changed the conversation') },
   async optout({ q, r, n }) { const c = n.channel === 'Email' ? 'no_email' : 'no_sms'; await q.all(`update contacts set ${c} = $2, updated_at = now() where id = $1`, [r.contact_id, n.do !== 'allow']); return ok(n.do === 'allow' ? 'Messages are allowed again' : 'No more messages of this kind') },
+  /* Payments. When something goes wrong while sending, the half-made invoice or document goes away again. */
+  async invoice({ q, at, r, n, v }) {
+    const x = await v(), h = await homeOf(q, at), c = h.profile.currency || 'USD', price = draw.mread(merge(n.amount, x), c), p = isId(n.product) ? await q.one('select id, name, about, price, taxed, currency from products where id = $1 and deleted_at is null', [n.product]) : null; if (!p && !price) return skip('There was no amount'); const est = n.kind === 'Estimate', days = Math.min(Math.max(Number(n.days) || 0, 0), 365);
+    await q.all('savepoint bill'); try {
+      const taxes = await q.all('select name, rate::float8 as rate, included from taxes where usual order by created_at'), id = await saveInvoice(q, at, { kind: est ? 'Estimate' : 'Invoice', contact: r.contact_id, title: merge(n.title, x).slice(0, 200), currency: p?.currency || c, due_on: new Date(Date.now() + days * 86400_000).toISOString().slice(0, 10), doc: { items: [p ? { product: p.id, name: p.name, about: p.about, qty: Number(n.qty) || 1, price: price || p.price, taxed: p.taxed } : { name: merge(n.item, x).trim().slice(0, 300) || (est ? 'Estimate' : 'Invoice'), qty: 1, price, taxed: true }], taxes } });
+      if (n.by === 'Draft') return ok('Wrote a draft', { data: { invoice: id } }); const i = await sendInvoice(q, at, id, { by: n.by === 'SMS' ? 'SMS' : 'Email', auto: 'Automation' }); return ok(`Sent ${i.number}`, { data: { invoice: id } });
+    } catch (e) { if (!(e instanceof Fail)) throw e; await q.all('rollback to savepoint bill'); return skip(e.message) }
+  },
+  async document({ q, at, r, n }) {
+    const d = isId(n.document) ? await q.one('select * from documents where id = $1 and template', [n.document]) : null, k = (await q.one('select name, email, phone from contacts where id = $1', [r.contact_id]))!; if (!d) return skip('This template is gone'); if (!k.email && n.by !== 'SMS') return skip('This contact has no email address');
+    await q.all('savepoint paper'); try { const l = await q.all('select name, email, phone from signers where document_id = $1 order by n', [d.id]), id = await savePaper(q, at, { ...d, id: null, template: false, contact: r.contact_id, signers: [{ name: k.name, email: k.email, phone: k.phone, contact_id: r.contact_id }, ...l.slice(1)] }, null); await sendPaper(q, at, id, { by: n.by === 'SMS' ? 'SMS' : 'Email', user: null, who: 'Automation' }); return ok(`Sent ${d.name}`, { data: { document: id } }) } catch (e) { if (!(e instanceof Fail)) throw e; await q.all('rollback to savepoint paper'); return skip(e.message) }
+  },
   async webhook({ q, at, r, n, v }) {
     const x = await v(), url = merge(n.url, x), k = await q.one('select id, name, email, phone, company, source, tags, custom from contacts where id = $1', [r.contact_id]); if (!/^https?:\/\/[^\s]+$/i.test(url)) return skip('This is not a web address');
     await deliver(q, at, 'webhook', `${r.id}:${r.n}`, { url, method: n.method === 'GET' ? 'GET' : n.method === 'PUT' ? 'PUT' : 'POST', headers: n.headers || '', body: n.body ? merge(n.body, x) : { contact: k, automation: r.workflow_id, ...(r.data.appointment ? { appointment: { id: r.data.appointment, when: x.appointment_when } } : {}), ...(x.answers ? { answers: Object.fromEntries((await q.one('select answers from form_entries where id = $1', [r.data.entry])).answers.map((a: any) => [a.q, answerText(a.a)])) } : {}) } }, { run: r.id }); return ok('Handed to ' + new URL(url).host);
@@ -238,9 +256,9 @@ type Went = 'again' | 'rests' | 'gone';
 async function step(at: At, id: string): Promise<Went> {
   return await tx({ scope: 'account', ...at }, async q => {
     const r = await q.one<Run>(`select * from workflow_runs where id = $1 and status = 'Active' and wake_at <= now() for update skip locked`, [id]); if (!r) return 'gone';
-    const doc = await docOf(q, r), k = await q.one('select c.deleted_at, a.status, a.timezone, g.status as agency from contacts c join accounts a on a.id = c.account_id join agencies g on g.id = c.agency_id where c.id = $1', [r.contact_id]);
+    const doc = await docOf(q, r), k = await q.one(`select c.deleted_at, a.status, a.timezone, g.status as agency, may(a.id, 'flows') as may from contacts c join accounts a on a.id = c.account_id join agencies g on g.id = c.agency_id where c.id = $1`, [r.contact_id]);
     if (!doc) { await end(q, id, 'Stopped', 'This version is gone'); return 'gone' } if (!k || k.deleted_at) { await end(q, id, 'Stopped', 'This contact was deleted'); return 'gone' }
-    if (k.status !== 'Active' || k.agency !== 'Active') { await q.all(`update workflow_runs set wake_at = now() + interval '1 hour' where id = $1`, [id]); return 'rests' }
+    if (k.status !== 'Active' || k.agency !== 'Active' || !k.may) { await q.all(`update workflow_runs set wake_at = now() + interval '1 hour' where id = $1`, [id]); return 'rests' }
     const m = index(doc), place = r.step ? m.get(r.step) : null; if (!place) { await end(q, id, 'Done', null); return 'gone' } if (r.n >= MAX_STEPS) { await end(q, id, 'Failed', 'This went round in circles, so it was stopped'); return 'gone' }
     const n = place.node, s = doc.set; await q.all(`select set_config('app.depth', $1, true)`, [String(r.depth + 1)]);
     if (SENDS.has(n.t) && s.from && s.to && !r.fast) { // messages only go out at the hours that were chosen

@@ -5,6 +5,8 @@ import { tx, type Q } from '../db.ts';
 import { b32, checkPassword, checkTotp, dummyHash, hashPassword, open, seal, sha, token, same } from '../crypto.ts';
 import { canMail, mail } from '../mail.ts';
 import { audit, email, fail, hostOf, id, limit, me, RESERVED, session, setCookie, site, text, type Agency, agencyHost } from '../http.ts';
+import { missing, standing } from '../pay/access.ts';
+import { planOf } from '../pay/plans.ts';
 import { randomBytes } from 'node:crypto';
 
 export const pass = (v: unknown) => { const s = typeof v === 'string' ? v : ''; if (s.length < 10) fail(400, 'Use at least 10 characters for the password', 'password'); if (s.length > 200) fail(400, 'This text is too long', 'password'); return s };
@@ -39,12 +41,12 @@ export default async function (app: FastifyInstance) {
   app.get('/api/boot', async r => {
     const s = await site(r), m = await session(r);
     return await tx({ scope: 'auth' }, async q => {
-      const base = { site: s.kind, baseDomain: config.baseDomain, mail: canMail(), google: !!config.google.id, brand: s.kind === 'agency' ? { name: s.agency.name, ...s.agency.brand } : { name: await setting(q, 'name', 'Nexus CRM') }, suspended: s.kind === 'agency' && s.agency.status !== 'Active' };
+      const base = { site: s.kind, baseDomain: config.baseDomain, mail: canMail(), google: !!config.google.id, brand: s.kind === 'agency' ? { name: s.agency.name, ...s.agency.brand } : { name: await setting(q, 'name', 'Nexus CRM') }, suspended: s.kind === 'agency' && s.agency.status !== 'Active', join: s.kind !== 'pages' && (s.kind === 'agency' || await setting(q, 'signup', false)) && !!await q.one('select 1 from plans where agency_id is not distinct from $1 and is_public and deleted_at is null limit 1', [s.kind === 'agency' ? s.agency.id : null]) };
       if (s.kind === 'platform') Object.assign(base, { setup: !(await q.one('select 1 from users where is_platform')), signup: await setting(q, 'signup', false) });
       if (!m) return base; if (m.step === 'totp') return { ...base, step: 'totp' };
       const mine = s.kind === 'agency' ? await q.all('select account_id, role from memberships where user_id = $1 and agency_id = $2', [m.id, s.agency.id]) : [], top = mine.find(x => !x.account_id)?.role;
-      const accounts = s.kind !== 'agency' ? [] : await q.all(`select a.id, a.name, a.timezone, a.status, coalesce(a.profile->>'currency', 'USD') as currency, coalesce(m.role, 'admin') as role, coalesce(m.only_assigned and m.role = 'user' and $3 is not true, false) as only from accounts a left join memberships m on m.account_id = a.id and m.user_id = $1 where a.agency_id = $2 and ($3 or m.id is not null) order by lower(a.name)`, [m.id, s.agency.id, top === 'owner' || top === 'admin']);
-      return { ...base, me: { id: m.id, name: m.name, email: m.email, lang: m.lang }, platform: s.kind === 'platform' && m.is_platform, agencyRole: top || null, agency: s.kind === 'agency' ? { id: s.agency.id, name: s.agency.name } : null, accounts };
+      const accounts = s.kind !== 'agency' ? [] : await q.all(`select a.id, a.name, a.timezone, a.status, coalesce(a.profile->>'currency', 'USD') as currency, coalesce(m.role, 'admin') as role, coalesce(m.only_assigned and m.role = 'user' and $3 is not true, false) as only, plan_of(a.agency_id, a.id) as plan, (select is_on from resell where agency_id = a.agency_id) as wallet from accounts a left join memberships m on m.account_id = a.id and m.user_id = $1 where a.agency_id = $2 and ($3 or m.id is not null) order by lower(a.name)`, [m.id, s.agency.id, top === 'owner' || top === 'admin']);
+      return { ...base, me: { id: m.id, name: m.name, email: m.email, lang: m.lang }, platform: s.kind === 'platform' && m.is_platform, agencyRole: top || null, agency: s.kind === 'agency' ? { id: s.agency.id, name: s.agency.name } : null, pay: s.kind === 'agency' ? standing(await planOf(q, s.agency.id, null)) : 'ok', accounts: accounts.map(({ plan, ...a }) => ({ ...a, off: missing(plan), pay: standing(plan) })) };
     });
   });
 
@@ -95,7 +97,8 @@ export default async function (app: FastifyInstance) {
       return u && canMail() ? await sendLink(q, { kind: 'reset', email: to, host: hostOf(r), hours: 1 }) : null;
     });
     const name = s.kind === 'agency' ? s.agency.name : undefined;
-    if (link) void mail(to, 'Choose a new password', `Open this link to choose a new password. It works once and for one hour.\n\n${link}\n\nIf you did not ask for this, you can ignore this email.`, name);
+    const brand = s.kind === 'agency' ? s.agency.brand : {};
+    if (link) void mail(to, 'Choose a new password', `Open this link to choose a new password. It works once and for one hour.\n\n${link}\n\nIf you did not ask for this, you can ignore this email.`, name ? { from: brand.sender || name, replyTo: brand.support || undefined } : undefined);
     return { mail: canMail() }; // the same answer whether or not the address is known
   });
 
@@ -132,7 +135,7 @@ export default async function (app: FastifyInstance) {
   app.post('/api/auth/signup', async r => {
     const s = await site(r), b = r.body as any; if (s.kind !== 'platform') fail(404, 'Not found'); await limit('signup:' + r.ip, 6, 60);
     return await tx({ scope: 'auth' }, async q => {
-      if (!(await setting(q, 'signup', false))) fail(403, 'New agencies are added by the owner of this system');
+      if (!(await setting(q, 'signup', false))) fail(403, 'New agencies are added by the owner of this system'); if ((await setting(q, 'access', {})).need && await q.one('select 1 from plans where agency_id is null and is_public and deleted_at is null limit 1')) fail(403, 'Choose a plan first');
       const mail = email(b.email), known = await q.one('select id from users where email = $1', [mail]);
       const u = known ? await check(q, mail, String(b.password || '')) || fail(401, 'This email already has a login. Use its password.', 'password') : await makeUser(q, text(b.name, 'name'), mail, pass(b.password));
       const a = await makeAgency(q, r, u, text(b.agency, 'agency name', 80, 1, 'agency'), slug(b.slug)); return { url: urlFor(agencyHost(a)) };
@@ -169,6 +172,8 @@ export async function makeAgency(q: Q, r: FastifyRequest, owner: { id: string; n
   if (await q.one('select 1 from agencies where slug = $1', [address])) fail(409, 'This address is taken. Try another.', 'slug');
   const a = await q.one<Agency>('insert into agencies (name, slug) values ($1, $2) returning *', [name, address]) as Agency;
   if (owner) await q.all(`insert into memberships (user_id, agency_id, role) values ($1, $2, 'owner')`, [owner.id, a.id]);
+  // Where agencies need a plan, a new one starts with free days. After them it has to choose one.
+  const rule = await setting(q, 'access', {}); if (rule.need) { const was = (await q.one(`select current_setting('app.scope') as s`))!.s; await q.all(`select set_config('app.scope', 'system', true)`); await q.all(`insert into plan_subs (agency_id, status, until) values ($1, 'Trial', now() + $2 * interval '1 day')`, [a.id, rule.trial ?? 14]); await q.all(`select set_config('app.scope', $1, true)`, [was]) }
   await audit(q, r, by, 'Created the agency', name, { agency: a.id });
   return a;
 }

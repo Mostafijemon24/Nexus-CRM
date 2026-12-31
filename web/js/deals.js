@@ -9,7 +9,7 @@ const listPager=(noun,act)=>{const n=Math.max(1,Math.ceil(D.total/50));return`<d
 
 /* Contact picker */
 let pkT;INPUT.pick=t=>{const f=t.closest('.pick'),h=f.querySelector('[type=hidden]'),l=f.querySelector('.plist'),q=t.value.trim();h.value='';clearTimeout(pkT);if(!q){l.innerHTML='';return}pkT=setTimeout(async()=>{const r=await get(A('/contacts'+qs({q}))).catch(()=>null);if(!r||t.value.trim()!==q)return;l.innerHTML=r.rows.slice(0,6).map(c=>`<button type="button" class="mi" data-act="pickc:${c.id}" data-n="${esc(c.name)}">${av(c.name)}<span class="grow">${u(c.name)}<span class="muted sm"> ${u(c.email||c.phone||'')}</span></span></button>`).join('')+`<button type="button" class="mi" data-act="picknew">${ic('user-plus')}<span>Add as a new contact:</span>&nbsp;${u(q)}</button>`},200)};
-const pickSet=(f,i,n)=>{f.querySelector('[type=hidden]').value=i;f.querySelector('[type=search]').value=n;f.querySelector('.plist').innerHTML='';f.querySelector('.errmsg')?.remove()};
+const pickSet=(f,i,n)=>{const h=f.querySelector('[type=hidden]');h.value=i;f.querySelector('[type=search]').value=n;f.querySelector('.plist').innerHTML='';f.querySelector('.errmsg')?.remove();h.dispatchEvent(new Event('change',{bubbles:true}))};
 Object.assign(ACT,{pickc:i=>pickSet(EL.closest('.pick'),i,EL.dataset.n),picknew:async()=>{const f=EL.closest('.pick'),n=f.querySelector('[type=search]').value.trim(),r=await api('POST',A('/contacts'),{name:n,...(/^\S+@\S+\.\S+$/.test(n)?{email:n}:{}),force:true});pickSet(f,r.id,n);toast('Contact added')}});
 const picked=()=>{const f=$('#layer .pick');if(f&&f.querySelector('[type=search]').value.trim()&&!f.querySelector('[type=hidden]').value)throw new ApiError('Choose a contact from the list',400,'contact_id')};
 

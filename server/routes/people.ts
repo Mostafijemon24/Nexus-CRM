@@ -3,6 +3,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { tx } from '../db.ts';
 import { account, agency, audit, email, fail, hostOf, id, limit, oneOf } from '../http.ts';
 import { canMail, mail } from '../mail.ts';
+import { room } from '../pay/plans.ts';
 import { sendLink } from './auth.ts';
 
 export default async function (app: FastifyInstance) {
@@ -23,6 +24,7 @@ export default async function (app: FastifyInstance) {
       await limit('invite:' + c.agency.id, 100, 60);
       const link = await tx(c.scope, async q => {
         if (await q.one(`select 1 from memberships m join users u on u.id = m.user_id where ${where} and u.email = $1`, [to])) fail(409, 'This person is already on the team', 'email');
+        if (c.acc && !await q.one(`select 1 from links where kind = 'invite' and account_id = $1 and email = $2 and expires_at > now()`, [c.acc, to])) await room(q, c.agency.id, c.acc, 'people');
         const l = await sendLink(q, { kind: 'invite', email: to, host: hostOf(r), hours: 168, by: c.me.id, agency: c.agency.id, account: c.acc, role, onlyAssigned: role === 'user' && !!b.only_assigned });
         await audit(q, r, c.me, 'Invited a person', to, { agency: c.agency.id, account: c.acc }); return l;
       });

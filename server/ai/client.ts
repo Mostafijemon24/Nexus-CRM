@@ -57,7 +57,7 @@ export type Answer = { text: string; json: any; blocks: Block[]; stop: string; c
 export async function ask(at: At, a: Ask): Promise<Answer> {
   const scope = { scope: 'account', ...at } as const;
   const { model, key, hold, secret } = await tx(scope, async q => {
-    const s = await setup(q); if (!s.key) throw new AiError('none', 'No AI key is connected yet'); const row = s.key === 'own' ? s.own : s.above, model = a.model && MODELS[a.model] ? a.model : s.model, m = MODELS[model]!, size = tokens([a.system, a.tools, a.messages, a.schema]), p = m.long && size > 90_000 ? m.long : m, est = (size * p.in * 1.25 + a.max * p.out) / 1e6;
+    const s = await setup(q); if (!s.key) throw new AiError('none', 'No AI key is connected yet'); const m0 = (await q.one(`select wallet_open($1) as money, may($1, 'ai') as may`, [at.account]))!; if (!m0.may) throw new AiError('limit', 'This is not part of your plan'); if (s.key === 'agency' && !m0.money) throw new AiError('limit', 'The wallet is empty. Add money to it first.'); const row = s.key === 'own' ? s.own : s.above, model = a.model && MODELS[a.model] ? a.model : s.model, m = MODELS[model]!, size = tokens([a.system, a.tools, a.messages, a.schema]), p = m.long && size > 90_000 ? m.long : m, est = (size * p.in * 1.25 + a.max * p.out) / 1e6;
     const h = (await q.one('select ai_hold($1, $2, $3, $4, $5, $6) as h', [a.feature, model, s.key, est.toFixed(6), a.ref || null, a.user || null]))!.h as string;
     return { model, key: s.key, hold: h, secret: open(row.key_enc, keyName(row.id)) };
   });

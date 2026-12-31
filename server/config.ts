@@ -15,7 +15,8 @@ export const config = {
   privateMail: test || process.env.MAIL_PRIVATE === 'on', // a mail server inside your own network
   google: { id: process.env.GOOGLE_CLIENT_ID || '', secret: process.env.GOOGLE_CLIENT_SECRET || '' },
   // Only the automated tests may point these at a fake server.
-  googleApi: (test && process.env.TEST_GOOGLE) || '', s3Api: (test && process.env.TEST_S3) || '', twilioApi: (test && process.env.TEST_TWILIO) || '', aiApi: (test && process.env.TEST_AI) || '',
+  googleApi: (test && process.env.TEST_GOOGLE) || '', s3Api: (test && process.env.TEST_S3) || '', twilioApi: (test && process.env.TEST_TWILIO) || '', aiApi: (test && process.env.TEST_AI) || '', stripeApi: (test && process.env.TEST_STRIPE) || '', paypalApi: (test && process.env.TEST_PAYPAL) || '',
+  licence: { key: process.env.LICENCE_KEY || '', server: process.env.LICENCE_SERVER || '' }, // only for copies that were bought
 };
 export const baseHost = config.baseDomain.split(':')[0];
 export const urlFor = (host: string) => { const port = config.baseDomain.split(':')[1]; return `${config.https ? 'https' : 'http'}://${host}${port ? ':' + port : ''}` };

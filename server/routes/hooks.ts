@@ -6,7 +6,7 @@ import { fail, isId } from '../http.ts';
 import { heard } from '../ai/chat.ts';
 import { AI_HOOKS, outgoing, over, take, voiceFor } from '../ai/voice.ts';
 import { answerWord } from '../rules.ts';
-import { queue, personFor, receive, secret, stopWord, touch, type At, type Channel, type NewFile } from '../talk.ts';
+import { canCall, EMPTY, queue, personFor, receive, secret, stopWord, touch, type At, type Channel, type NewFile } from '../talk.ts';
 import { e164, el, hookUrl, identity, media, plain, say, signed, twiml, whoIs, wordsFor } from '../twilio.ts';
 
 /** What phone companies send when the caller hides the number: the words ANONYMOUS, RESTRICTED, BLOCKED, UNKNOWN and UNAVAILABLE on the keypad. */
@@ -83,6 +83,7 @@ const HOOKS: Record<string, (h: Hook) => Promise<string>> = {
   async out(h) {
     const w = whoIs(h.b.From || ''), i = h.b.m; if (!w || w.account !== h.at.account || !isId(i)) return twiml(el('Reject'));
     const m = await h.q.one(`update messages m set provider_id = $3 from contacts k where k.id = m.contact_id and m.id = $1 and m.user_id = $2 and m.channel = 'Call' and m.is_out and m.status = 'Ringing' and (m.provider_id is null or m.provider_id = $3) and m.at > now() - interval '3 minutes' returning m.*, k.name`, [i, w.user, h.b.CallSid || '']); if (!m) return twiml(el('Reject')); const n = await numberOf(h.q, m.ours);
+    if (!await canCall(h.q, h.at.account, h.c)) { await h.q.all(`update messages set status = 'Failed', error = $2 where id = $1`, [m.id, EMPTY]); return twiml(el('Reject')) }
     return twiml(dial(h, m, { ring_seconds: 45 }, 1, el('Number', { statusCallback: hookUrl(h.c.hook, 'other', { m: m.id }), statusCallbackEvent: 'answered', ...(m.record && n?.notice ? { url: hookUrl(h.c.hook, 'notice', { m: m.id }) } : {}) }, plain(m.theirs)), { callerId: m.ours, action: hookUrl(h.c.hook, 'done', { m: m.id }) }));
   },
   async notice(h) { const m = await call(h), n = await numberOf(h.q, m.ours); return twiml(n?.notice ? say(n.notice, n.lang) : '') },

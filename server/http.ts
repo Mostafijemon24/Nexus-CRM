@@ -3,6 +3,8 @@ import type { FastifyRequest, FastifyReply } from 'fastify';
 import { baseHost, config } from './config.ts';
 import { tx, type Q, type Scope } from './db.ts';
 import { sha } from './crypto.ts';
+import { guard, missing, standing, type Access } from './pay/access.ts';
+import { locked } from './pay/licence.ts';
 
 export class Fail extends Error { status: number; field?: string; constructor(status: number, message: string, field?: string) { super(message); this.status = status; this.field = field } }
 export const fail = (status: number, message: string, field?: string): never => { throw new Fail(status, message, field) };
@@ -41,6 +43,8 @@ export async function session(r: FastifyRequest): Promise<Me | null> {
 }
 export const me = async (r: FastifyRequest): Promise<Me> => { const m = await session(r); return m && m.step === 'ok' ? m : fail(401, 'Please log in') };
 
+/** A bought copy whose licence is not confirmed any more: everything can be read, nothing can be changed. */
+const licensed = async (r: FastifyRequest) => { if (r.method !== 'GET' && await locked()) fail(402, 'The licence of this system could not be confirmed. Ask the owner of the system.') };
 export async function platform(r: FastifyRequest) {
   const s = await site(r), m = await me(r);
   if (s.kind !== 'platform' || !m.is_platform) fail(403, 'You do not have access to this');
@@ -52,7 +56,8 @@ export async function agency(r: FastifyRequest, staffToo = false) {
   if (s.agency.status !== 'Active') fail(403, 'This agency is suspended');
   const x = await tx({ scope: 'auth' }, q => q.one<{ role: string }>('select role from memberships where user_id = $1 and agency_id = $2 and account_id is null', [m.id, s.agency.id]));
   if (!x || (x.role === 'staff' && !staffToo)) return fail(403, 'You do not have access to this');
-  return { me: m, agency: s.agency, role: x.role, scope: { scope: 'agency', agency: s.agency.id } as Scope };
+  if (!/^\/api\/agency\/billing/.test(r.url)) { const p = await tx({ scope: 'auth' }, async q => (await q.one('select plan_of($1, null) as p', [s.agency.id]))?.p as Access); if (standing(p) === 'off' && r.method !== 'GET') fail(402, 'Your agency is paused because a payment is missing. Your data is safe.'); if (standing(p) === 'read' && r.method !== 'GET') fail(402, 'You can look at everything, but not change it, until the open bill is paid') }
+  await licensed(r); return { me: m, agency: s.agency, role: x.role, scope: { scope: 'agency', agency: s.agency.id } as Scope };
 }
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 export const isId = (s: unknown): s is string => typeof s === 'string' && UUID.test(s);
@@ -63,11 +68,12 @@ export async function account(r: FastifyRequest, need: 'any' | 'admin' = 'any') 
   if (s.agency.status !== 'Active') fail(403, 'This agency is suspended');
   const f = await tx({ scope: 'auth' }, async q => {
     const a = await q.one('select id, name, timezone, profile, status from accounts where id = $1 and agency_id = $2', [acc, s.agency.id]);
-    return a && { a, ms: await q.all<{ account_id: string | null; role: string; only_assigned: boolean }>('select account_id, role, only_assigned from memberships where user_id = $1 and agency_id = $2 and (account_id is null or account_id = $3)', [m.id, s.agency.id, acc]) };
+    return a && { a, plan: (await q.one('select plan_of($1, $2) as mine, plan_of($1, null) as above', [s.agency.id, acc]))! as { mine: Access; above: Access }, ms: await q.all<{ account_id: string | null; role: string; only_assigned: boolean }>('select account_id, role, only_assigned from memberships where user_id = $1 and agency_id = $2 and (account_id is null or account_id = $3)', [m.id, s.agency.id, acc]) };
   });
   const top = f?.ms.some((x: any) => !x.account_id && x.role !== 'staff'), own = f?.ms.find((x: any) => x.account_id);
   if (!f || (!top && !own)) return fail(404, 'Not found'); // the same answer whether it is missing or not yours
   if (f.a.status !== 'Active' && !top) fail(403, 'This account is suspended');
+  guard(r.method, r.url.split('?')[0]!, f.plan.mine, f.plan.above, !!top); await licensed(r);
   const admin = !!top || own!.role === 'admin'; if (need === 'admin' && !admin) fail(403, 'Only an admin of this account can do this');
   return { me: m, agency: s.agency, account: f.a, admin, top: !!top, onlyMine: !admin && !!own?.only_assigned, scope: { scope: 'account', agency: s.agency.id, account: acc } as Scope };
 }

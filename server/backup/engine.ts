@@ -2,10 +2,11 @@
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { mkdirSync, existsSync } from 'node:fs';
-import { rm, mkdtemp, stat } from 'node:fs/promises';
+import { rm, mkdtemp, stat, writeFile as writeRaw } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { Readable } from 'node:stream';
+import { createGzip } from 'node:zlib';
 import { config } from '../config.ts';
 import { tx, type Q, type Scope } from '../db.ts';
 import { b32, open, seal } from '../crypto.ts';
@@ -20,7 +21,7 @@ export type Who = { level: Level; agency: string | null; account: string | null 
 type Row = { id: string; level: Level; agency_id: string | null; account_id: string | null; name: string; key_enc: string; kind: string; stored: { place: string; label: string; ref?: string; error?: string }[]; created_at: Date };
 
 /** What each part of a sub-account's copy holds. Every new tenant table must be added here; a test fails when one is forgotten. */
-export const PARTS: Record<string, string[]> = { 'Settings': ['custom_fields'], 'Contacts and notes': ['contacts', 'notes'], 'Deals and tasks': ['pipelines', 'stages', 'deals', 'tasks'], 'Calendars and bookings': ['calendars', 'appointments', 'appointment_people'], 'Pages and forms': ['assets', 'designs', 'forms', 'form_entries', 'entry_files', 'hits', 'page_domains', 'sites', 'versions'], 'Automations': ['workflows', 'workflow_runs', 'campaigns', 'campaign_people', 'mail_rules', 'keywords', 'targets', 'mail_bodies'], 'Conversations': ['conversations', 'messages', 'files', 'snippets', 'clicks'], 'AI agents': ['ai_agents', 'ai_sources', 'ai_chunks', 'ai_gaps', 'ai_talks', 'ai_steps'], 'What automations did': ['run_logs'] };
+export const PARTS: Record<string, string[]> = { 'Settings': ['custom_fields'], 'Contacts and notes': ['contacts', 'notes'], 'Deals and tasks': ['pipelines', 'stages', 'deals', 'tasks'], 'Calendars and bookings': ['calendars', 'appointments', 'appointment_people'], 'Pages and forms': ['assets', 'designs', 'forms', 'form_entries', 'entry_files', 'hits', 'page_domains', 'sites', 'versions'], 'Automations': ['workflows', 'workflow_runs', 'campaigns', 'campaign_people', 'mail_rules', 'keywords', 'targets', 'mail_bodies'], 'Conversations': ['conversations', 'messages', 'files', 'snippets', 'clicks'], 'AI agents': ['ai_agents', 'ai_sources', 'ai_chunks', 'ai_gaps', 'ai_talks', 'ai_steps'], 'What automations did': ['run_logs'], 'Payments': ['products', 'taxes', 'coupons', 'gift_cards', 'money_settings', 'invoice_plans', 'invoices', 'documents', 'signers', 'pay_links', 'orders', 'subscriptions', 'payments', 'refunds'] };
 export const TABLES = Object.values(PARTS).flat();
 /** Which row each column points to. need: without that row this one is left out; otherwise only the link is left empty. */
 const LINKS: Record<string, Record<string, { to: string; need?: true }>> = {
@@ -30,10 +31,13 @@ const LINKS: Record<string, Record<string, { to: string; need?: true }>> = {
   form_entries: { form_id: { to: 'forms' }, design_id: { to: 'designs' }, contact_id: { to: 'contacts' } }, entry_files: { entry_id: { to: 'form_entries', need: true } }, page_domains: { home_id: { to: 'designs' } }, designs: { split_id: { to: 'designs' } },
   workflow_runs: { workflow_id: { to: 'workflows', need: true }, contact_id: { to: 'contacts', need: true } }, campaign_people: { campaign_id: { to: 'campaigns', need: true }, contact_id: { to: 'contacts', need: true } }, keywords: { flow_id: { to: 'workflows' } }, clicks: { message_id: { to: 'messages', need: true } }, run_logs: { run_id: { to: 'workflow_runs', need: true }, message_id: { to: 'messages' } },
   conversations: { contact_id: { to: 'contacts', need: true } }, messages: { contact_id: { to: 'contacts', need: true }, mail_id: { to: 'mail_bodies' }, visitor_id: { to: 'chat_visitors' } }, files: { message_id: { to: 'messages', need: true } },
-  ai_chunks: { source_id: { to: 'ai_sources', need: true } }, ai_gaps: { contact_id: { to: 'contacts' } }, ai_talks: { agent_id: { to: 'ai_agents', need: true }, contact_id: { to: 'contacts', need: true }, visitor_id: { to: 'chat_visitors', need: true }, message_id: { to: 'messages', need: true } }, ai_steps: { talk_id: { to: 'ai_talks', need: true } } };
-const PEOPLE = ['owner_id', 'user_id', 'assignee_id', 'created_by', 'done_by'], OTHER_IDS = ['session', 'next_id', 'ref', 'flow_id', 'run_id', 'campaign_id', 'about'];
+  ai_chunks: { source_id: { to: 'ai_sources', need: true } }, ai_gaps: { contact_id: { to: 'contacts' } }, ai_talks: { agent_id: { to: 'ai_agents', need: true }, contact_id: { to: 'contacts', need: true }, visitor_id: { to: 'chat_visitors', need: true }, message_id: { to: 'messages', need: true } }, ai_steps: { talk_id: { to: 'ai_talks', need: true } },
+  gift_cards: { contact_id: { to: 'contacts' } }, invoice_plans: { contact_id: { to: 'contacts', need: true } }, invoices: { contact_id: { to: 'contacts' }, plan_id: { to: 'invoice_plans' } }, documents: { contact_id: { to: 'contacts' } }, signers: { document_id: { to: 'documents', need: true }, contact_id: { to: 'contacts' } }, orders: { contact_id: { to: 'contacts' }, link_id: { to: 'pay_links' }, coupon_id: { to: 'coupons' }, gift_id: { to: 'gift_cards' } }, subscriptions: { contact_id: { to: 'contacts' }, order_id: { to: 'orders' } }, payments: { contact_id: { to: 'contacts' }, invoice_id: { to: 'invoices' }, order_id: { to: 'orders' }, subscription_id: { to: 'subscriptions' } }, refunds: { payment_id: { to: 'payments', need: true } } };
+const PEOPLE = ['owner_id', 'user_id', 'assignee_id', 'created_by', 'done_by'], OTHER_IDS = ['session', 'next_id', 'ref', 'flow_id', 'run_id', 'campaign_id', 'about', 'invoice_id', 'entry_id', 'estimate_id', 'document_id'];
 /** Things that are named inside designs and automations. A copy gets new numbers, so they are changed there too. */
-const NAMED = new Set(['calendars', 'pipelines', 'stages', 'assets', 'designs', 'forms', 'workflows', 'ai_agents', 'ai_sources']), INSIDE = ['draft', 'live', 'data', 'design', 'config', 'target', 'html'], BIG = new Set(['files', 'assets', 'entry_files']), UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
+const NAMED = new Set(['calendars', 'pipelines', 'stages', 'assets', 'designs', 'forms', 'workflows', 'ai_agents', 'ai_sources', 'products', 'documents', 'pay_links']), INSIDE = ['draft', 'live', 'data', 'design', 'config', 'target', 'html', 'items', 'products', 'doc'], BIG = new Set(['files', 'assets', 'entry_files']), UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
+/** What was billed and paid since the copy was made is never taken away by a restore. Only what is missing comes back. */
+const KEEP = new Set(['gift_cards', 'money_settings', 'invoices', 'orders', 'subscriptions', 'payments', 'refunds']);
 const LATER = ['stages', 'pipelines']; // removed last: until then deals from the copy may still stand in them
 
 const DIR = resolve(config.dataDir, 'backups'); mkdirSync(DIR, { recursive: true, mode: 0o700 });
@@ -72,9 +76,9 @@ export async function queue(q: Q, w: Who, kind: string) {
   return (await q.one('insert into backups (level, agency_id, account_id, name, key_enc, kind) values ($1, $2, $3, $4, $5, $6) returning id', [w.level, w.agency, w.account, name || '', s.key_enc, kind]))!.id as string;
 }
 
-async function* accountRows(q: Q, cols: Record<string, string[]>, counts: Record<string, number>) {
+async function* accountRows(q: Q, cols: Record<string, string[]>, counts: Record<string, number>, only = TABLES) {
   yield JSON.stringify({ t: 'account', r: await q.one('select name, profile, timezone from accounts where id = app_account()') }) + '\n';
-  for (const t of TABLES) { let last = '00000000-0000-0000-0000-000000000000'; counts[t] = 0; for (;;) { const rows = await q.all(`select row_to_json(x)::text as j, x.id from (select ${cols[t]!.map(c => `"${c}"`).join(', ')} from ${t} where id > $1 order by id limit ${BIG.has(t) ? 10 : /^(designs|forms|versions|mail_bodies|campaigns|workflows)$/.test(t) ? 100 : 2000}) x`, [last]); if (!rows.length) break; counts[t]! += rows.length; last = rows.at(-1)!.id; yield rows.map(r => `{"t":"${t}","r":${r.j}}`).join('\n') + '\n' } }
+  for (const t of only) { let last = '00000000-0000-0000-0000-000000000000'; counts[t] = 0; for (;;) { const rows = await q.all(`select row_to_json(x)::text as j, x.id from (select ${cols[t]!.map(c => `"${c}"`).join(', ')} from ${t} where id > $1 order by id limit ${BIG.has(t) ? 10 : /^(designs|forms|versions|mail_bodies|campaigns|workflows)$/.test(t) ? 100 : 2000}) x`, [last]); if (!rows.length) break; counts[t]! += rows.length; last = rows.at(-1)!.id; yield rows.map(r => `{"t":"${t}","r":${r.j}}`).join('\n') + '\n' } }
 }
 async function* agencyRows(q: Q, counts: Record<string, number>) {
   yield JSON.stringify({ t: 'agency', r: await q.one('select name, slug, custom_domain, brand from agencies where id = app_agency()') }) + '\n';
@@ -154,13 +158,26 @@ async function restoreAgency(b: Row, plain: string, who: string) {
   let a: any; for await (const l of lines(plain)) { const x = JSON.parse(l); if (x.t === 'agency') { a = x.r; break } } if (!a) throw new Error('This copy has no agency settings');
   await tx({ scope: 'agency', agency: b.agency_id! }, async q => { await q.all('update agencies set name = $2, brand = $3 where id = $1', [b.agency_id, a.name, a.brand]); await audit(q, null, { name: who }, 'Restored a backup', b.created_at.toISOString().slice(0, 16), { agency: b.agency_id! }) }); return { agency: 1 };
 }
+/** A copy of a set-up without any people: what a new client starts with. */
+export const SETUP: Record<string, string[]> = { 'Fields': ['custom_fields'], 'Pipelines': ['pipelines', 'stages'], 'Calendars': ['calendars'], 'Pages and forms': ['assets', 'designs', 'forms'], 'Automations': ['workflows', 'mail_rules', 'keywords', 'targets', 'snippets'], 'AI agents': ['ai_agents', 'ai_sources', 'ai_chunks'], 'Products and documents': ['products', 'taxes', 'coupons', 'pay_links', 'documents'] };
+export async function snapshot(agency: string, account: string, parts: string[]) {
+  const counts: Record<string, number> = {}, only = TABLES.filter(t => parts.some(p => SETUP[p]?.includes(t)));
+  return await tx({ scope: 'account', agency, account }, async q => { const c = await columns(q), out: Buffer[] = [], z = Readable.from((async function* () { yield JSON.stringify({ t: 'tables', r: c }) + '\n'; yield* accountRows(q, c, counts, only) })()).pipe(createGzip()); for await (const b of z) out.push(b as Buffer); const data = Buffer.concat(out); if (data.length > 60e6) throw new Error('This set-up is too large for a snapshot. Leave out pages with many pictures.'); return { data, counts } }, true);
+}
+/** Puts a set-up into an account. What came from the same snapshot before is left as it is. */
+export async function load(agency: string, account: string, name: string, data: Buffer, who: string) {
+  const dir = await mkdtemp(join(tmpdir(), 'nx-')), f = join(dir, 'rows'); try {
+    await writeRaw(f, data); let cols: any; for await (const l of lines(f)) { cols = JSON.parse(l).r; break }
+    return await restoreAccount({ agency_id: agency, account_id: account, name, created_at: new Date() } as Row, f, cols, 'add', null, who);
+  } finally { await rm(dir, { recursive: true, force: true }) }
+}
 async function restoreAccount(b: Row, plain: string, saved: Record<string, string[]>, mode: string, part: string | null, who: string) {
   const gone = !(await sys(q => q.one('select 1 from accounts where id = $1 and agency_id = $2', [b.account_id, b.agency_id]))); if (gone) mode = 'copy';
-  let target = b.account_id!, first: any; for await (const l of lines(plain)) { first = JSON.parse(l); break } if (first?.t !== 'account') throw new Error('This copy is not complete');
-  if (mode === 'copy') { target = randomUUID(); part = null }
-  const tables = part ? PARTS[part] || [] : TABLES, counts: Record<string, number> = {}, remap = (x: string | null) => x && mode === 'copy' ? newId(x, target) : x;
+  let target = b.account_id!, first: any; for await (const l of lines(plain)) { first = JSON.parse(l); if (first.t !== 'tables') break } if (first?.t !== 'account') throw new Error('This copy is not complete');
+  const fresh = mode === 'copy' || mode === 'add'; if (mode === 'copy') { target = randomUUID(); part = null }
+  const tables = part ? PARTS[part] || [] : TABLES, counts: Record<string, number> = {}, remap = (x: string | null) => x && fresh ? newId(x, target) : x;
   const scope: Scope = { scope: 'account', agency: b.agency_id!, account: target };
-  const named = new Set<string>(); if (mode === 'copy') for await (const l of lines(plain)) { const x = JSON.parse(l); if (NAMED.has(x.t)) named.add(x.r.id) }
+  const named = new Set<string>(); if (fresh) for await (const l of lines(plain)) { const x = JSON.parse(l); if (NAMED.has(x.t)) named.add(x.r.id) }
   await tx(scope, async q => {
     await q.all(`select set_config('app.quiet', 'on', true)`); // what comes back from a copy is not news: no automation starts because of it
     if (mode === 'copy') { await q.all(`select set_config('app.scope', 'agency', true)`); await q.all('insert into accounts (id, agency_id, name, timezone, profile) values ($1, $2, $3, $4, $5)', [target, b.agency_id, gone ? first.r.name : `${first.r.name} (copy ${b.created_at.toISOString().slice(0, 10)})`.slice(0, 80), first.r.timezone, first.r.profile]); await q.all(`select set_config('app.scope', 'account', true)`) }
@@ -169,17 +186,17 @@ async function restoreAccount(b: Row, plain: string, saved: Record<string, strin
       // Only what is not in the copy is removed. The rest is written over in place, so other parts keep their links to it.
       await q.all('create temp table saved_ids (t text, id uuid) on commit drop'); let ids: { t: string; id: string }[] = []; const put = async () => { if (ids.length) await q.all('insert into saved_ids select * from jsonb_to_recordset($1::jsonb) as x(t text, id uuid)', [JSON.stringify(ids)]); ids = [] };
       for await (const l of lines(plain)) { const { t, r } = JSON.parse(l); if (!tables.includes(t)) continue; ids.push({ t, id: r.id }); if (ids.length >= 5000) await put() } await put(); await q.all('create index on saved_ids (t, id)'); await q.all('analyze saved_ids');
-      for (const t of [...tables].reverse().filter(t => !LATER.includes(t) && t !== 'versions')) await q.all(t === 'appointment_people' ? `delete from ${t}` : `delete from ${t} x where not exists (select 1 from saved_ids s where s.t = $1 and s.id = x.id)`, t === 'appointment_people' ? [] : [t]);
+      for (const t of [...tables].reverse().filter(t => !LATER.includes(t) && t !== 'versions' && !KEEP.has(t))) await q.all(t === 'appointment_people' ? `delete from ${t}` : `delete from ${t} x where not exists (select 1 from saved_ids s where s.t = $1 and s.id = x.id)`, t === 'appointment_people' ? [] : [t]);
       if (tables.includes('custom_fields')) await q.all('update accounts set name = $2, timezone = $3, profile = $4 where id = $1', [target, first.r.name, first.r.timezone, first.r.profile])
     }
     const team = new Set((await q.all('select user_id from memberships')).map(x => x.user_id)), now = await columns(q), taken = async (table: string, col: string, v: string, id: string) => { await q.all(`select set_config('app.scope', $1, true)`, [col === 'slug' ? 'agency' : 'auth']); const x = await q.one(`select 1 from ${table} where ${col} = $1 and id <> $2${col === 'host' ? ' and ok' : ''}`, [v, id]); await q.all(`select set_config('app.scope', 'account', true)`); return !!x }; let table = '', batch: any[] = [];
     const flush = async () => {
       if (!batch.length) return; const cols = now[table]!.filter(c => saved[table]?.includes(c)), list = cols.map(c => `"${c}"`).join(', '), links = LINKS[table] || {}, there = (c: string) => `exists (select 1 from ${links[c]!.to} y where y.id = r.${c})`, data = JSON.stringify(batch);
-      const from = cols.map(c => links[c] && !links[c].need ? `case when ${there(c)} then r.${c} end` : `r."${c}"`).join(', '), whole = [...Object.keys(links).filter(c => links[c]!.need).map(c => `(r.${c} is null or ${there(c)})`), ...(table === 'appointment_people' ? ['r.user_id is not null'] : [])].join(' and ') || 'true', clash = mode === 'replace' && table !== 'versions' ? `(id) do update set ${cols.filter(c => c !== 'id').map(c => `"${c}" = excluded."${c}"`).join(', ')}${table === 'messages' ? ` where excluded.status <> 'Cancelled'` : ''}` : 'do nothing';
-      if (['calendars', 'designs', 'forms'].includes(table)) for (const c of batch) if (c.slug && await taken(table, 'slug', c.slug, c.id)) c.slug = `${String(c.slug).slice(0, 50)}-${randomBytes(3).toString('hex')}`;
+      const from = cols.map(c => links[c] && !links[c].need ? `case when ${there(c)} then r.${c} end` : `r."${c}"`).join(', '), whole = [...Object.keys(links).filter(c => links[c]!.need).map(c => `(r.${c} is null or ${there(c)})`), ...(table === 'appointment_people' ? ['r.user_id is not null'] : [])].join(' and ') || 'true', clash = mode === 'replace' && table !== 'versions' && !KEEP.has(table) ? `(id) do update set ${cols.filter(c => c !== 'id').map(c => `"${c}" = excluded."${c}"`).join(', ')}${table === 'messages' ? ` where excluded.status <> 'Cancelled'` : ''}` : 'do nothing';
+      if (['calendars', 'designs', 'forms', 'pay_links'].includes(table)) for (const c of batch) if (c.slug && await taken(table, 'slug', c.slug, c.id)) c.slug = `${String(c.slug).slice(0, 50)}-${randomBytes(3).toString('hex')}`;
       if (table === 'workflows') for (const c of batch) if (await taken(table, 'hook', c.hook, c.id)) c.hook = randomBytes(20).toString('hex'); if (table === 'sites') for (const c of batch) if (await taken(table, 'key', c.key, c.id)) c.key = randomBytes(12).toString('hex'); if (table === 'page_domains') for (const c of batch) if (c.ok && await taken(table, 'host', c.host, c.id)) c.ok = false;
       let n = (await q.all(`insert into ${table} (${list}) select ${from} from jsonb_populate_recordset(null::${table}, $1::jsonb) r where ${whole} on conflict ${clash} returning id`, [JSON.stringify(batch)])).length;
-      if (['contacts', 'calendars', 'designs', 'forms', 'workflows', 'ai_agents'].includes(table) && mode === 'missing') n += (await q.all(`update ${table} c set deleted_at = null from jsonb_populate_recordset(null::${table}, $1::jsonb) r where r.id = c.id and c.deleted_at is not null and r.deleted_at is null returning c.id`, [data])).length;
+      if (['contacts', 'calendars', 'designs', 'forms', 'workflows', 'ai_agents', 'products', 'pay_links'].includes(table) && mode === 'missing') n += (await q.all(`update ${table} c set deleted_at = null from jsonb_populate_recordset(null::${table}, $1::jsonb) r where r.id = c.id and c.deleted_at is not null and r.deleted_at is null returning c.id`, [data])).length;
       counts[table] = (counts[table] || 0) + n; batch = [];
     };
     for await (const l of lines(plain)) {
@@ -189,13 +206,16 @@ async function restoreAccount(b: Row, plain: string, saved: Record<string, strin
       // Nothing starts to run or to send by itself: somebody looks at it first and turns it on again.
       if (t === 'workflows') Object.assign(r, { is_on: false, listens: [], clock: {} }); if (t === 'workflow_runs' && r.status === 'Active') Object.assign(r, { status: 'Stopped', reason: 'Brought back from a copy', step: null, wait: null, ended_at: new Date().toISOString() });
       if (t === 'campaigns' && ['Scheduled', 'Sending', 'Paused'].includes(r.status)) r.status = 'Cancelled'; if (t === 'campaign_people' && r.status === 'Waiting') Object.assign(r, { status: 'Skipped', reason: 'Brought back from a copy' }); if (t === 'conversations') r.waiting_since = r.answer_by = null; if (Array.isArray(r.tell)) r.tell = r.tell.filter((x: string) => team.has(x));
+      // Payments: nobody gets a bill or a reminder because of a restore. Public addresses of a second copy are new ones.
+      if (fresh && !gone && r.code && ['invoices', 'signers', 'orders'].includes(t)) r.code = randomUUID().replace(/-/g, ''); if (t === 'invoice_plans') r.is_on = false; if (t === 'invoices') r.reminded = [1, 2, 3, 4, 5, 6]; if (t === 'orders' && r.status === 'Open') r.status = 'Cancelled'; if (t === 'subscriptions' && mode === 'copy' && !gone) r.status = 'Cancelled';
+      if (t === 'documents' && mode === 'add') { if (!r.template) continue; r.contact_id = null } if (t === 'products' && mode === 'add') r.sold = 0; if (t === 'coupons' && mode === 'add') r.used = 0;
       if (t === 'ai_agents') r.is_on = false; if (t === 'ai_talks') r.due_at = r.lease = r.lease_until = r.draft = null; if (t === 'ai_sources') { r.lease_until = null; if (r.status !== 'Failed') r.status = r.kind === 'website' && !r.size ? 'Waiting' : 'Ready' }
       if (named.size) for (const k of INSIDE) if (r[k]) { const s = JSON.stringify(r[k]), z = s.replace(UUID, x => named.has(x) ? remap(x)! : x); if (z !== s) r[k] = JSON.parse(z) }
       batch.push(r);
     }
     await flush(); if (mode === 'replace') for (const t of LATER) if (tables.includes(t)) await q.all(`delete from ${t} x where not exists (select 1 from saved_ids s where s.t = $1 and s.id = x.id)`, [t]);
-    if (tables.includes('appointments') && (mode !== 'copy' || gone)) await planReminders(q); // a test copy never writes to customers
-    await audit(q, null, { name: who }, 'Restored a backup', b.created_at.toISOString().slice(0, 16).replace('T', ' '), { agency: b.agency_id!, account: target });
+    if (tables.includes('appointments') && mode !== 'add' && (mode !== 'copy' || gone)) await planReminders(q); // a test copy never writes to customers
+    await audit(q, null, { name: who }, mode === 'add' ? 'Loaded a snapshot' : 'Restored a backup', mode === 'add' ? b.name : b.created_at.toISOString().slice(0, 16).replace('T', ' '), { agency: b.agency_id!, account: target });
   });
   return { ...counts, account: target, made: mode === 'copy' };
 }

@@ -3,10 +3,11 @@ import type { FastifyInstance } from 'fastify';
 import { resolveCname, resolveTxt } from 'node:dns/promises';
 import { baseHost, urlFor } from '../config.ts';
 import { tx } from '../db.ts';
-import { account, agency, audit, email, fail, id, maybe, oneOf, platform, text, zone, agencyHost } from '../http.ts';
+import { account, agency, audit, email, fail, id, isId, maybe, oneOf, platform, text, zone, agencyHost } from '../http.ts';
 import { makeAgency, sendLink, slug } from './auth.ts';
 import { canMail, mail } from '../mail.ts';
-import { backupNow } from '../backup/engine.ts';
+import { backupNow, load } from '../backup/engine.ts';
+import { assign, room } from '../pay/plans.ts';
 
 const COLOR = /^#[0-9a-f]{6}$/i;
 /** Logos are kept as small PNG, JPG or WEBP pictures. The first bytes must match, so nothing else gets in (SVG can carry scripts). */
@@ -16,11 +17,21 @@ export const logo = (v: unknown) => {
   const ok = m[1] === 'png' ? b.readUInt32BE(0) === 0x89504e47 : m[1] === 'jpeg' ? b.readUInt16BE(0) === 0xffd8 : b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP';
   return ok ? String(v) : fail(400, 'Choose a PNG, JPG or WEBP picture', 'logo');
 };
+/** An address that people can open. Nothing else gets into a link. */
+const web = (v: unknown, field: string) => { const s = String(v ?? '').trim(); if (!s) return null; try { const u = new URL(s); if (/^https?:$/.test(u.protocol) && s.length <= 500) return u.href } catch {} return fail(400, 'Enter a full web address', field) };
+/** Everything an agency shows under its own name. What was not sent stays as it is. */
+function brandOf(b: any, old: any) {
+  const has = (k: string) => b[k] !== undefined, L = b.login || {}, colour = (v: unknown, f: string) => !v ? null : COLOR.test(String(v)) ? String(v).toLowerCase() : fail(400, 'Choose a colour', f), n = { ...old };
+  if (has('sender')) n.sender = maybe(b.sender, 'sender', 80); if (has('support')) n.support = b.support ? email(b.support, 'support') : null; if (has('terms')) n.terms = web(b.terms, 'terms'); if (has('privacy')) n.privacy = web(b.privacy, 'privacy'); if (has('hide')) n.hide = !!b.hide; if (has('join')) n.join = maybe(b.join, 'join', 500);
+  if (has('login')) n.login = { heading: maybe(L.heading, 'heading', 120), text: maybe(L.text, 'text', 500), background: colour(L.background, 'background') }; if (has('css')) n.css = maybe(b.css, 'css', 20000);
+  if (has('menu')) n.menu = [...new Set((Array.isArray(b.menu) ? b.menu : []).map(String).filter((x: string) => /^[a-z-]{2,30}$/.test(x)))].slice(0, 60);
+  if (has('links')) n.links = (Array.isArray(b.links) ? b.links : []).slice(0, 10).map((x: any) => ({ name: text(x?.name, 'a name', 40, 1, 'links'), url: web(x.url, 'links') || fail(400, 'Enter a full web address', 'links') })); return n;
+}
 const keyset = (r: any) => { const n = Number(r.query?.before); return Number.isSafeInteger(n) && n > 0 ? n : null };
 
 export default async function (app: FastifyInstance) {
   // Platform owner
-  app.get('/api/platform/agencies', async r => { const c = await platform(r); return (await tx(c.scope, q => q.all(`select a.id, a.name, a.slug, a.custom_domain, a.domain_ok, a.status, a.created_at, (select count(*)::int from accounts where agency_id = a.id) as accounts, (select count(distinct user_id)::int from memberships where agency_id = a.id) as people, (select u.email from memberships m join users u on u.id = m.user_id where m.agency_id = a.id and m.role = 'owner' order by m.created_at limit 1) as owner from agencies a order by a.created_at desc`))).map(a => ({ ...a, url: urlFor(agencyHost(a)) })) });
+  app.get('/api/platform/agencies', async r => { const c = await platform(r); return (await tx(c.scope, q => q.all(`select a.id, a.name, a.slug, a.custom_domain, a.domain_ok, a.status, a.created_at, (select count(*)::int from accounts where agency_id = a.id) as accounts, (select count(distinct user_id)::int from memberships where agency_id = a.id) as people, (select u.email from memberships m join users u on u.id = m.user_id where m.agency_id = a.id and m.role = 'owner' order by m.created_at limit 1) as owner, plan_of(a.id, null) as plan from agencies a order by a.created_at desc`))).map(a => ({ ...a, url: urlFor(agencyHost(a)) })) });
   app.post('/api/platform/agencies', async r => {
     const c = await platform(r), b = r.body as any, to = email(b?.email), name = text(b.name, 'agency name', 80, 1, 'name'), address = slug(b.slug);
     const o = await tx(c.scope, async q => { const a = await makeAgency(q, r, null, name, address, c.me); return { a, link: await sendLink(q, { kind: 'invite', email: to, host: agencyHost(a), hours: 168, by: c.me.id, agency: a.id, role: 'owner' }) } });
@@ -33,13 +44,13 @@ export default async function (app: FastifyInstance) {
   });
   app.get('/api/platform/audit', async r => { const c = await platform(r); return await tx(c.scope, q => q.all(`select l.id, l.at, l.who, l.action, l.item, host(l.ip) as ip, a.name as place from audit_log l left join agencies a on a.id = l.agency_id where ($1::bigint is null or l.id < $1) and l.account_id is null order by l.id desc limit 50`, [keyset(r)])) });
   app.get('/api/platform/settings', async r => { const c = await platform(r); return Object.fromEntries((await tx(c.scope, q => q.all('select key, value from settings'))).map(x => [x.key, x.value])) });
-  app.put('/api/platform/settings', async r => { const c = await platform(r), b = r.body as any; await tx(c.scope, async q => { for (const [k, v] of [['name', text(b?.name, 'name', 60)], ['signup', !!b.signup]] as const) await q.all('insert into settings (key, value) values ($1, $2) on conflict (key) do update set value = excluded.value', [k, JSON.stringify(v)]); await audit(q, r, c.me, 'Changed the platform settings') }); return {} });
+  app.put('/api/platform/settings', async r => { const c = await platform(r), b = r.body as any; await tx(c.scope, async q => { for (const [k, v] of [['name', text(b?.name, 'name', 60)], ['signup', !!b.signup], ...(b.access ? [['access', { need: !!b.access.need, trial: Math.min(365, Math.max(0, Math.floor(Number(b.access.trial)) || 0)) }]] as const : [])] as const) await q.all('insert into settings (key, value) values ($1, $2) on conflict (key) do update set value = excluded.value', [k, JSON.stringify(v)]); await audit(q, r, c.me, 'Changed the platform settings') }); return {} });
 
   // Agency
   app.get('/api/agency', async r => { const c = await agency(r); const a = await tx(c.scope, q => q.one('select id, name, slug, custom_domain, domain_ok, domain_token, brand from agencies where id = $1', [c.agency.id])); return { ...a, base: baseHost, address: `${a.slug}.${baseHost}` } });
   app.put('/api/agency', async r => {
     const c = await agency(r), b = r.body as any, name = text(b?.name, 'name', 80), color = String(b.color || '#2f5bff'); if (!COLOR.test(color)) fail(400, 'Choose a colour', 'color');
-    const brand = { color: color.toLowerCase(), logo: b.logo === undefined ? c.agency.brand.logo || null : logo(b.logo) };
+    const brand = { ...brandOf(b, c.agency.brand), color: color.toLowerCase(), logo: b.logo === undefined ? c.agency.brand.logo || null : logo(b.logo) };
     await tx(c.scope, async q => { await q.all('update agencies set name = $2, brand = $3 where id = $1', [c.agency.id, name, brand]); await audit(q, r, c.me, 'Changed the brand', name, { agency: c.agency.id }) }); return {};
   });
   app.put('/api/agency/slug', async r => {
@@ -62,8 +73,11 @@ export default async function (app: FastifyInstance) {
     if (txt) await tx(c.scope, async q => { await q.all('update agencies set domain_ok = true where id = $1 and custom_domain = $2', [c.agency.id, a.custom_domain]); await audit(q, r, c.me, 'Connected a domain', a.custom_domain, { agency: c.agency.id }) });
     return { txt, cname };
   });
-  app.get('/api/agency/accounts', async r => { const c = await agency(r); return await tx(c.scope, q => q.all(`select a.id, a.name, a.status, a.timezone, a.created_at, a.profile->>'email' as email, (select count(*)::int from memberships where account_id = a.id) as people from accounts a order by a.created_at desc`)) });
-  app.post('/api/agency/accounts', async r => { const c = await agency(r), b = r.body as any; return await tx(c.scope, async q => { const a = await q.one('insert into accounts (agency_id, name, timezone, profile) values ($1, $2, $3, $4) returning id', [c.agency.id, text(b?.name, 'business name', 80, 1, 'name'), zone(b.timezone || 'UTC'), { email: maybe(b.email, 'email', 254), phone: maybe(b.phone, 'phone', 40) }]); await audit(q, r, c.me, 'Created a sub-account', b.name, { agency: c.agency.id, account: a!.id }); return a }) });
+  app.get('/api/agency/accounts', async r => { const c = await agency(r); return await tx(c.scope, q => q.all(`select a.id, a.name, a.status, a.timezone, a.created_at, a.profile->>'email' as email, (select count(*)::int from memberships where account_id = a.id) as people, plan_of(a.agency_id, a.id) as plan, (select (w.balance + w.credit)::float8 from wallets w where w.account_id = a.id) as wallet from accounts a order by a.created_at desc`)) });
+  app.post('/api/agency/accounts', async r => { const c = await agency(r), b = r.body as any, a = await tx(c.scope, async q => { await room(q, c.agency.id, null, 'accounts'); const a = await q.one('insert into accounts (agency_id, name, timezone, profile) values ($1, $2, $3, $4) returning id', [c.agency.id, text(b?.name, 'business name', 80, 1, 'name'), zone(b.timezone || 'UTC'), { email: maybe(b.email, 'email', 254), phone: maybe(b.phone, 'phone', 40) }]); await audit(q, r, c.me, 'Created a sub-account', b.name, { agency: c.agency.id, account: a!.id }); return a! as { id: string } });
+    if (isId(b.plan)) await assign({ agency: c.agency.id, account: a.id }, { plan: b.plan, free: !!b.free });
+    if (isId(b.snapshot)) { const s = await tx(c.scope, q => q.one('update snapshots set used = used + 1 where id = $1 returning name, data', [b.snapshot])); if (s) await load(c.agency.id, a.id, s.name, s.data, c.me.name) } return a;
+  });
   app.post('/api/agency/accounts/:id/status', async r => { const c = await agency(r), s = oneOf((r.body as any)?.status, ['Active', 'Suspended'] as const, 'a status'); await tx(c.scope, async q => { const a = await q.one('update accounts set status = $2 where id = $1 returning id, name', [id((r.params as any).id), s]); if (!a) return fail(404, 'Not found'); await audit(q, r, c.me, s === 'Active' ? 'Turned the account on' : 'Suspended the account', a.name, { agency: c.agency.id, account: a.id }) }); return {} });
   app.delete('/api/agency/accounts/:id', async r => {
     const c = await agency(r); if (c.role !== 'owner') fail(403, 'Only an owner can do this');

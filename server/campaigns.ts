@@ -38,7 +38,7 @@ async function part(at: At, id: string) {
   });
 }
 export async function campaigns() {
-  const l = await tx(SYS, q => q.all(`select id, agency_id, account_id from campaigns where status in ('Scheduled', 'Sending') and coalesce(next_at, send_at) <= now() order by coalesce(next_at, send_at) limit 50`));
+  const l = await tx(SYS, q => q.all(`select id, agency_id, account_id from campaigns where status in ('Scheduled', 'Sending') and coalesce(next_at, send_at) <= now() and may(account_id, 'flows') order by coalesce(next_at, send_at) limit 50`));
   for (const x of l) await part({ agency: x.agency_id, account: x.account_id }, x.id).catch(e => console.error('campaign:', e.message));
 }
 

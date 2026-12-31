@@ -1,0 +1,22 @@
+// The pages where customers look at an invoice, pay, sign a document or choose a plan. The page works without this file until something is sent.
+const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
+const send=async(url,body)=>{const r=await fetch(url,{method:'POST',headers:{'content-type':'application/json','x-nexus':'1'},body:JSON.stringify(body)}).catch(()=>null),j=r?await r.json().catch(()=>({})):{error:document.body.dataset.offline||'No connection. Try again in a moment.'};if(!r?.ok)throw Object.assign(new Error(j.error||'Error '+r.status),{field:j.field});return j};
+/** Everything in a form, also the fields inside the text of a document (they name the form they belong to). */
+const values=f=>{const o={},a={};let has=false;for(const e of f.elements){if(!e.name||e.disabled||(e.type==='radio'&&!e.checked))continue;const v=e.type==='checkbox'?e.checked:e.value;if(e.name.startsWith('a:')){a[e.name.slice(2)]=v;has=true}else if(e.name.startsWith('p:')){if(e.type!=='checkbox'||e.checked)o[e.name]='on'}else o[e.name]=v}if(has)o.answers=a;const c=$('canvas[data-pad]',f);if(c?._used)o.drawing=c.toDataURL('image/png');return o};
+const wrong=(f,e)=>{const p=$('.bad[role=alert]',f);$$('[aria-invalid]',f).forEach(x=>x.removeAttribute('aria-invalid'));if(!p)return;p.textContent=e?e.message:'';p.hidden=!e;const i=e?.field&&(f.elements[e.field]||f.elements['a:'+e.field]);if(i?.focus){i.setAttribute('aria-invalid','true');i.focus()}else if(e)p.scrollIntoView({block:'nearest'})};
+document.addEventListener('submit',async e=>{const f=e.target;if(!f.dataset.api)return;e.preventDefault();if(f._busy)return;f._busy=true;const b=$('button.go',f);b.disabled=true;wrong(f);let stay=false;
+try{const r=await send(f.dataset.api,values(f));if(r.url){stay=true;location.href=r.url}else if(r.again){stay=true;location.reload()}else if(r.msg){const p=document.createElement('p');p.className='ok';p.setAttribute('role','status');p.textContent=r.msg;f.replaceWith(p)}}catch(x){wrong(f,x)}finally{if(!stay){f._busy=false;b.disabled=false}}});
+addEventListener('pageshow',e=>{if(e.persisted)for(const f of $$('form[data-api]')){f._busy=false;const b=$('button.go',f);if(b)b.disabled=false}});
+
+/* A price that follows what is chosen */
+const quote=async f=>{const n=f._n=(f._n||0)+1;try{const r=await send(f.dataset.quote,values(f));if(n!==f._n)return;wrong(f);$('[data-sums]',f).innerHTML=r.sums;$('[data-again]',f).textContent=(r.then||[]).join('\n')}catch(x){if(n===f._n&&/^(code|gift|amount)$/.test(x.field))wrong(f,{message:x.message})}};
+for(const f of $$('form[data-quote]')){let t;const go=()=>{clearTimeout(t);t=setTimeout(()=>quote(f),350)};f.addEventListener('input',e=>{if(/^(p:|q:|code$|gift$|tip$|amount$)/.test(e.target.name))go()})}
+document.addEventListener('change',e=>{if(e.target.name!=='unit')return;const k=e.target.value;for(const x of $$('[data-month]')){const v=x.dataset[k];x.textContent=v||x.dataset.month}for(const p of $$('.plan')){const s=$('strong',p),no=k==='year'&&!s.dataset.year;if(no)$('[data-unit]',p).textContent=$('[data-unit]',p).dataset.month}});
+
+/* Drawing a signature */
+for(const c of $$('canvas[data-pad]')){const g=c.getContext('2d');let on=false;const at=e=>{const b=c.getBoundingClientRect();return[(e.clientX-b.left)*c.width/b.width,(e.clientY-b.top)*c.height/b.height]};g.lineWidth=5;g.lineCap=g.lineJoin='round';g.strokeStyle='#111a3a';
+c.addEventListener('pointerdown',e=>{e.preventDefault();c.setPointerCapture(e.pointerId);on=true;c._used=true;g.beginPath();const[x,y]=at(e);g.moveTo(x,y);g.lineTo(x+.1,y);g.stroke()});c.addEventListener('pointermove',e=>{if(!on)return;g.lineTo(...at(e));g.stroke()});for(const n of['pointerup','pointercancel'])c.addEventListener(n,()=>on=false)}
+document.addEventListener('click',e=>{if(e.target.closest('[data-print]'))print();const x=e.target.closest('[data-clear]');if(x){const c=$('canvas',x.parentElement);c.getContext('2d').clearRect(0,0,c.width,c.height);c._used=false}});
+const z=$('[data-zone]');if(z)z.value=Intl.DateTimeFormat().resolvedOptions().timeZone||'';
+/* Waits for the payment provider, and looks less often the longer it takes. */
+const w=$('[data-again-in]');if(w){let n=0;try{n=+sessionStorage.getItem('n'+location.pathname)||0;sessionStorage.setItem('n'+location.pathname,n+1)}catch{}if(n<20)setTimeout(()=>location.reload(),w.dataset.againIn*1000*(n>5?4:1))}

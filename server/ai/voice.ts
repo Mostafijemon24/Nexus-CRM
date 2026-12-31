@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { tx, type Q } from '../db.ts';
 import { homeOf } from '../fill.ts';
 import { start } from '../flows.ts';
-import { secret, touch, type At, type Channel } from '../talk.ts';
+import { canCall, EMPTY, secret, touch, type At, type Channel } from '../talk.ts';
 import { api, e164, el, hookUrl, say, twiml } from '../twilio.ts';
 import { answer, context, inHours, situation, tellPeople, type Line } from './agent.ts';
 import { AiError, ask, ready } from './client.ts';
@@ -118,7 +118,7 @@ export async function afterCall(at: At, id: string, plain = false) {
 export async function dialOut(at: At, job: any): Promise<string | null> {
   const scope = { scope: 'account', ...at } as const, x = await tx(scope, async q => {
     const c = await q.one<Channel>(`select * from channels where kind = 'twilio'`), a = await q.one(`select id, coalesce(live, draft) as live from ai_agents where id = $1 and kind = 'voice' and deleted_at is null`, [job.data.agent]), k = await q.one('select id, name, phone, no_calls, deleted_at from contacts where id = $1', [job.data.contact]), n = a && await q.one('select phone, voice from numbers where voice order by id::text = any($1) desc, is_main desc, created_at limit 1', [a.live.numbers]);
-    const to = e164(job.data.to || k?.phone, c?.config.dial); if (!c || !n) return { why: 'Connect a phone number for calls first' }; if (!a) return { why: 'This agent is gone' }; if (!await ready(q)) return { why: 'No AI key is connected yet' }; if (!k || k.deleted_at) return { why: 'This contact was deleted' }; if (k.no_calls && !job.data.to) return { why: 'This person does not want calls' }; if (!to) return { why: 'This contact has no full phone number' };
+    const to = e164(job.data.to || k?.phone, c?.config.dial); if (!c || !n) return { why: 'Connect a phone number for calls first' }; if (!await canCall(q, at.account, c)) return { why: EMPTY }; if (!a) return { why: 'This agent is gone' }; if (!await ready(q)) return { why: 'No AI key is connected yet' }; if (!k || k.deleted_at) return { why: 'This contact was deleted' }; if (k.no_calls && !job.data.to) return { why: 'This person does not want calls' }; if (!to) return { why: 'This contact has no full phone number' };
     if (job.data.message) return { why: 'The call was interrupted' }; const m = (await q.one(`insert into messages (agency_id, account_id, contact_id, channel, is_out, status, ours, theirs, auto, run_id) values ($1, $2, $3, 'Call', true, 'Ringing', $4, $5, 'AI agent', $6) returning id`, [at.agency, at.account, k.id, n.phone, to, job.run_id]))!.id as string; await q.all('update ai_jobs set data = data || $2 where id = $1', [job.id, { message: m }]); await touch(q, at, k.id, { channel: 'Call', text: 'Outgoing call', out: true }); return { c, m, to, from: n.phone };
   }); if ('why' in x) return x.why!;
   try { const r = await api({ sid: x.c!.config.sid, token: secret(x.c!).token }, 'POST', '/Calls.json', { To: x.to!, From: x.from!, Url: hookUrl(x.c!.hook, 'ai-out', { m: x.m! }), Method: 'POST', StatusCallback: hookUrl(x.c!.hook, 'ended'), StatusCallbackMethod: 'POST', MachineDetection: 'Enable', Timeout: '30' }); await tx(scope, q => q.all('update messages set provider_id = coalesce(provider_id, $2) where id = $1', [x.m, r.sid])); return null }

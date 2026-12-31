@@ -10,24 +10,25 @@ import { config, urlFor } from '../config.ts';
 import { answerText, homeOf, readLink, type At } from '../fill.ts';
 import { deliver, start, tagsOf } from '../flows.ts';
 import { drawForm, drawPage, notice, PAGE_CSP } from '../pages.ts';
+import { makeOrder, payOrder } from '../pay/money.ts';
 import { clean, personFor, type NewFile } from '../talk.ts';
 import { langOf, t } from '../words.ts';
 
 const EMBED = readFileSync(new URL('../../web/js/embed.js', import.meta.url), 'utf8'), GIF = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
 const SLUG = /^[a-z0-9][a-z0-9-]{0,80}$/;
 /** Where a page or form lives: the agency of this address, or the account of a client's own address. */
-const placeOf = async (r: FastifyRequest) => { const s = await site(r); if (s.kind === 'platform' || s.agency.status !== 'Active') return fail(404, 'Not found'); return s };
-const active = async (at: At) => await tx({ scope: 'auth' }, q => q.one(`select 1 from accounts where id = $1 and agency_id = $2 and status = 'Active'`, [at.account, at.agency])) || fail(404, 'Not found');
+export const placeOf = async (r: FastifyRequest) => { const s = await site(r); if (s.kind === 'platform' || s.agency.status !== 'Active') return fail(404, 'Not found'); return s };
+export const active = async (at: At) => await tx({ scope: 'auth' }, q => q.one(`select 1 from accounts where id = $1 and agency_id = $2 and status = 'Active'`, [at.account, at.agency])) || fail(404, 'Not found');
 async function find(r: FastifyRequest, table: 'designs' | 'forms', by: { slug?: string; id?: string }) {
   const s = await placeOf(r); if (by.slug && !SLUG.test(by.slug)) return fail(404, 'Not found'); if (by.id !== undefined && !isId(by.id)) return fail(404, 'Not found');
   const x = await tx({ scope: 'agency', agency: s.agency.id }, q => q.one(`select id, account_id from ${table} where ${by.slug ? 'slug' : 'id'} = $1 and is_on and deleted_at is null and live is not null and ($2::uuid is null or account_id = $2)`, [by.slug || by.id, s.kind === 'pages' ? s.account : null])); if (!x) return fail(404, 'Not found');
   const at = { agency: s.agency.id, account: x.account_id as string }; await active(at); return { id: x.id as string, at, scope: { scope: 'account', ...at } as Scope, site: s };
 }
 const count = (q: Q, at: At, ref: string, step: number, what: 'seen' | 'started' | 'sent') => q.all(`insert into hits (agency_id, account_id, ref, step, day, ${what}) select $1, $2, $3, $4, (now() at time zone timezone)::date, 1 from accounts where id = $2 on conflict (ref, step, day) do update set ${what} = hits.${what} + 1`, [at.agency, at.account, ref, step]);
-const html = (p: FastifyReply, s: string, status = 200, frames = '') => p.status(status).type('text/html; charset=utf-8').header('content-security-policy', PAGE_CSP.replace("frame-src 'self'", `frame-src 'self' ${frames}`)).header('cache-control', 'no-cache').header('referrer-policy', 'strict-origin-when-cross-origin').removeHeader('x-frame-options').send(s);
+export const html = (p: FastifyReply, s: string, status = 200, frames = '') => p.status(status).type('text/html; charset=utf-8').header('content-security-policy', PAGE_CSP.replace("frame-src 'self'", `frame-src 'self' ${frames}`)).header('cache-control', 'no-cache').header('referrer-policy', 'strict-origin-when-cross-origin').removeHeader('x-frame-options').send(s);
 const cookies = (r: FastifyRequest) => Object.fromEntries((r.headers.cookie || '').split(/;\s*/).map(c => [c.slice(0, c.indexOf('=')), c.slice(c.indexOf('=') + 1)]));
 const put = (p: FastifyReply, k: string, v: string, days: number) => p.header('set-cookie', `${k}=${v}; Path=/; HttpOnly; Max-Age=${days * 86400}; ${config.https ? 'SameSite=None; Secure; Partitioned' : 'SameSite=Lax'}`);
-const missing = (p: FastifyReply, lang = 'en') => html(p, notice(lang, 'This page is not here', 'The address may be wrong, or the page was turned off.'), 404);
+export const missing = (p: FastifyReply, lang = 'en') => html(p, notice(lang, 'This page is not here', 'The address may be wrong, or the page was turned off.'), 404);
 
 /** Shows a page. The second version of a split test goes to a share of the visitors, and each of them keeps seeing the same one. */
 async function page(r: FastifyRequest, p: FastifyReply, by: { slug?: string; id?: string }, stepNo: number, own: boolean) {
@@ -46,14 +47,14 @@ export async function clientSite(r: FastifyRequest, p: FastifyReply, s: Extract<
   if (path === '/robots.txt') return p.type('text/plain').send('User-agent: *\nAllow: /\n'); if (path === '/') return s.home ? page(r, p, { id: s.home }, 0, true) : missing(p);
   const m = /^\/([a-z0-9][a-z0-9-]*)(?:\/(\d{1,2}))?\/?$/i.exec(path); return m ? page(r, p, { slug: m[1]!.toLowerCase() }, (Number(m[2]) || 1) - 1, true) : missing(p);
 }
-export const OPEN = /^\/(p|f|a|c|o|u|s|code|unlock|js|css|fonts|api\/public|healthz)(\/|$)/;
+export const OPEN = /^\/(p|f|a|c|o|u|s|i|d|pay|order|done|my|code|unlock|js|css|fonts|api\/public|healthz)(\/|$)/;
 
 const FILE = /^(image\/(png|jpe?g|gif|webp|heic)|application\/(pdf|msword|zip|vnd\.[\w.+-]+|octet-stream)|text\/(plain|csv)|audio\/[\w.+-]+|video\/[\w.+-]+)$/;
 /** Takes in a form: checks it, finds or makes the contact, keeps the answers and does what was set up for afterwards. */
 async function take(r: FastifyRequest, p: FastifyReply, x: { at: At; scope: Scope }, load: (q: Q) => Promise<{ doc: any; form?: string; design?: string; name: string; step: number }>) {
   const b = r.body as any; await limit('form:' + r.ip, 30, 10); if (b?.website) return { msg: '' }; // a field that people never see
-  const V = b?.answers && typeof b.answers === 'object' ? { ...b.answers } : {}, files: (NewFile & { q: string })[] = (Array.isArray(b?.files) ? b.files : []).slice(0, 10).map((f: any) => ({ q: String(f?.q), name: clean(f?.name, 150).replace(/[/\\\r\n"]/g, '_') || 'file', type: FILE.test(String(f?.type).toLowerCase()) ? String(f.type).toLowerCase() : 'application/octet-stream', data: Buffer.from(String(f?.data || ''), 'base64') })); if (files.some(f => f.data.length > 10e6) || files.reduce((n, f) => n + f.data.length, 0) > 25e6) fail(413, 'This file is too large');
-  return await tx(x.scope, async q => {
+  const V = b?.answers && typeof b.answers === 'object' ? { ...b.answers } : {}, files: (NewFile & { q: string })[] = (Array.isArray(b?.files) ? b.files : []).slice(0, 10).map((f: any) => ({ q: String(f?.q), name: clean(f?.name, 150).replace(/[/\\\r\n"]/g, '_') || 'file', type: FILE.test(String(f?.type).toLowerCase()) ? String(f.type).toLowerCase() : 'application/octet-stream', data: Buffer.from(String(f?.data || ''), 'base64') })); if (files.some(f => f.data.length > 10e6) || files.reduce((n, f) => n + f.data.length, 0) > 25e6) fail(413, 'This file is too large'); let pay: (() => Promise<string>) | null = null, tongue = 'en';
+  const out: any = await tx(x.scope, async q => {
     const { doc, form, design, name, step } = await load(q), all = (doc.pages || []).flatMap((p: any) => p.f || []) as any[], h = await homeOf(q, x.at), lang = langOf(doc.lang || h.lang); for (const f of all) if (f.t === 'file' || f.t === 'sign') { const l = files.filter(y => y.q === f.id); if (l.length) V[f.id] = l.map(y => y.name).join(', '); else delete V[f.id] }
     const c = draw.checkForm(doc, V), bad = (fields: Record<string, string>) => p.status(422).send({ error: 'Some answers need another look.', fields }); if (Object.keys(c.errors).length) return bad(c.errors); const said = (id: string) => c.answers.find(a => a.id === id)?.a;
     if (!c.answers.length) return p.status(422).send({ error: 'Some answers need another look.', fields: all[0] ? { [all[0].id]: 'Please answer this question.' } : {} });
@@ -71,8 +72,11 @@ async function take(r: FastifyRequest, p: FastifyReply, x: { at: At; scope: Scop
     for (const f of files) if (said(f.q) !== undefined) await q.all('insert into entry_files (agency_id, account_id, entry_id, question, name, type, size, data) values ($1, $2, $3, $4, $5, $6, $7, $8)', [x.at.agency, x.at.account, e.id, f.q, f.name, f.type, f.data.length, f.data]);
     if (contact && isId(after.stage)) { const s = await q.one('select id, pipeline_id from stages where id = $1', [after.stage]); if (s && !await q.one(`select 1 from deals where contact_id = $1 and pipeline_id = $2 and status = 'Open'`, [contact, s.pipeline_id])) await q.all(`insert into deals (agency_id, account_id, pipeline_id, stage_id, contact_id, name, value, source, owner_id, position) select $1, $2, $3, $4, c.id, $6, $7, $8, c.owner_id, (select coalesce(min(position), 0) - 1 from deals where stage_id = $4) from contacts c where c.id = $5`, [x.at.agency, x.at.account, s.pipeline_id, s.id, contact, (full || mail || phone).slice(0, 160), c.total || 0, name.slice(0, 80)]) }
     const tell = (Array.isArray(after.tell) ? after.tell : []).filter(isId).slice(0, 20); if (tell.length) for (const u of await q.all('select distinct u.email, u.lang from users u join memberships m on m.user_id = u.id where u.id = any($1::uuid[])', [tell])) await deliver(q, x.at, 'mail', `entry:${e.id}:${u.email}`, { to: u.email, from: h.name, reply: mail || undefined, subject: `${t(u.lang, 'New answers')}: ${name}`, text: answers.map(a => `${a.q}\n${answerText(a.a)}`).join('\n\n') + `\n\n${h.base}/${contact ? '#contact/' + contact : ''}` });
+    // The answers are kept first. Then the payment page opens for the price in the form.
+    const cents = after.pay && c.total! > 0 ? draw.mread(c.total, h.profile.currency || 'USD') : 0; if (cents) { tongue = lang; const m = await makeOrder(q, x.at, { items: [{ name, qty: 1, price: cents, taxed: false }], currency: h.profile.currency || 'USD', contact, entry: e.id, source: name }), back = String(b.page || ''); pay = () => payOrder(x.at, h, m.order, m.s, { email: mail || null, lang, cancel: /^https?:\/\//.test(back) ? back.slice(0, 500) : h.base }) }
     await count(q, x.at, form || design!, step, 'sent'); const url = draw.safeUrl(after.url); return { msg: after.msg || t(lang, 'Thank you. We have your answers.'), ...(url && /^(https?:|\/)/.test(url) ? { next: url } : {}) };
   });
+  if (pay) try { return { ...out, next: await (pay as () => Promise<string>)(), out: true } } catch (e) { if (!(e instanceof Fail)) throw e; return { msg: `${out.msg}\n\n${t(tongue, e.message)}` } } return out;
 }
 
 export default async function (app: FastifyInstance) {

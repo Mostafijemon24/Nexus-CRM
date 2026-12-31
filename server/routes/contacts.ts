@@ -3,6 +3,7 @@ import { bookingsOf, today } from './calendar.ts';
 import { counts, tasksOf } from './tasks.ts';
 import { tx, type Q } from '../db.ts';
 import { account, audit, email, fail, id, isId, maybe, text } from '../http.ts';
+import { room } from '../pay/plans.ts';
 import { csvCell, parseCsv } from '../csv.ts';
 
 type Field = { key: string; label: string; type: string; options: string[] };
@@ -61,6 +62,7 @@ export default async function (app: FastifyInstance) {
     const c = await account(r), b = r.body as any; return await tx(c.scope, async q => {
       const x = await read(q, b), o = c.onlyMine ? c.me.id : await owner(q, b.owner_id);
       if (!b.force) { const d = await q.one(`select c.id, c.name from contacts c where ${MINE} and deleted_at is null and ((email is not null and lower(email) = $2) or (length($3) > 6 and regexp_replace(phone, '\\D', '', 'g') = $3)) limit 1`, [c.onlyMine ? c.me.id : null, x.email, (x.phone || '').replace(/\D/g, '')]); if (d) return { duplicate: d } }
+      await room(q, c.agency.id, c.account.id, 'contacts');
       return await q.one('insert into contacts (agency_id, account_id, name, email, phone, company, source, tags, custom, owner_id) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning id', [c.agency.id, c.account.id, x.name, x.email, x.phone, x.company, x.source, x.tags, x.custom, o]);
     });
   });
@@ -111,6 +113,7 @@ export default async function (app: FastifyInstance) {
         if (b.update) updated += (await q.all(`with n as (select * ${from}), m as (select distinct on (c.id) c.id, n.* from n join contacts c on c.account_id = app_account() and (lower(c.email) = n.email or regexp_replace(c.phone, '\\D', '', 'g') = n.digits)) update contacts c set email = coalesce(c.email, m.email), phone = coalesce(c.phone, m.phone), company = coalesce(m.company, c.company), tags = array(select distinct unnest(c.tags || m.tags)), custom = c.custom || m.custom, updated_at = now() from m where c.id = m.id returning c.id`, [part])).length;
         added += (await q.all(`insert into contacts (agency_id, account_id, name, email, phone, company, source, tags, custom) select app_agency(), app_account(), n.name, n.email, n.phone, n.company, n.source, n.tags, n.custom ${from} where not (${hit}) returning id`, [part])).length;
       }
+      if (added) await room(q, c.agency.id, c.account.id, 'contacts', 0); // when it is too many, nothing of the list stays
       await audit(q, r, c.me, 'Imported contacts', String(added), { agency: c.agency.id, account: c.account.id });
       return { added, updated, skipped: good.length + twice - added - updated, bad: bad.slice(0, 100), badTotal: bad.length };
     });
