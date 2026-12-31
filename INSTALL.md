@@ -26,7 +26,7 @@ Invitations, password resets, booking confirmations and reminders, and backup wa
 
 Nothing to do on the server. Each sub-account connects its own Twilio account under Settings, Phone and SMS, and its own mailbox under Settings, Mailbox. The steps are on those pages. The CRM must be open to the internet at its https address, because Twilio delivers calls and messages there. Do not change `BASE_DOMAIN` later: the numbers at Twilio point to it. After a change, remove each number in the CRM and add it again.
 
-A mail server inside your own network is refused for safety. If you really use one, put `MAIL_PRIVATE=on` in `.env`.
+A mail server inside your own network is refused for safety. If you really use one, put `MAIL_PRIVATE=on` in `.env`. An AI model server inside your own network needs `AI_PRIVATE=on`, see [docs/MODELS.md](docs/MODELS.md).
 
 ## AI
 
