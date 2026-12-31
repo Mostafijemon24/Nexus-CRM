@@ -57,9 +57,10 @@ export async function mailOf(q: Q, at: At, design: any, subject: string, h: Home
 /* Links in emails that say who opened, clicked or wants no more. They are signed, so nobody can make them up. */
 const YEARS = 3 * 366 * 86400_000, where = (m: any) => ({ g: m.agency_id, c: m.account_id, m: m.id });
 export const outLink = (base: string, m: any) => `${base}/u/${sign({ k: 'out', ...where(m) }, YEARS)}`;
+export const prefsLink = (base: string, m: any) => `${base}/prefs/${sign({ k: 'wish', g: m.agency_id, c: m.account_id, p: m.contact_id }, YEARS)}`;
 export const readLink = (s: unknown, kind: string): { g: string; c: string; m: string; u?: string } | null => { try { const x = unsign(String(s)); return x?.k === kind ? x : null } catch { return null } };
 export function track(html: string, base: string, m: any) {
-  const out = html.replace(/<a href="(https?:\/\/[^"]+)"/g, (all, u: string) => { const url = u.replace(/&amp;/g, '&').replace(/&#39;/g, "'"); return url.startsWith(base + '/u/') || url.length > 1500 ? all : `<a href="${base}/c?t=${sign({ k: 'click', ...where(m), u: url }, YEARS)}"` });
+  const out = html.replace(/<a href="(https?:\/\/[^"]+)"/g, (all, u: string) => { const url = u.replace(/&amp;/g, '&').replace(/&#39;/g, "'"); return url.startsWith(base + '/u/') || url.startsWith(base + '/prefs/') || url.length > 1500 ? all : `<a href="${base}/c?t=${sign({ k: 'click', ...where(m), u: url }, YEARS)}"` });
   return out.replace(/<\/body>/i, `<img src="${base}/o/${sign({ k: 'open', ...where(m) }, YEARS)}" width="1" height="1" alt="" style="display:block;width:1px;height:1px"></body>`);
 }
 export const sysBase = () => urlFor(baseHost);

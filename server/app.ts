@@ -44,8 +44,9 @@ export async function build() {
     // A client's own web address shows that client's pages. The CRM itself is not reachable there.
     const host = hostOf(r); if (host !== baseHost && !host.endsWith('.' + baseHost) && !/^\/(internal|hooks|healthz)/.test(r.url)) { const s = (r as any).site = await findSite(host); if (s?.kind === 'pages' && !isOpen(r.url.split('?')[0]!)) return await clientSite(r, p, s) }
     if (!r.url.startsWith('/api/')) return; p.header('cache-control', 'no-store');
+    // The API for other programs takes a key and never looks at cookies, so it needs no such check.
     // Other subdomains count as the "same site" for cookies, so every change must come from exactly this address.
-    if (r.method !== 'GET' && r.method !== 'HEAD') { let from = ''; try { from = new URL(String(r.headers.origin)).host } catch {} if (from !== String(r.headers.host).toLowerCase() || r.headers['x-nexus'] !== '1') throw new Fail(403, 'This request was blocked') }
+    if (r.method !== 'GET' && r.method !== 'HEAD' && !r.url.startsWith('/api/v1/')) { let from = ''; try { from = new URL(String(r.headers.origin)).host } catch {} if (from !== String(r.headers.host).toLowerCase() || r.headers['x-nexus'] !== '1') throw new Fail(403, 'This request was blocked') }
     await site(r);
   });
   app.setErrorHandler((e: any, r, p) => {
