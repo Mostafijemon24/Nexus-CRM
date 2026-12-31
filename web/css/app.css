@@ -311,3 +311,6 @@ aside .iedr,.modal .iedr{grid-template-columns:1fr 1fr auto}aside .iedr>.col{gri
 /* WhatsApp, Messenger, Instagram */
 .quo{border-inline-start:3px solid var(--line-strong);padding:2px 10px;margin-bottom:6px;color:var(--muted);font-size:14px;overflow-wrap:anywhere}.composer .quo{margin-top:8px}
 .hrt{display:inline-block;background:var(--surface);border:1px solid var(--line);border-radius:99px;padding:0 8px;margin-top:6px}.mact{display:inline-flex;gap:2px;opacity:.65}.mact:hover,.mact:focus-within{opacity:1}
+/* Calls over WhatsApp */
+.callbtns:has(>:nth-child(2):last-child){grid-template-columns:1fr 1fr}.mcways{list-style:none;margin:0;padding:0;display:grid;gap:18px}.mcways>li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;align-items:start}.mcways>li>.ic{margin-top:2px}.mcways .btn{justify-self:start;margin-top:8px}.mcways>li+li{border-top:1px solid var(--line);padding-top:18px}
+[data-form=mcset]>h3{margin-top:14px}

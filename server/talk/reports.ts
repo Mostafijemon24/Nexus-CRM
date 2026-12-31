@@ -7,6 +7,7 @@ import { homeOf } from '../fill.ts';
 import { account, audit, Fail, fail, id, isId, limit } from '../http.ts';
 import { OutError } from '../out.ts';
 import { MINE, mineOf } from '../routes/inbox.ts';
+import { ownSound } from '../meta/calls.ts';
 import { loginOf } from '../routes/channels.ts';
 import { channel, type At } from '../talk.ts';
 import { recording } from '../twilio.ts';
@@ -37,8 +38,8 @@ async function one(at: At, i: string) {
   if (!lines.length) {
     if (r.ai?.length > 1) { lines = r.ai.map((l: any) => ({ who: l.r === 'them' ? 'them' : 'us', x: String(l.x), s: 0 })); by = 'agent' }
     else {
-      const rec = r.recordings.filter((y: any) => y.kind === 'call'); if (!rec.length) throw new Fail(409, 'This call was not recorded'); const p = await speechBy(at, c); if (!p) throw new Fail(409, 'No provider for speech is connected'); if (!x.tw) throw new Fail(409, 'Connect Twilio first'); let from = 0;
-      for (const y of rec) { const a = await recording(loginOf(x.tw), y.sid, undefined, !r.room); if (!a.ok) throw new OutError(a.status === 404 ? 'This recording is not at Twilio any more' : 'Twilio did not answer', a.status); lines.push(...(await transcribe(at, p, Buffer.from(await a.arrayBuffer()), { seconds: y.seconds, first: r.is_out ? 'us' : 'them', mono: r.room })).map(l => ({ ...l, s: l.s + from }))); from += y.seconds } by = p.kind;
+      const rec = r.recordings.filter((y: any) => y.kind === 'call'); if (!rec.length) throw new Fail(409, 'This call was not recorded'); const p = await speechBy(at, c); if (!p) throw new Fail(409, 'No provider for speech is connected'); let from = 0;
+      for (const y of rec) { const own = await tx(S(at), q => ownSound(q, r.message_id, y.sid)); if (own) { lines.push(...(await transcribe(at, p, own.data, { seconds: y.seconds, first: 'us', type: own.type })).map(l => ({ ...l, s: l.s + from }))); from += y.seconds; continue } if (!x.tw) throw new Fail(409, 'Connect Twilio first'); const a = await recording(loginOf(x.tw), y.sid, undefined, !r.room); if (!a.ok) throw new OutError(a.status === 404 ? 'This recording is not at Twilio any more' : 'Twilio did not answer', a.status); lines.push(...(await transcribe(at, p, Buffer.from(await a.arrayBuffer()), { seconds: y.seconds, first: r.is_out ? 'us' : 'them', mono: r.room })).map(l => ({ ...l, s: l.s + from }))); from += y.seconds } by = p.kind;
     }
     if (!lines.length) throw new Fail(409, 'Nobody can be heard in this recording'); await tx(S(at), q => q.all('update call_reports set lines = $2, words = $3, provider = $4 where id = $1', [i, j(lines), lines.map(l => l.x).join('\n').slice(0, 500_000), by]));
   }
