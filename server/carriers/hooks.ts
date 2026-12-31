@@ -41,7 +41,7 @@ export async function handle(c: Channel, a: Ask, what: string, b: Record<string,
   if (b.CallSid && LEGS.has(what)) await watch(a.me, b.CallSid, what === 'voice' ? 'in' : 'out', b); const x = await answerFor(c, what, b, z, extra); if (what === 'sms' || what === 'status' && b.Final !== '0') await priced(a.me, b, what === 'sms' ? 'in' : 'out').catch(e => console.error('usage:', e.message)); return x;
 }
 async function come(r: FastifyRequest, p: FastifyReply) {
-  const { co, hook, what } = r.params as Record<string, string>, C = COMPANIES[co!]; if (!C || !/^[0-9a-f]{48}$/.test(hook!) || !/^[a-z-]{2,20}$/.test(what!)) return fail(404, 'Not found');
+  const { co, hook, what } = r.params as Record<string, string>, C = COMPANIES[co!]; if (!C || !/^[0-9a-f]{48}$/.test(hook!) || !/^[a-z-]{1,20}$/.test(what!)) return fail(404, 'Not found');
   const c = await tx({ scope: 'auth' }, q => q.one<Channel>('select * from channels where hook = $1 and company = $2', [`${co}-${hook}`, co])); if (!c) return fail(404, 'Not found');
   const raw = Buffer.isBuffer(r.body) ? r.body.toString('utf8') : '', json = /json/.test(String(r.headers['content-type'] || '')) || /^\s*\{/.test(raw); let b: any = {}; if (raw) try { b = json ? JSON.parse(raw) : Object.fromEntries(new URLSearchParams(raw)) } catch { return fail(400, 'This cannot be read') }
   const a: Ask = { me: phone(c), what: what!, z: { ...r.query as any }, b, raw, method: r.method, path: r.raw.url || '', headers: r.headers as any }; if (!C.signed(a)) return fail(403, `This request was not signed by ${C.name}`);
