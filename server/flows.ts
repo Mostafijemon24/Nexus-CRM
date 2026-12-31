@@ -9,6 +9,7 @@ import { clean, channel, queue } from './talk.ts';
 import { e164 } from './twilio.ts';
 import { answerText, homeOf, mailOf, merge, values, type At, type Values } from './fill.ts';
 import { setStatus } from './calendar.ts';
+import { ABOUT, FITS, register, STARTS, STEPS } from './registry.ts';
 
 export type Node = { id: string; t: string; name?: string; yes?: Node[]; no?: Node[]; [k: string]: any };
 export type Doc = { trig: Node[]; nodes: Node[]; set: any; mails?: any[] };
@@ -21,7 +22,8 @@ export const BRANCH = new Set(['if', 'split', 'loop', 'ai_if']), SENDS = new Set
 
 /* ---- The plan ---- */
 /** Which event each start listens to. The others are looked at by the clock. */
-export const STARTS: Record<string, string> = { contact_new: 'contact_new', contact_changed: 'contact_changed', tag_added: 'tag_added', tag_removed: 'tag_removed', opted_out: 'opted_out', note: 'note', task_new: 'task_new', task_done: 'task_done', form: 'form', replied: 'replied', call: 'call', not_delivered: 'not_delivered', opened: 'opened', clicked: 'clicked', booked: 'booked', visit: 'visit', moved: 'moved', deal_new: 'deal_new', deal_stage: 'deal_stage', deal_status: 'deal_status', invoice: 'invoice', estimate: 'estimate', paid: 'paid', pay_failed: 'pay_failed', left_order: 'left_order', subscription: 'subscription', document: 'document' };
+register({ starts: Object.keys({ contact_new: 'contact_new', contact_changed: 'contact_changed', tag_added: 'tag_added', tag_removed: 'tag_removed', opted_out: 'opted_out', note: 'note', task_new: 'task_new', task_done: 'task_done', form: 'form', replied: 'replied', call: 'call', not_delivered: 'not_delivered', opened: 'opened', clicked: 'clicked', booked: 'booked', visit: 'visit', moved: 'moved', deal_new: 'deal_new', deal_stage: 'deal_stage', deal_status: 'deal_status', invoice: 'invoice', estimate: 'estimate', paid: 'paid', pay_failed: 'pay_failed', left_order: 'left_order', subscription: 'subscription', document: 'document' }) });
+export { STARTS };
 export const CLOCK = new Set(['date', 'schedule', 'quiet', 'stale']);
 /** A row of emails is the same thing as waiting and sending, one after the other. */
 export const asFlow = (kind: string, d: any): Doc => kind === 'emails' ? { trig: d.trig || [], set: d.set || {}, nodes: (d.mails || []).flatMap((m: any) => [...(m.wait?.k === 'before' || m.wait?.k === 'after' ? [{ id: m.id + '-w', t: 'wait', k: 'date', field: 'appointment', side: m.wait.k, n: m.wait.n, u: m.wait.u, late: 'skip' }] : Number(m.wait?.n) > 0 ? [{ id: m.id + '-w', t: 'wait', k: 'time', n: m.wait.n, u: m.wait.u }] : []), { id: m.id, t: 'email', subject: m.subject, body: m.body, design: m.design }]) } : { trig: d.trig || [], nodes: d.nodes || [], set: d.set || {} };
@@ -58,10 +60,10 @@ export function fits(n: Node, kind: string, d: any): boolean {
     case 'replied': return is(n.channel, d.channel) && (!words.length || words.some(w => n.exact ? said.trim() === w : said.includes(w))); case 'call': return is(n.status, d.status) && (!n.way || (n.way === 'out') === !!d.out); case 'form': return !n.form || [d.form, d.page].includes(n.form); case 'clicked': return !words.length || words.some(w => said.includes(w));
     case 'booked': case 'moved': return is(n.calendar, d.calendar); case 'visit': return is(n.calendar, d.calendar) && is(n.status, d.status); case 'deal_new': return is(n.pipeline, d.pipeline); case 'deal_stage': return is(n.pipeline, d.pipeline) && is(n.stage, d.stage); case 'deal_status': return is(n.pipeline, d.pipeline) && is(n.status, d.status);
     case 'invoice': case 'estimate': case 'subscription': case 'document': return is(n.status, d.status); case 'paid': return !n.product || (d.products || []).includes(n.product);
-    case 'note': case 'task_new': case 'task_done': return !words.length || words.some(w => `${d.text || ''} ${d.title || ''}`.toLowerCase().includes(w)); default: return true;
+    case 'note': case 'task_new': case 'task_done': return !words.length || words.some(w => `${d.text || ''} ${d.title || ''}`.toLowerCase().includes(w)); default: return FITS[kind]?.(n, d) ?? true;
   }
 }
-const about = (kind: string, d: any) => String((/^(booked|visit|moved)$/.test(kind) && d.appointment) || (/^deal_/.test(kind) && d.deal) || (kind === 'paid' && d.payment) || (/^(invoice|estimate)$/.test(kind) && d.invoice) || (kind === 'left_order' && d.order) || (kind === 'subscription' && d.subscription) || (kind === 'document' && d.document) || '');
+const about = (kind: string, d: any) => String((/^(booked|visit|moved)$/.test(kind) && d.appointment) || (/^deal_/.test(kind) && d.deal) || (kind === 'paid' && d.payment) || (/^(invoice|estimate)$/.test(kind) && d.invoice) || (kind === 'left_order' && d.order) || (kind === 'subscription' && d.subscription) || (kind === 'document' && d.document) || (ABOUT[kind] && d[ABOUT[kind]]) || '');
 type Start = { data?: any; depth?: number; about?: string; test?: boolean; fast?: boolean; doc?: Doc | null };
 /** Puts one person at the beginning. Somebody who is already on the way for the same thing does not start twice. */
 export async function start(q: Q, at: At, w: { id: string; version: number }, contact: string, o: Start = {}) {
@@ -246,7 +248,7 @@ const DO: Record<string, (c: Ctx) => Promise<Result>> = {
   async flow_add({ q, at, r, n }) { const w = isId(n.flow) ? await q.one('select id, version, name from workflows where id = $1 and is_on and deleted_at is null', [n.flow]) : null; if (!w) return skip('This automation is off'); return await start(q, at, w as any, r.contact_id, { depth: r.depth + 1, data: { ...r.data, loops: undefined, goals: undefined, waited: undefined }, about: r.about }) ? ok('Started ' + w.name) : skip('This person is already in it') },
   async flow_remove({ q, r, n }) { const l = isId(n.flow) ? await q.all(`update workflow_runs set status = 'Stopped', reason = 'Taken out by another automation', ended_at = now(), step = null, wait = null where workflow_id = $1 and contact_id = $2 and status = 'Active' and id <> $3 returning id`, [n.flow, r.contact_id, r.id]) : []; return l.length ? ok('Taken out') : skip('This person was not in it') },
 };
-export const ACTIONS = Object.keys(DO);
+export const actions = () => [...Object.keys(DO), ...Object.keys(STEPS)];
 export const tagsOf = (v: unknown) => [...new Set((Array.isArray(v) ? v : String(v ?? '').split(/[,;]/)).map(x => String(x).trim().slice(0, 40)).filter(Boolean))].slice(0, 20);
 /** Something for the world outside that is not a message to the customer. The key makes sure it is written down once. */
 export const deliver = (q: Q, at: At, kind: 'mail' | 'webhook', key: string | null, payload: object, o: { run?: string; files?: unknown[] } = {}) => q.one('insert into deliveries (agency_id, account_id, kind, key, payload, run_id, files) values ($1, $2, $3, $4, $5, $6, $7) on conflict (account_id, key) do nothing returning id', [at.agency, at.account, kind, key, payload, o.run || null, o.files?.length ? JSON.stringify(o.files) : null]);
@@ -266,7 +268,7 @@ async function step(at: At, id: string): Promise<Went> {
       if (+o.t > +o.now) { await q.all('update workflow_runs set wake_at = $2, wait = $3 where id = $1', [id, o.t, { for: 'window' }]); return 'rests' }
     }
     if (r.wait?.for === 'window' || r.wait?.for === 'retry') r.wait = null; let vals: Promise<Values> | null = null;
-    const x = await (DO[n.t] || (async () => skip('This step is not known')))({ q, at, r, n, doc, m, v: () => vals ??= values(q, at, r.contact_id, r.data) });
+    const x = await (DO[n.t] || STEPS[n.t] || (async () => skip('This step is not known')))({ q, at, r, n, doc, m, v: () => vals ??= values(q, at, r.contact_id, r.data) });
     if (x.log) await log(q, r, r.n + 1, n, x.log); const count = r.n + (x.log ? 1 : 0), data = x.data ? { ...r.data, ...x.data } : r.data;
     if (x.wake) { await q.all('update workflow_runs set wake_at = $2, wait = $3, n = $4, data = $5, tries = 0 where id = $1', [id, x.wake, x.wait || {}, count, data]); return 'rests' }
     const next = x.stop ? null : x.next !== undefined ? x.next : after(m, n.id);

@@ -2,30 +2,43 @@
 // The menu lists only screens that work. A new module adds its line here together with its screen.
 const NAV={sub:[
 ['Dashboard','layout-dashboard','dashboard'],
-['Conversations','messages-square',[['inbox','Inbox'],['calls','Calls'],['snippets','Snippets']]],
+['Get started','rocket',[['launchpad','Setup checklist'],['learn','Learning path'],['demo-video','Video tour'],['set-sites','Connect a website']]],
+'Talk to customers',
+['Email','mail',[['email-auto','Email automation'],['campaigns','Campaigns'],['emails','Email designs'],['set-forward','Forwarding'],['sequences','Sales sequences']]],
+['Calls','phone',[['calls','Calls and recordings'],['voice-ai','AI calling agents'],['power-dialer','Power dialer'],['voice-intel','Voice intelligence'],['ivr','Call menus'],['call-scripts','Call scripts']]],
+['AI agents','bot',[['ai-home','Overview'],['convo-ai','Chat agents'],['managed-agents','Managed agents'],['knowledge','Knowledge'],['agent-studio','Agent studio'],['prompt-test','Agent tests'],['content-ai','Content AI'],['ai-studio','AI site studio'],['ai-connectors','MCP connectors'],['ai-logs','Usage and cost']]],
+['SMS','message-square',[['keywords','Key words'],['trigger-links','Tracked links']]],
+['Conversations','messages-square',[['inbox','Inbox'],['group-chat','Team chat'],['snippets','Snippets'],['manual','Manual actions']]],
 'Leads and sales',
-['Contacts','users',[['contacts','Contacts'],['restore','Restore']]],
-['Deals','kanban',[['opps','Pipeline board'],['forecast','Forecast'],['set-pipelines','Pipeline setup']]],
-['Calendar','calendar',[['calendar','Calendar'],['appointments','Bookings'],['set-calendars','Calendar setup']]],
-['Tasks','list-checks','tasks'],
+['Contacts','users',[['contacts','Contacts'],['companies','Companies'],['tasks','Tasks'],['duplicates','Duplicates'],['visitors','Website visitors'],['bulk-actions','Bulk actions'],['custom-objects','Own record types'],['restore','Restore']]],
+['Sales','kanban',[['opps','Pipeline board'],['forecast','Forecast'],['goals','Goals and leaderboard'],['lead-routing','Lead routing'],['approvals','Approvals'],['playbooks','Playbooks'],['commissions','Commissions'],['set-pipelines','Pipeline setup']]],
+['Calendar','calendar',[['calendar','Calendar'],['appointments','Bookings'],['set-calendars','Calendar setup'],['services','Services'],['rentals','Rentals'],['meeting-rooms','Meeting rooms']]],
+['Automation','workflow',[['workflows','Workflows'],['wf-recipes','Recipes'],['wf-logs','What ran'],['wf-map','Workflow map']]],
+'Build and measure',
+['Websites and forms','globe',[['pages','Pages'],['websites','Websites'],['funnels','Funnels'],['forms','Forms'],['surveys','Surveys'],['quizzes','Quizzes'],['designs','Templates'],['qr','QR codes'],['site-analytics','Visits'],['stores','Stores'],['blogs','Blogs'],['webinars','Webinars'],['wordpress','WordPress'],['redirects','Redirects']]],
+['Memberships','graduation-cap',[['courses','Courses'],['communities','Communities'],['member-list','Members'],['certificates','Certificates'],['client-portal','Client portal'],['client-app','Client app builder'],['market','Community marketplace']]],
+['Reports','chart-line',[['rep-attribution','Where leads come from'],['rep-calls','Calls'],['rep-appts','Bookings'],['rep-agents','Team'],['rep-google','Google Ads'],['rep-meta','Meta Ads'],['rep-custom','Own reports'],['rep-audit','Marketing audit']]],
+'More tools',
+['Marketing','megaphone',[['social','Social planner'],['ads','Ad manager'],['seo','Search and AI visibility'],['prospecting','Prospecting'],['camp-links','Campaign links'],['affiliates','Partners'],['aff-program','Partner programme'],['loyalty','Loyalty and referral'],['events','Events'],['brand-boards','Brand boards'],['timers','Countdown timers'],['creator','Creator studio']]],
 ['Payments','credit-card',[['invoices','Invoices'],['estimates','Estimates'],['documents','Documents'],['orders','Orders'],['subscriptions','Subscriptions'],['pay-links','Payment links'],['tap-pay','Take a payment'],['transactions','Transactions'],['products','Products'],['pay-integrations','Providers and settings']]],
-'Builders',
-['Pages and forms','layout-template',[['pages','Pages'],['forms','Forms'],['emails','Email designs']]],
-['Automation','workflow',[['workflows','Workflows'],['email-auto','Email automation'],['campaigns','Campaigns'],['keywords','Key words']]],
-['AI agents','bot',[['ai-home','Overview'],['convo-ai','Chat agents'],['voice-ai','Phone agents'],['knowledge','Knowledge'],['ai-logs','Usage and cost']]],
+['Reputation','star',[['rep-home','Overview'],['reviews','Reviews'],['review-requests','Requests'],['video-reviews','Video testimonials'],['review-widgets','Widgets'],['listings','Listings'],['gbp','Google profile'],['competitors','Competitors']]],
+['Customer care','life-buoy',[['tickets','Help desk'],['help-center','Help centre'],['csat','Satisfaction surveys'],['health','Customer health'],['projects','Projects'],['field-home','Field service'],['field-jobs','Jobs and estimates'],['timesheets','Timesheets'],['restaurant','Restaurant orders']]],
+['Files and apps','folder-open',[['media','Media storage'],['apps','App marketplace']]],
 '',
-['Settings','settings',[['set-profile','Business profile'],['set-staff','Team and permissions'],['set-phone','Phone and SMS'],['set-email','Mailbox'],['set-ai','AI'],['set-forward','Email forwarding'],['set-target','Answer target'],['set-sites','Connect a website'],['set-domains','Page domains'],['set-fields','Custom fields'],['set-billing','Billing and wallet'],['set-backup','Backups'],['set-audit','Audit log']],'admin']],
+['Settings','settings',[['set-profile','Business profile'],['set-staff','Team and permissions'],['set-phone','Phone and SMS'],['set-email','Mailbox'],['set-domains','Page domains'],['set-integrations','Integrations'],['set-language','Languages'],['set-billing','Billing and wallet'],['set-ai','AI'],['set-providers','AI and channel providers'],['set-limits','Spending limits'],['set-target','Answer target'],['set-fields','Custom fields'],['set-values','Custom values'],['set-rules','Data rules'],['set-objects','Record types'],['set-tags','Tags'],['set-scoring','Lead scoring'],['set-api','API and webhooks'],['set-dev','Developer centre'],['set-notify','Notifications'],['set-compliance','Compliance'],['set-import','Import and move in'],['set-backup','Backups'],['set-labs','Labs'],['set-audit','Audit log']]]],
 agency:[
-['Dashboard','layout-dashboard','a-dashboard'],'Clients',
-['Sub-accounts','building-2','a-accounts'],['Plans and reselling','package-check',[['a-saas','Plans for clients'],['a-resell','Reselling'],['a-snapshots','Snapshots']]],['Billing and usage','receipt','a-billing'],'Your brand',
-['White label','palette','a-whitelabel'],['Domains','link','a-domains'],['AI','sparkles',[['a-ai','AI key and limits'],['a-ai-logs','Usage and cost']]],
+['Launchpad','rocket','a-launchpad'],['Dashboard','layout-dashboard','a-dashboard'],'Clients',
+['Sub-accounts','building-2','a-accounts'],['Prospecting','radar','a-prospecting'],['Snapshots','layers','a-snapshots'],'Sell',
+['Plans for clients','package-check','a-saas'],['Reselling','repeat','a-resell'],['Billing and usage','receipt','a-billing'],'Your brand',
+['White label','palette','a-whitelabel'],['Domains','link','a-domains'],'Library',
+['Template library','library','a-templates'],['App marketplace','blocks','a-apps'],['AI','sparkles',[['a-ai','AI key and limits'],['a-ai-logs','Usage and cost']]],['Desktop app','monitor','a-desktop'],['Reports','chart-line','a-reports'],['Partner programme','handshake','a-partners'],['Training','graduation-cap','a-training'],
 '',
-['Team','users','a-team'],['Backups','database-backup','a-backups'],['Audit log','clock','a-audit']],
+['Agency settings','settings',[['a-company','Company'],['a-team','Team'],['a-phone','Phone and A2P'],['a-email','Email services'],['a-backups','Backups'],['a-compliance','Compliance'],['a-labs','Labs'],['a-api','Provider keys'],['a-audit','Audit log']]]],
 platform:[
-['Overview','gauge','p-home'],['Agencies','building-2','p-agencies'],['Plans and pricing','package-check','p-plans'],['Licences','key','p-licences'],['Backups','database-backup','p-backups'],['Audit log','clock','p-audit'],['Platform settings','settings','p-config'],['Build progress','list-checks','p-ready']]};
+['Overview','gauge','p-home'],['Agencies','building-2','p-agencies'],['Plans and pricing','package-check','p-plans'],['Licences','key','p-licences'],['Subdomains','link','p-subdomains'],['Providers','plug','p-providers'],['Server','server','p-server'],['Monitoring','activity','p-monitor'],['Backups','database-backup','p-backups'],['Updates','refresh-cw','p-updates'],['Abuse and limits','shield-alert','p-abuse'],['Audit log','clock','p-audit'],['Platform settings','settings','p-config'],['Build progress','list-checks','p-ready']]};
 const LEVELS={sub:['Sub-account','building'],agency:['Agency','building-2'],platform:['Platform owner','shield-check']},ROUTES={};
 for(const [lv,gs] of Object.entries(NAV))for(const [g,i,k] of gs.filter(Array.isArray))(Array.isArray(k)?k:[[k,g]]).forEach(([r,l])=>ROUTES[r]={lv,g,l,i});
-Object.assign(ROUTES,{contact:{lv:'sub',g:'Contacts',l:'Contact',i:'users',par:'contacts'},'set-calendar':{lv:'sub',g:'Calendar',l:'Calendar setup',i:'calendar',par:'set-calendars'},invoice:{lv:'sub',g:'Payments',l:'Invoice',i:'receipt',par:'invoices'},document:{lv:'sub',g:'Payments',l:'Document',i:'file-text',par:'documents'},me:{g:'',l:'My login',i:'user',any:1}});
+Object.assign(ROUTES,{contact:{lv:'sub',g:'Contacts',l:'Contact',i:'users',par:'contacts'},'set-calendar':{lv:'sub',g:'Calendar',l:'Calendar setup',i:'calendar',par:'set-calendars'},invoice:{lv:'sub',g:'Payments',l:'Invoice',i:'receipt',par:'invoices'},document:{lv:'sub',g:'Payments',l:'Document',i:'file-text',par:'documents'},me:{g:'',l:'My login',i:'user',any:1},'connect-back':{g:'',l:'Connecting',i:'plug',any:1}});
 const crumb=r=>{const x=ROUTES[r];return!x||x.any?'':x.lv==='sub'?x.g:LEVELS[x.lv][0]},parOf=r=>ROUTES[r]?.par||r;
 const scr=(id,o)=>SCREENS[id]=o;
 
@@ -69,8 +82,9 @@ const topHTML=()=>`<button class="iconbtn menubtn" data-act="menu" aria-label="O
 
 /* Router: #screen/argument. Each screen first loads its data, then draws. */
 /** Which part of a plan a menu group or a screen belongs to. */
-const PART={Conversations:'inbox',calls:'phone','set-phone':'phone',Calendar:'calendar',Deals:'deals','Pages and forms':'sites',Automation:'flows','AI agents':'ai','set-ai':'ai',Payments:'money'};
-const can=r=>{const x=ROUTES[r];if(!x||!SCREENS[r])return false;if(x.any)return true;if(x.lv==='platform')return!!ST.boot.platform;if(x.lv==='agency')return agAdmin();return!!ST.acc&&!(ST.acc.off||[]).includes(PART[r]||PART[x.g])&&(isAdmin()||!/^(set-|ai-logs$|pay-integrations$)/.test(r))&&!(ST.acc.only&&/^(pages|forms|emails|form|build|workflows|wf-edit|email-auto|campaigns?|keywords|ai-home|convo-ai|convo-edit|voice-ai|voice-edit|knowledge)$/.test(r))};
+const PART={Conversations:'inbox',SMS:'flows',keywords:'flows','trigger-links':'flows','group-chat':'','email-auto':'flows',campaigns:'flows',emails:'sites','set-forward':'inbox',sequences:'deals',Calls:'phone','voice-ai':'ai','set-phone':'phone',Calendar:'calendar',Sales:'deals','Websites and forms':'sites','set-sites':'sites','set-domains':'sites',Automation:'flows','AI agents':'ai','set-ai':'ai','set-providers':'ai',Payments:'money',Memberships:'members',Marketing:'marketing',Reputation:'reputation','Customer care':'care'};
+/** A screen says itself when it is not for everybody: admin for admins only, team when it shows more than what somebody sees who only works with their own contacts. */
+const can=r=>{const x=ROUTES[r],s=SCREENS[r];if(!x||!s)return false;if(x.any)return true;if(x.lv==='platform')return!!ST.boot.platform;if(x.lv==='agency')return agAdmin();return!!ST.acc&&!(ST.acc.off||[]).includes(PART[r]??PART[x.g])&&(isAdmin()||!s.admin&&!/^(set-|ai-logs$|pay-integrations$)/.test(r))&&!(ST.acc.only&&(s.team||/^(pages|forms|emails|form|build|workflows|wf-edit|email-auto|campaigns?|keywords|ai-home|convo-ai|convo-edit|voice-ai|voice-edit|knowledge)$/.test(r)))};
 const home=()=>ST.boot.platform?'p-home':agAdmin()&&!ST.acc?'a-dashboard':ST.acc?'dashboard':agAdmin()?'a-dashboard':'none';
 let D={},seq=0;
 /** Redraws the screen. A search box somebody is typing in keeps its text, focus and cursor. */

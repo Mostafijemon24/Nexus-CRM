@@ -127,3 +127,17 @@ export async function paypalFake(port = 0) {
   });
   await new Promise<void>(ok => h.listen(port, '127.0.0.1', ok)); s.url = `http://127.0.0.1:${(h.address() as any).port}`; return Object.assign(s, { agree: (url: string) => { s.orders.get(url.split('/').pop()!).status = 'APPROVED' }, close: () => { h.closeAllConnections(); h.close() } });
 }
+
+/** Stands in for every other service: Google, Microsoft, LinkedIn... Set process.env.TEST_OUT to its url before importing setup.ts. An address is written as host/path. */
+export async function outFake(port = 0) {
+  type Ask = { method: string; at: string; query: URLSearchParams; headers: Record<string, any>; body: any; text: string };
+  const on: [RegExp, (a: Ask) => any][] = [], log: Ask[] = [];
+  const s = createServer((r, w) => { const l: Buffer[] = []; r.on('data', d => l.push(d)); r.on('end', async () => {
+    const u = new URL(r.url!, 'http://x'), text = Buffer.concat(l).toString('utf8'); let body: any = text; try { body = JSON.parse(text) } catch { if (/x-www-form/.test(r.headers['content-type'] || '')) body = Object.fromEntries(new URLSearchParams(text)) }
+    const a: Ask = { method: r.method!, at: u.pathname.slice(1), query: u.searchParams, headers: r.headers, body, text }; log.push(a); const h = on.findLast(([x]) => x.test(`${a.method} ${a.at}`)); let v: any; try { v = h ? await h[1](a) : { status: 404, json: { error: { message: 'Nothing here' } } } } catch (e) { v = { status: 500, json: { error: { message: String(e) } } } }
+    const raw = v instanceof Buffer ? { data: v } : v && ('status' in v || 'data' in v) ? v : { json: v }; w.writeHead(raw.status || 200, { 'content-type': raw.type || (raw.data ? 'application/octet-stream' : 'application/json'), ...raw.headers }); w.end(raw.data ?? JSON.stringify(raw.json ?? {}));
+  }) });
+  await new Promise<void>(ok => s.listen(port, '127.0.0.1', ok)); s.unref();
+  /** answer(/^GET www.googleapis.com\/calendar/, a => ({ items: [] })). The newest one that fits wins. Return { status, json } for an error. */
+  return { url: `http://127.0.0.1:${(s.address() as any).port}`, log, answer: (x: RegExp, f: (a: Ask) => any) => { on.push([x, f]) }, close: () => s.close() };
+}

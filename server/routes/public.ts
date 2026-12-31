@@ -13,6 +13,7 @@ import { drawForm, drawPage, notice, PAGE_CSP } from '../pages.ts';
 import { makeOrder, payOrder } from '../pay/money.ts';
 import { clean, personFor, type NewFile } from '../talk.ts';
 import { langOf, t } from '../words.ts';
+import { BEFORE, OPENS } from '../registry.ts';
 
 const EMBED = readFileSync(new URL('../../web/js/embed.js', import.meta.url), 'utf8'), GIF = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
 const SLUG = /^[a-z0-9][a-z0-9-]{0,80}$/;
@@ -43,11 +44,12 @@ async function page(r: FastifyRequest, p: FastifyReply, by: { slug?: string; id?
 }
 /** A client's own address: "/" is the home page, "/something" another page. Called before all other addresses. */
 export async function clientSite(r: FastifyRequest, p: FastifyReply, s: Extract<Site, { kind: 'pages' }>) {
-  const path = decodeURIComponent(r.url.split('?')[0]!); if (r.method !== 'GET' && r.method !== 'HEAD') return missing(p);
+  const path = decodeURIComponent(r.url.split('?')[0]!); for (const f of BEFORE) if (await f(r, p, { agency: s.agency.id, account: s.account }, path)) return p; if (r.method !== 'GET' && r.method !== 'HEAD') return missing(p);
   if (path === '/robots.txt') return p.type('text/plain').send('User-agent: *\nAllow: /\n'); if (path === '/') return s.home ? page(r, p, { id: s.home }, 0, true) : missing(p);
   const m = /^\/([a-z0-9][a-z0-9-]*)(?:\/(\d{1,2}))?\/?$/i.exec(path); return m ? page(r, p, { slug: m[1]!.toLowerCase() }, (Number(m[2]) || 1) - 1, true) : missing(p);
 }
 export const OPEN = /^\/(p|f|a|c|o|u|s|i|d|pay|order|done|my|code|unlock|js|css|fonts|api\/public|healthz)(\/|$)/;
+export const isOpen = (path: string) => OPEN.test(path) || OPENS.has(path.split('/')[1]!);
 
 const FILE = /^(image\/(png|jpe?g|gif|webp|heic)|application\/(pdf|msword|zip|vnd\.[\w.+-]+|octet-stream)|text\/(plain|csv)|audio\/[\w.+-]+|video\/[\w.+-]+)$/;
 /** Takes in a form: checks it, finds or makes the contact, keeps the answers and does what was set up for afterwards. */

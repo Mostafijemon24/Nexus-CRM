@@ -5,7 +5,8 @@ import { baseHost, urlFor } from '../config.ts';
 import { ready } from '../ai/client.ts';
 import { tx, type Q } from '../db.ts';
 import { homeOf } from '../fill.ts';
-import { ACTIONS, asFlow, BRANCH, CLOCK, every, FIELDS, refresh, start, STARTS, type Doc, type Node } from '../flows.ts';
+import { actions, asFlow, BRANCH, CLOCK, every, FIELDS, refresh, start, STARTS, type Doc, type Node } from '../flows.ts';
+import { WRONG } from '../registry.ts';
 import { account, audit, fail, id, isId, text } from '../http.ts';
 import { channel } from '../talk.ts';
 import { pipelines, PEOPLE } from './deals.ts';
@@ -21,7 +22,7 @@ export function problems(d: Doc): { id: string; text: string }[] {
   if (!d.nodes.length) out.push({ id: '', text: 'Add at least one step' }); if (ids.size !== all.length) out.push({ id: '', text: 'This request is not complete' }); if (all.length > 200) out.push({ id: '', text: 'An automation can have up to 200 steps' });
   for (const t of d.trig) { if (!STARTS[t.t] && !CLOCK.has(t.t) && t.t !== 'hook') no(t, 'This step is not known'); if (t.t === 'date' && !t.field) no(t, 'Choose a field with a date'); if (t.t === 'schedule' && t.every === 'once' && !t.on) no(t, 'Choose a day') }
   for (const n of all) {
-    if (!ACTIONS.includes(n.t)) { no(n, 'This step is not known'); continue } if (n.t === 'sms' && !String(n.text || '').trim()) no(n, 'Write a message first'); if (n.t === 'email' && !n.design && !n.saved && !String(n.body || '').trim()) no(n, 'Write a message first'); if (n.t === 'email' && !n.saved && !String(n.subject || '').trim()) no(n, 'Enter a subject');
+    if (!actions().includes(n.t)) { no(n, 'This step is not known'); continue } const w = WRONG[n.t]?.(n); if (w) no(n, w); if (n.t === 'sms' && !String(n.text || '').trim()) no(n, 'Write a message first'); if (n.t === 'email' && !n.design && !n.saved && !String(n.body || '').trim()) no(n, 'Write a message first'); if (n.t === 'email' && !n.saved && !String(n.subject || '').trim()) no(n, 'Enter a subject');
     if ((n.t === 'tag_add' || n.t === 'tag_remove') && !(n.tags || []).length) no(n, 'Choose a tag'); if (n.t === 'if' && !(n.rows || []).some((r: any) => r.f)) no(n, 'Choose what to check'); if (n.t === 'if' && (n.rows || []).some((r: any) => r.f && !/filled|empty/.test(r.op || '') && !String(r.v ?? '').trim())) no(n, 'Choose what to compare with'); if (n.t === 'field' && !n.field) no(n, 'Choose a field'); if (n.t === 'owner' && n.who !== 'none' && ![].concat(n.who || []).filter(isId).length) no(n, 'Choose somebody from the team');
     if ((n.t === 'ai_write' || n.t === 'ai_if') && !String(n.text || '').trim()) no(n, 'Tell the AI what to do'); if (n.t === 'ai_call' && !isId(n.agent)) no(n, 'Choose a phone agent');
     if (n.t === 'invoice' && !isId(n.product) && !String(n.amount || '').trim()) no(n, 'Enter an amount'); if (n.t === 'document' && !isId(n.document)) no(n, 'Choose a template');

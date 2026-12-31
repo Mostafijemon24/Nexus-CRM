@@ -16,6 +16,7 @@ export const config = {
   google: { id: process.env.GOOGLE_CLIENT_ID || '', secret: process.env.GOOGLE_CLIENT_SECRET || '' },
   // Only the automated tests may point these at a fake server.
   googleApi: (test && process.env.TEST_GOOGLE) || '', s3Api: (test && process.env.TEST_S3) || '', twilioApi: (test && process.env.TEST_TWILIO) || '', aiApi: (test && process.env.TEST_AI) || '', stripeApi: (test && process.env.TEST_STRIPE) || '', paypalApi: (test && process.env.TEST_PAYPAL) || '',
+  outApi: (test && process.env.TEST_OUT) || '',
   licence: { key: process.env.LICENCE_KEY || '', server: process.env.LICENCE_SERVER || '' }, // only for copies that were bought
 };
 export const baseHost = config.baseDomain.split(':')[0];

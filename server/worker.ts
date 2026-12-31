@@ -18,6 +18,8 @@ import { askPlans, credits, dunning, fillUp, lowWallets } from './pay/plans.ts';
 import { expired } from './pay/papers.ts';
 import { checkIn } from './pay/licence.ts';
 import { readBills } from './pay/usage.ts';
+import { HOURLY, ROUNDS } from './registry.ts';
+import './mods/index.ts';
 import { ensureSettings, planDue, planTests, pruneDeleted, runBackup, runRestore } from './backup/engine.ts';
 
 let on = true; const busy = new Set<Promise<void>>(), SYS = { scope: 'system' } as const;
@@ -26,9 +28,10 @@ const wait = (ms: number) => new Promise(r => setTimeout(r, ms)), safe = async (
 const side = new Map<string, Promise<void>>(), beside = (n: string, f: () => Promise<unknown>) => { if (!side.has(n)) side.set(n, safe(n, f).then(() => { side.delete(n) })) };
 /** Money matters that do not need to happen this very second. */
 export async function moneyRound() { for (const [n, f] of [['regular invoices', repeat], ['reminders', overdue], ['documents', expired], ['subscriptions', askSubs], ['plans', askPlans], ['unpaid plans', dunning], ['plan credit', credits], ['top-up', fillUp], ['low wallets', lowWallets]] as const) await safe(n, f) }
-let round = 0;
+let round = 0, turn = 0;
 export async function tick() {
   beside('messages', () => sendWaiting()); beside('campaign messages', () => sendWaiting(true)); beside('automations', flows); beside('campaigns', campaigns); beside('deliveries', deliveries); beside('targets', late); beside('mailboxes', readMail); beside('calls', async () => { await closeCalls(); await closeTalks() }); beside('agents', chats); beside('AI work', jobs); beside('knowledge', readSources); beside('payments', openTries); beside('orders', leftOrders);
+  if (Date.now() - turn > 20_000) { turn = Date.now(); for (const [n, f] of Object.entries(ROUNDS)) beside(n, f) }
   if (Date.now() - round > 120_000) { round = Date.now(); beside('money', moneyRound) }
   await safe('settings', ensureSettings); await safe('plan', planDue); await safe('booking mails', sendDue);
   while (busy.size < 3) {
@@ -43,7 +46,7 @@ async function main() {
   await tx(SYS, async q => { for (const t of ['backups', 'restores']) await q.all(`update ${t} set status = 'Failed', error = 'The server stopped while this was running', finished_at = now() where status = 'Running'`) });
   for (const s of ['SIGTERM', 'SIGINT'] as const) process.on(s, () => { on = false });
   console.log('worker ready'); let hour = 0, day = 0;
-  while (on) { await safe('tick', tick); if (Date.now() - day > 20 * 3600_000) { day = Date.now(); beside('licence', checkIn) } if (Date.now() - hour > 3600_000) { hour = Date.now(); beside('ledger', () => readBills()); await safe('clean', pruneDeleted); await safe('tidy', tidy); await safe('AI tidy', tidyJobs); await safe('tests', planTests); await safe('attempts', () => tx({ scope: 'auth' }, async q => { await q.all(`delete from attempts where at < now() - interval '1 day'`); await q.all('delete from sessions where expires_at < now()'); await q.all(`delete from links where expires_at < now() - interval '7 days'`) })) } await wait(3000) }
+  while (on) { await safe('tick', tick); if (Date.now() - day > 20 * 3600_000) { day = Date.now(); beside('licence', checkIn) } if (Date.now() - hour > 3600_000) { hour = Date.now(); beside('ledger', () => readBills()); for (const [n, f] of Object.entries(HOURLY)) beside(n, f); await safe('clean', pruneDeleted); await safe('tidy', tidy); await safe('AI tidy', tidyJobs); await safe('tests', planTests); await safe('attempts', () => tx({ scope: 'auth' }, async q => { await q.all(`delete from attempts where at < now() - interval '1 day'`); await q.all('delete from sessions where expires_at < now()'); await q.all(`delete from links where expires_at < now() - interval '7 days'`) })) } await wait(3000) }
   await idle(); await lock.end(); await pool.end();
 }
 if (process.argv[1]?.endsWith('worker.ts')) await main();

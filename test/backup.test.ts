@@ -16,7 +16,7 @@ const fake = createServer(async (q, r) => {
   if (u.pathname === '/drive/v3/files') { folders++; return json({ id: 'folder' }) } const id = u.pathname.split('/').pop()!; if (id === 'folder') return json({ id, trashed: false }); if (q.method === 'DELETE') { drive.delete(id); r.writeHead(204); return r.end() } return drive.has(id) ? r.end(drive.get(id)) : (r.writeHead(404), r.end());
 });
 await new Promise<void>(ok => fake.listen(0, '127.0.0.1', ok)); const fakeUrl = `http://127.0.0.1:${(fake.address() as any).port}`; process.env.TEST_S3 = fakeUrl + '/s3'; process.env.TEST_GOOGLE = fakeUrl;
-const { browser, done, newAccount, newAgency, owner, tx, join_ } = await import('./setup.ts'), { tick, idle } = await import('../server/worker.ts'), E = await import('../server/backup/engine.ts');
+const { browser, done, newAccount, newAgency, owner, tx, join_ } = await import('./setup.ts'), { tick, idle } = await import('../server/worker.ts'), E = await import('../server/backup/engine.ts'), R = await import('../server/registry.ts');
 after(async () => { await done(); fake.close() });
 const eq: typeof assert.equal = assert.equal, work = async () => { await tick(); await idle() }, sys = (s: string, v?: any[]) => tx({ scope: 'system' }, q => q.all(s, v));
 
@@ -26,7 +26,12 @@ await A.b.post(P + '/fields', { label: 'Plan', type: 'text' }); const c1 = await
 const manual = async (b = A.b, k = K) => { const r = await b.post(k + '/now'); eq(r.status, 200, JSON.stringify(r.json)); await work(); return (await b.get(k)).json.list.find((x: any) => x.id === r.json.id) };
 const restore = async (i: string, o: any, b = A.b, k = K) => { const r = await b.post(`${k}/${i}/restore`, o); eq(r.status, 200, JSON.stringify(r.json)); await work(); const [j] = await sys('select * from restores where id = $1', [r.json.id]); return j };
 
-test('every new table that belongs to an account is in the backup', async () => { const t = (await sys(`select table_name from information_schema.columns where table_schema = 'public' and column_name = 'account_id' and table_name not in ('memberships', 'links', 'audit_log', 'backup_settings', 'backup_places', 'backups', 'restores', 'booking_mails', 'calendar_feeds', 'channels', 'numbers', 'events', 'deliveries', 'ai_settings', 'ai_caps', 'ai_usage', 'ai_holds', 'ai_jobs', 'chat_visitors', 'pay_logins', 'pay_tries', 'plan_subs', 'plan_payments', 'wallets', 'wallet_moves', 'usage', 'usage_days')`)).map(x => x.table_name).sort(); assert.deepEqual([...E.TABLES].sort(), t) });
+test('every new table that belongs to an account is in the backup', async () => { const t = (await sys(`select table_name from information_schema.columns where table_schema = 'public' and column_name = 'account_id' and table_name not in ('memberships', 'links', 'audit_log', 'backup_settings', 'backup_places', 'backups', 'restores', 'booking_mails', 'calendar_feeds', 'channels', 'numbers', 'events', 'deliveries', 'ai_settings', 'ai_caps', 'ai_usage', 'ai_holds', 'ai_jobs', 'chat_visitors', 'pay_logins', 'pay_tries', 'plan_subs', 'plan_payments', 'wallets', 'wallet_moves', 'usage', 'usage_days')`)).map(x => x.table_name).filter(x => !R.SKIP.has(x)).sort(); assert.deepEqual([...E.TABLES].sort(), t) });
+test('a backup knows every link between its tables, and puts parents back before children', async () => {
+  const l = await sys(`select c.conrelid::regclass::text as t, a.attname as col, c.confrelid::regclass::text as to from pg_constraint c join pg_attribute a on a.attrelid = c.conrelid and a.attnum = c.conkey[1] where c.contype = 'f'`), T = E.TABLES, bad: string[] = [];
+  for (const x of l) if (T.includes(x.t) && T.includes(x.to) && x.col !== 'account_id') { const k = R.LINKS[x.t]?.[x.col]; if (k?.to !== x.to) bad.push(`${x.t}.${x.col} -> ${x.to} is not in links`); else if (k.need && x.t !== x.to && T.indexOf(x.to) > T.indexOf(x.t)) bad.push(`${x.to} must come before ${x.t}`) }
+  assert.deepEqual(bad, []); assert.equal(new Set(T).size, T.length);
+});
 
 test('each level gets its own schedule without anybody setting it up', async () => {
   await work(); const s = await sys(`select level, is_on, at_time, timezone, next_run from backup_settings`); eq(s.length, 1 + 2 + 3); assert.ok(s.every(x => x.is_on && +x.next_run > Date.now() && +x.next_run < Date.now() + 86400_000)); eq(s.filter(x => x.level === 'account' && x.timezone === 'Asia/Dhaka').length, 3);
