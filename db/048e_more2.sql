@@ -5,7 +5,7 @@
 alter table memberships add column support boolean not null default false, add constraint memberships_support check (not support or (account_id is null and role in ('owner', 'admin')));
 create function m2_support_off() returns trigger language plpgsql as $$ begin if new.account_id is not null or new.role not in ('owner', 'admin') then new.support := false; end if; return new; end $$;
 create trigger m2_support_off before insert or update on memberships for each row execute function m2_support_off();
-alter table lg_events drop constraint lg_events_kind_check, add constraint lg_events_kind_check check (kind in ('login', 'password', 'two_off', 'passkey', 'key', 'admin', 'support'));
+alter table lg_events drop constraint lg_events_kind_check, add constraint lg_events_kind_check check (kind in ('login', 'password', 'two_off', 'passkey', 'key', 'admin', 'support', 'keys'));
 /* A visit hangs on the login of the person who helps. While it runs, that login acts as somebody else. When it ends, it is the old login again. */
 create table m2_visits (
   id uuid primary key default gen_random_uuid(), agency_id uuid not null references agencies on delete cascade, session_id uuid references sessions (id) on delete set null,

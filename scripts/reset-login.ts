@@ -11,7 +11,7 @@ if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail) || !host) { console.error('Use: nod
 try {
   const t = token(); await tx({ scope: 'auth' }, async q => {
     const u = await q.one('select id, name from users where email = $1', [mail]); if (!u) throw new Error('Nobody has a login with this address');
-    await strip(q, u.id); await q.all('update users set proven_at = null where id = $1', [u.id]); await q.all(`delete from links where kind = 'reset' and email = $1`, [mail]);
+    await strip(q, u.id, host); await q.all('update users set proven_at = null where id = $1', [u.id]); await q.all(`delete from links where kind = 'reset' and email = $1`, [mail]);
     // Marked like a link from an email: whoever runs this has made sure who the person is.
     await q.all(`insert into links (token_hash, kind, email, expires_at, mailed) values ($1, 'reset', $2, now() + interval '1 hour', true)`, [sha(t), mail]);
     await q.all(`insert into audit_log (user_id, who, action, item) values ($1, 'Server', 'Reset a login on the server', $2)`, [u.id, mail]);

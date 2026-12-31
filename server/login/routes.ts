@@ -5,7 +5,7 @@ import { tx, type Q } from '../db.ts';
 import { agency, audit, fail, hostOf, id, limit, me, platform, setCookie, site } from '../http.ts';
 import { canMail } from '../mail.ts';
 import { mailReset } from '../routes/auth.ts';
-import { browserOf, strip } from './core.ts';
+import { browserOf, strip, tellKeys } from './core.ts';
 import { isFresh, need, prove, waysOf } from './proof.ts';
 import { hostsOf, hoursIn, rulesOf } from './rules.ts';
 
@@ -25,7 +25,7 @@ export default async function login(app: FastifyInstance) {
   app.post('/api/me/events/:id/notme', async r => {
     const m = await me(r); await limit('notme:' + m.id, 10, 15); return await tx(AUTH, async q => {
       const e = await q.one('select * from lg_events where id = $1 and user_id = $2 for update', [id((r.params as any).id), m.id]); if (!e) return fail(404, 'Not found'); await q.all('delete from sessions where user_id = $1 and id <> $2', [m.id, m.session]);
-      await q.all('delete from lw_passkeys where user_id = $1 and (id = $2 or created_at >= $3)', [m.id, e.ref, e.at]); await q.all('delete from lg_seen where user_id = $1', [m.id]); await q.all('update lg_events set done_at = now(), seen_at = now() where user_id = $1 and done_at is null and at >= $2', [m.id, e.at]); await audit(q, r, m, 'Said that a login was not theirs'); return {};
+      await q.all('delete from lw_passkeys where user_id = $1 and (id = $2 or created_at >= $3)', [m.id, e.ref, e.at]); await q.all('delete from lg_seen where user_id = $1', [m.id]); await q.all('update lg_events set done_at = now(), seen_at = now() where user_id = $1 and done_at is null and at >= $2', [m.id, e.at]); await tellKeys(q, m.id, r, e.at); await audit(q, r, m, 'Said that a login was not theirs'); return {};
     });
   });
   /** From the email. Only looking changes nothing, because some mail programs open every link by themselves. */
@@ -34,7 +34,7 @@ export default async function login(app: FastifyInstance) {
       const e = await q.one(`select e.*, u.email, u.name from lg_events e join users u on u.id = e.user_id where e.link = $1 and e.host = $2 and e.at > now() - interval '7 days' and e.done_at is null for update of e`, [sha('event:' + String(b?.token || '')), hostOf(r)]); if (!e) return fail(404, 'This link has expired or was already used.');
       if (b.end !== true) return { kind: e.kind, item: e.item, ip: e.ip, agent: browserOf(e.agent), at: e.at, email: e.email, mail: canMail() };
       // With an email on its way the password stops working too. Without one, that would lock the person out.
-      if (canMail()) await strip(q, e.user_id); else { await q.all('delete from sessions where user_id = $1', [e.user_id]); await q.all('delete from lw_passkeys where user_id = $1 and (id = $2 or created_at >= $3)', [e.user_id, e.ref, e.at]); await q.all('delete from lg_seen where user_id = $1', [e.user_id]) }
+      if (canMail()) await strip(q, e.user_id, r, e.at); else { await tellKeys(q, e.user_id, r, e.at); await q.all('delete from sessions where user_id = $1', [e.user_id]); await q.all('delete from lw_passkeys where user_id = $1 and (id = $2 or created_at >= $3)', [e.user_id, e.ref, e.at]); await q.all('delete from lg_seen where user_id = $1', [e.user_id]) }
       await q.all('update lg_events set done_at = now(), seen_at = now() where user_id = $1 and done_at is null', [e.user_id]); await audit(q, r, { id: e.user_id, name: e.name }, 'Said that a login was not theirs', '', { agency: s.kind === 'agency' ? s.agency.id : undefined }); return { ended: true, to: e.email as string };
     });
     if ('to' in x) { setCookie(p, ''); const to = x.to as string; await mailReset(r, to); return { ended: true, mail: canMail() } } return x;

@@ -2,7 +2,7 @@
 import { profileBack, profileRows } from '../profile/copy.ts';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { mkdirSync, existsSync } from 'node:fs';
+import { createReadStream, mkdirSync, existsSync } from 'node:fs';
 import { rm, mkdtemp, stat, writeFile as writeRaw } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -22,7 +22,7 @@ export { PARTS, TABLES };
 
 export type Level = 'platform' | 'agency' | 'account';
 export type Who = { level: Level; agency: string | null; account: string | null };
-type Row = { id: string; level: Level; agency_id: string | null; account_id: string | null; name: string; key_enc: string; kind: string; stored: { place: string; label: string; ref?: string; error?: string }[]; created_at: Date };
+type Row = { id: string; level: Level; agency_id: string | null; account_id: string | null; name: string; key_enc: string; kind: string; stored: { place: string; label: string; ref?: string; error?: string }[]; created_at: Date; sha256?: string | null };
 
 /** What each part of a sub-account's copy holds. Every new tenant table must be added here; a test fails when one is forgotten. */
 register({ parts: { 'Settings': ['custom_fields'], 'Contacts and notes': ['contacts', 'notes'], 'Deals and tasks': ['pipelines', 'stages', 'deals', 'tasks'], 'Calendars and bookings': ['calendars', 'appointments', 'appointment_people'], 'Pages and forms': ['assets', 'designs', 'forms', 'form_entries', 'entry_files', 'hits', 'page_domains', 'sites', 'versions'], 'Automations': ['workflows', 'workflow_runs', 'campaigns', 'campaign_people', 'mail_rules', 'keywords', 'targets', 'mail_bodies'], 'Conversations': ['conversations', 'messages', 'files', 'snippets', 'clicks'], 'AI agents': ['ai_agents', 'ai_sources', 'ai_chunks', 'ai_gaps', 'ai_talks', 'ai_steps'], 'What automations did': ['run_logs'], 'Payments': ['products', 'taxes', 'coupons', 'gift_cards', 'money_settings', 'invoice_plans', 'invoices', 'documents', 'signers', 'pay_links', 'orders', 'subscriptions', 'payments', 'refunds'] } });
@@ -132,10 +132,12 @@ async function alert(b: Row, textLine: string) {
   for (const t of to) await mail(t.email, `Backup needs you: ${b.name}`, textLine + '\n\nOpen Backups in your CRM to see it.');
 }
 
-/** Finds the file: first on this server, then in each cloud it was sent to. */
+const sumOf = async (f: string) => { const h = createHash('sha256'); for await (const x of createReadStream(f)) h.update(x); return h.digest('hex') };
+/** Finds the file: first on this server, then in each cloud it was sent to. Whoever owns the cloud also has the key, so only exactly the file that was sent counts:
+ * another one could name websites, files or rows that this account never had. */
 async function fetchCopy(b: Row, dir: string) {
   if (existsSync(fileOf(b.id))) return fileOf(b.id);
-  let last = 'This copy is no longer on the server or in a connected place'; for (const s of b.stored.filter(x => x.ref)) { const p = await sys(q => q.one('select * from backup_places where id = $1', [s.place])); if (p) try { const to = join(dir, 'copy.nxb'); await openPlace(p).get(s.ref!, to); return to } catch (e) { last = message(e) } } throw new Error(last);
+  let last = 'This copy is no longer on the server or in a connected place'; for (const s of b.stored.filter(x => x.ref)) { const p = await sys(q => q.one('select * from backup_places where id = $1', [s.place])); if (p) try { const to = join(dir, 'copy.nxb'); await openPlace(p).get(s.ref!, to); if (b.sha256 && await sumOf(to) !== b.sha256) throw new Error('This is not the copy that was sent there'); return to } catch (e) { last = message(e) } } throw new Error(last);
 }
 const newId = (old: string, salt: string) => { const h = createHash('sha256').update(salt + old).digest(); h[6] = (h[6]! & 15) | 64; h[8] = (h[8]! & 63) | 128; return h.toString('hex', 0, 16).replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5') };
 
