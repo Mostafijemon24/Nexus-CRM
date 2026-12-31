@@ -84,27 +84,27 @@ WAITS.answer = async (c: any) => {
 /* ---- Work at Meta that is not a message ---- */
 /** The other parts of this program that do it: their files and functions. They are loaded when they are needed. */
 export const OUTER = {
-  async answer(at: At, comment: string, text: string) { return await (await part('./social.ts', 'answerComment', 'Answering comments'))(at, comment, text) },
-  async private(at: At, comment: string, o: { text: string; auto: string }) { return await (await part('./social.ts', 'privateAnswer', 'Private answers to comments'))(at, comment, o) },
+  async answer(q: Q, at: At, o: { comment: string; text: string; auto: string }): Promise<{ id: string } | { why: string }> { return await (await part('./social.ts', 'answerComment', 'Answers to comments'))(q, at, o) },
+  async private(q: Q, at: At, o: { comment: string; text: string; auto: string }): Promise<{ id: string } | { why: string }> { return await (await part('./social.ts', 'privateAnswer', 'Private answers to comments'))(q, at, o) },
   async form(q: Q, at: At, o: { contact: string; form: string; text: string; auto: string; flow_id: string; step: string; run_id: string }): Promise<{ id: string } | { why: string }> { return await (await part('./forms.ts', 'sendForm', 'WhatsApp forms'))(q, at, o) },
 };
 async function part(file: string, name: string, what: string): Promise<(...a: any[]) => Promise<any>> { let m: any = null; try { m = await import(file) } catch (e: any) { if (e.code !== 'ERR_MODULE_NOT_FOUND') throw e } if (typeof m?.[name] !== 'function') throw new Fail(409, `${what} cannot be sent by this version of the program yet`); return m[name] }
 /** Hands the work over and rests until it is done. */
-async function job(c: Ctx, kind: 'block' | 'answer' | 'private', data: object, waits: string, done: string) {
+async function job(c: Ctx, data: object, waits: string, done: string) {
   const { q, at, r } = c, rest = (id: string) => ({ wait: { for: 'meta', job: id }, wake: new Date(Date.now() + 3600_000) });
   if (r.wait?.for === 'meta') { const j = await q.one('select status, error from meta_jobs where id = $1', [r.wait.job]); if (j?.status === 'Waiting' || j?.status === 'Working') return rest(r.wait.job); if (j?.status === 'Done') return said('Done', done); throw new Fail(409, j?.error || 'Meta could not do this') }
-  const id = (await q.one('insert into meta_jobs (agency_id, account_id, contact_id, run_id, kind, data) values ($1, $2, $3, $4, $5, $6) returning id', [at.agency, at.account, r.contact_id, r.id, kind, data]))!.id as string; return { ...said('Waiting', waits), ...rest(id) };
+  const id = (await q.one('insert into meta_jobs (agency_id, account_id, contact_id, run_id, kind, data) values ($1, $2, $3, $4, $5, $6) returning id', [at.agency, at.account, r.contact_id, r.id, 'block', data]))!.id as string; return { ...said('Waiting', waits), ...rest(id) };
 }
 /** The comment this is about: the one that started the automation, else the last one of this person. */
 const commentOf = (q: Q, r: any) => q.one(`select * from post_comments where contact_id = $1 and ((id::text = $2 or ext_id = $2) or ($2 = '' and at > now() - interval '7 days')) order by at desc limit 1`, [r.contact_id, String(r.data.comment || r.data.after_comment || '')]);
 async function comment(c: Ctx, kind: 'answer' | 'private') {
-  const text = merge(c.n.text, await c.v()).trim(), waits = 'Meta is asked to do this', done = kind === 'answer' ? 'Answered the comment' : 'Sent a private answer to the comment'; if (c.r.wait?.for === 'meta') return job(c, kind, {}, waits, done);
-  if (!text) return said('Skipped', 'The message was empty'); const x = await commentOf(c.q, c.r); if (!x) return said('Skipped', 'There is no comment of this person'); if (kind === 'private') { if (x.dm_at) return said('Skipped', 'This comment already got a private answer. Meta allows only one.'); if (+x.at < Date.now() - 7 * 86400_000) return said('Skipped', 'The comment is older than seven days. Meta allows no private answer any more.') }
-  return job(c, kind, { comment: x.id, text: text.slice(0, 1000) }, waits, done);
+  const { q, at, r } = c, text = merge(c.n.text, await c.v()).trim(); if (!text) return said('Skipped', 'The message was empty'); const x = await commentOf(q, r); if (!x) return said('Skipped', 'There is no comment of this person');
+  if (kind === 'private') { if (x.dm_at) return said('Skipped', 'This comment already got a private answer. Meta allows only one.'); if (+x.at < Date.now() - 7 * 86400_000) return said('Skipped', 'The comment is older than seven days. Meta allows no private answer any more.') }
+  const s = await OUTER[kind](q, at, { comment: x.id, text: text.slice(0, 1000), auto: 'Automation' }); return 'why' in s ? said('Skipped', s.why) : said('Done', kind === 'answer' ? 'Answered the comment' : 'Sent a private answer to the comment', {}, kind === 'private' ? s.id : null);
 }
 async function block(c: Ctx) {
-  const net: Net = isNet(c.n.net) ? c.n.net : 'WhatsApp', off = c.n.do === 'unblock', done = off ? `Unblocked on ${NAMES[net]}` : `Blocked on ${NAMES[net]}`, waits = 'Meta is asked to do this'; if (c.r.wait?.for === 'meta') return job(c, 'block', {}, waits, done);
-  if (!await c.q.one('select 1 from net_people where contact_id = $1 and channel = $2', [c.r.contact_id, net])) return said('Skipped', `This person has never written on ${NAMES[net]}`); return job(c, 'block', { net, off }, waits, done);
+  const net: Net = isNet(c.n.net) ? c.n.net : 'WhatsApp', off = c.n.do === 'unblock', done = off ? `Unblocked on ${NAMES[net]}` : `Blocked on ${NAMES[net]}`, waits = 'Meta is asked to do this'; if (c.r.wait?.for === 'meta') return job(c, {}, waits, done);
+  if (!await c.q.one('select 1 from net_people where contact_id = $1 and channel = $2', [c.r.contact_id, net])) return said('Skipped', `This person has never written on ${NAMES[net]}`); return job(c, { net, off }, waits, done);
 }
 async function blockNow(at: At, contact: string, d: { net: Net; off: boolean }) {
   const l = await tx({ scope: 'account', ...at }, async q => { const l = await q.all('select ours, theirs, phone from net_people where contact_id = $1 and channel = $2', [contact, d.net]), out: { token: string; via: string; theirs: string; phone: string | null }[] = []; for (const p of l) if (d.net === 'WhatsApp') out.push({ token: (await waToken(q)).token, via: p.ours, theirs: p.theirs, phone: p.phone }); else { const t = await pageToken(q, d.net, p.ours); out.push({ token: t.token, via: t.page.id, theirs: p.theirs, phone: null }) } return out });
@@ -118,7 +118,7 @@ export async function metaJobs() {
   const l = await tx({ scope: 'system' }, async q => { await q.all(`update meta_jobs set status = 'Failed', error = 'The connection broke while this was being done. Look at Facebook whether it worked.' where status = 'Working' and next_at < now()`); return await q.all(`with j as (select id from meta_jobs where status = 'Waiting' and next_at <= now() order by next_at limit 40 for update skip locked) update meta_jobs m set status = 'Working', tries = tries + 1, next_at = now() + interval '10 minutes' from j where m.id = j.id returning m.*`) });
   for (const j of l) {
     const at = { agency: j.agency_id, account: j.account_id }; let error: string | null = null, again = false;
-    try { if (j.kind === 'block') await blockNow(at, j.contact_id, j.data); else if (j.kind === 'answer') await OUTER.answer(at, j.data.comment, j.data.text); else await OUTER.private(at, j.data.comment, { text: j.data.text, auto: 'Automation' }) }
+    try { await blockNow(at, j.contact_id, j.data) }
     catch (e: any) { const known = e instanceof Fail || e.known; if (!known) console.error('meta work:', e.message); error = known ? String(e.message).slice(0, 300) : 'This did not work'; again = !!e.again && j.tries < 4 }
     await tx({ scope: 'account', ...at }, async q => { await q.all(`update meta_jobs set status = $2, error = $3, next_at = now() + $4 * interval '1 minute' where id = $1`, [j.id, !error ? 'Done' : again ? 'Waiting' : 'Failed', error, again ? [1, 5, 30][j.tries - 1] || 30 : 0]); if (!again) await q.all(`update workflow_runs set wake_at = now() where id = $1 and status = 'Active' and wait->>'job' = $2`, [j.run_id, j.id]) });
   } return l.length;

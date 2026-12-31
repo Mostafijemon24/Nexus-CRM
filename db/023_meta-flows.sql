@@ -12,7 +12,7 @@ create trigger selling after update on contacts for each row when ((new.no_email
 
 /* What an automation asks Meta to do that is not a message: blocking somebody, answering a comment. The person rests at the step until it is done. */
 create table meta_jobs (
-  id uuid primary key default gen_random_uuid(), agency_id uuid not null, account_id uuid not null, contact_id uuid not null, run_id uuid not null references workflow_runs on delete cascade, kind text not null check (kind in ('block', 'answer', 'private')), data jsonb not null default '{}',
+  id uuid primary key default gen_random_uuid(), agency_id uuid not null, account_id uuid not null, contact_id uuid not null, run_id uuid not null references workflow_runs on delete cascade, kind text not null check (kind in ('block')), data jsonb not null default '{}',
   status text not null default 'Waiting' check (status in ('Waiting', 'Working', 'Done', 'Failed')), tries int not null default 0, error text, next_at timestamptz not null default now(), at timestamptz not null default now(),
   foreign key (account_id, agency_id) references accounts (id, agency_id) on delete cascade, foreign key (contact_id, account_id) references contacts (id, account_id) on delete cascade);
 create index on meta_jobs (next_at) where status in ('Waiting', 'Working');
