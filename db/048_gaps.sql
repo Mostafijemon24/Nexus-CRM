@@ -92,9 +92,9 @@ select tenant('gp_follow', true), tenant('gp_views');
 /* What an agency tells its clients, and words to sort the clients by. */
 alter table accounts add column tags text[] not null default '{}';
 create table gp_news (
-  id uuid primary key default gen_random_uuid(), agency_id uuid not null references agencies on delete cascade, title text not null, body text, kind text not null default 'News' check (kind in ('News', 'Maintenance', 'Important')), url text, button text, tags text[] not null default '{}', admins boolean not null default false, from_at timestamptz not null default now(), until_at timestamptz, created_at timestamptz not null default now());
+  id uuid primary key default gen_random_uuid(), agency_id uuid not null references agencies on delete cascade, title text not null, body text, kind text not null default 'News' check (kind in ('News', 'Maintenance', 'Important')), url text, button text, tags text[] not null default '{}', admins boolean not null default false, from_at timestamptz not null default now(), until_at timestamptz, created_at timestamptz not null default now(), unique (id, agency_id));
 create index on gp_news (agency_id, from_at desc);
-create table gp_news_seen (news_id uuid not null references gp_news on delete cascade, agency_id uuid not null references agencies on delete cascade, user_id uuid not null references users on delete cascade, at timestamptz not null default now(), primary key (news_id, user_id));
+create table gp_news_seen (news_id uuid not null, agency_id uuid not null references agencies on delete cascade, user_id uuid not null references users on delete cascade, at timestamptz not null default now(), primary key (news_id, user_id), foreign key (news_id, agency_id) references gp_news (id, agency_id) on delete cascade);
 select agency_table('gp_news', true), agency_table('gp_news_seen');
 create policy mine on gp_news_seen using (app_scope() = 'account' and agency_id = app_agency());
 

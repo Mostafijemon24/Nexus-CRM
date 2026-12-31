@@ -123,6 +123,6 @@ test('no address gives, links or changes anything of another customer', { timeou
   // An admin of one account looks for the neighbour, the owner of the agency for the other agency. What somebody offers to everybody is there for everybody.
   const mine = x => !/\/market\b/.test(x); assert.deepEqual(found.filter(mine), []); found.length = 0;
   for (const [m, u] of doors.filter(d => ['PUT', 'POST', 'DELETE'].includes(d[0]))) { const inAgency = /^\/api\/agency\//.test(u); for (const v of inAgency ? [X] : [N, X]) { const who = v === N ? M : A.b; if (v === N && !/:acc.*:/.test(u)) continue; if (!inAgency) eq((await send(m, at(u, X.id, X.id), body(X.id))).status, 404, u); await send(m, at(u, v.id), body(v.id), who) } }
-  assert.deepEqual(found.filter(mine), []); const now = await all(state); // seo_keywords: "page" is a text there
-  assert.deepEqual(now.filter((x, i) => x.h !== before[i].h).map(x => x.t), []); assert.deepEqual((await all(links)).filter(x => x.t !== 'seo_keywords').map(x => x.t + ' ' + x.r.slice(0, 300)), []);
+  assert.deepEqual(found.filter(mine), []); const now = await all(state); // seo_keywords: "page" is a text there, gp_suppliers: "number" is one
+  assert.deepEqual(now.filter((x, i) => x.h !== before[i].h).map(x => x.t), []); assert.deepEqual((await all(links)).filter(x => !['seo_keywords', 'gp_suppliers'].includes(x.t)).map(x => x.t + ' ' + x.r.slice(0, 300)), []);
 });
