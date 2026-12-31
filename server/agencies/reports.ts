@@ -9,6 +9,7 @@ import { html, missing } from '../routes/public.ts';
 import { LANGS, langOf, t } from '../words.ts';
 import { agencyMail, langIn, page, sheet, SYS, whole } from './base.ts';
 import { bossesOf } from './guard.ts';
+import { fileName, pdfOn, titleOf, toPdf } from '../bits/pdf.ts';
 
 export type Numbers = { account_id: string; leads: number; booked: number; showed: number; calls: number; missed: number; msgs_in: number; msgs_out: number; failed: number; income: Record<string, number>; reply: number | null; last_at: string | null };
 const numbers = (q: Q, ag: string, a: string, b: string) => q.all<Numbers>('select * from agency_numbers($1, $2, $3)', [ag, a, b]);
@@ -25,15 +26,20 @@ export async function make(q: Q, ag: string, acc: string, month: string, again =
   const next = monthOf(new Date(month + 'T00:00:00Z'), -1), before = monthOf(new Date(month + 'T00:00:00Z'), 1), data = { now: (await numbers(q, ag, month, next)).find(x => x.account_id === acc), was: (await numbers(q, ag, before, month)).find(x => x.account_id === acc) };
   return (await q.one(`insert into client_report_runs (agency_id, account_id, month, data) values ($1, $2, $3, $4) on conflict (account_id, month) do update set data = case when $5 then excluded.data else client_report_runs.data end returning *, month::text as month`, [ag, acc, month, data, again]))!;
 }
-async function sendOne(g: Agency, run: any, name: string, to: string[], lang: string) {
+/** The finished page of one month. */
+const paperOf = (q: Q, g: Agency, x: any, l: string) => sheet(q, g, { lang: l, title: `${t(l, 'Monthly report')} · ${x.name}`, body: reportBody(x, x.name, x.note, l) });
+/** The file for the email. Without it the email still has the link. */
+export const fileOf = async (html: () => Promise<string>) => { if (!pdfOn()) return []; try { const h = await html(); return [{ name: fileName(titleOf(h)), type: 'application/pdf', data: await toPdf(h) }] } catch (e) { console.error('pdf left out:', (e as Error).message); return [] } };
+async function sendOne(g: Agency, run: any, name: string, to: string[], lang: string, note: string | null = null) {
+  const files = await fileOf(() => tx(SYS, q => paperOf(q, g, { ...run, name, note }, lang)));
   const m = new Intl.DateTimeFormat(lang, { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(run.month)), errors: string[] = [], ok: string[] = [];
-  for (const x of to) { const e = await agencyMail(g, { to: x, subject: `${t(lang, 'Your monthly report')}: ${m}`, text: `${t(lang, 'Here is what happened in your account last month.')}\n${name}, ${m}\n\n${urlFor(agencyHost(g))}/client-report/${run.code}\n\n${g.name}` }); if (e) errors.push(e); else ok.push(x) }
+  for (const x of to) { const e = await agencyMail(g, { to: x, subject: `${t(lang, 'Your monthly report')}: ${m}`, text: `${t(lang, 'Here is what happened in your account last month.')}\n${name}, ${m}\n\n${urlFor(agencyHost(g))}/client-report/${run.code}\n\n${g.name}`, files }); if (e) errors.push(e); else ok.push(x) }
   await tx(SYS, q => q.all('update client_report_runs set sent_to = $2, sent_at = case when cardinality($2::text[]) > 0 then now() end, error = $3 where id = $1', [run.id, ok, errors[0] || null])); return errors[0] || null;
 }
 /** Once an hour: every client whose day has come and who has no report of last month yet. */
 export async function monthly(now = new Date()) {
   const month = monthOf(now, 1), l = await tx(SYS, q => q.all(`select c.*, a.name from client_reports c join accounts a on a.id = c.account_id and a.status = 'Active' where c.is_on and c.day <= $1 and not exists (select 1 from client_report_runs x where x.account_id = c.account_id and x.month = $2 and (x.sent_at is not null or x.created_at < now() - interval '5 days')) limit 500`, [now.getUTCDate(), month])); let n = 0;
-  for (const c of l) { const x = await tx(SYS, async q => { if (!(await q.one('select pg_try_advisory_xact_lock(hashtext($1)) as ok', ['client-report:' + c.account_id]))!.ok) return null; const run = await make(q, c.agency_id, c.account_id, month); if (run.sent_at) return null; return { run, g: (await q.one<Agency>('select * from agencies where id = $1', [c.agency_id]))! } }); if (x && x.g.status === 'Active' && !await sendOne(x.g, x.run, c.name, c.emails, langOf(c.lang))) n++ } return n;
+  for (const c of l) { const x = await tx(SYS, async q => { if (!(await q.one('select pg_try_advisory_xact_lock(hashtext($1)) as ok', ['client-report:' + c.account_id]))!.ok) return null; const run = await make(q, c.agency_id, c.account_id, month); if (run.sent_at) return null; return { run, g: (await q.one<Agency>('select * from agencies where id = $1', [c.agency_id]))! } }); if (x && x.g.status === 'Active' && !await sendOne(x.g, x.run, c.name, c.emails, langOf(c.lang), c.note)) n++ } return n;
 }
 /** Labs: on Mondays, which clients need attention. */
 export async function digest(now = new Date()) {
@@ -63,10 +69,10 @@ export default async function (app: FastifyInstance) {
   app.post(R + '/clients/:id/now', async r => {
     const c = await agency(r), a = await mine(c, (r.params as any).id), b = r.body as any, m = /^\d{4}-(0[1-9]|1[0-2])$/.test(b?.month || '') ? b.month + '-01' : monthOf(new Date(), 1); if (m > monthOf(new Date(), 0)) fail(400, 'This month has not begun yet', 'month'); await limit('client-report:' + c.agency.id, 100, 60);
     const x = await tx(c.scope, async q => ({ run: await make(q, c.agency.id, a.id, m, true), s: await q.one('select * from client_reports where account_id = $1', [a.id]) })), url = `${urlFor(agencyHost(c.agency))}/client-report/${x.run.code}`; if (!b?.send) return { url };
-    if (!x.s) return fail(409, 'Choose first who gets the report'); await limit('client-report-send:' + a.id, 3, 60); const e = await sendOne(c.agency, x.run, a.name, x.s.emails, langOf(x.s.lang)); if (e) return fail(502, e); return { url, sent: x.s.emails.length };
+    if (!x.s) return fail(409, 'Choose first who gets the report'); await limit('client-report-send:' + a.id, 3, 60); const e = await sendOne(c.agency, x.run, a.name, x.s.emails, langOf(x.s.lang), x.s.note); if (e) return fail(502, e); return { url, sent: x.s.emails.length };
   });
   app.get('/client-report/:code', async (r, p) => {
     const s = await site(r), code = String((r.params as any).code); if (s.kind !== 'agency' || s.agency.status !== 'Active' || !/^[0-9a-f]{36}$/.test(code)) return missing(p, langIn(r)); await limit('report:' + r.ip, 120, 10);
-    const h = await tx(SYS, async q => { const x = await q.one(`select x.*, x.month::text as month, a.name, c.note, c.lang from client_report_runs x join accounts a on a.id = x.account_id left join client_reports c on c.account_id = x.account_id where x.code = $1 and x.agency_id = $2`, [code, s.agency.id]); if (!x) return null; const l = langOf((r.query as any).lang || x.lang || langIn(r)); return await sheet(q, s.agency, { lang: l, title: `${t(l, 'Monthly report')} · ${x.name}`, body: reportBody(x, x.name, x.note, l) }) }); return h ? html(p, h) : missing(p, langIn(r));
+    const h = await tx(SYS, async q => { const x = await q.one(`select x.*, x.month::text as month, a.name, c.note, c.lang from client_report_runs x join accounts a on a.id = x.account_id left join client_reports c on c.account_id = x.account_id where x.code = $1 and x.agency_id = $2`, [code, s.agency.id]); if (!x) return null; const l = langOf((r.query as any).lang || x.lang || langIn(r)); return await paperOf(q, s.agency, x, l) }); return h ? html(p, h) : missing(p, langIn(r));
   });
 }

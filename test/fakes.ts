@@ -6,13 +6,17 @@ import { SMTPServer } from 'smtp-server';
 
 export const SID = 'AC' + 'a'.repeat(32), TOKEN = 'tw-token-1', PN = (n: number) => 'PN' + String(n).padStart(32, '0');
 export async function twilio(port = 0) {
-  const s = { sent: [] as any[], calls: [] as any[], numbers: new Map<string, any>(), apps: new Map<string, any>(), keys: new Set<string>(), recordings: new Map<string, Buffer>(), mode: '' as '' | 'down' | 'cut' | '21610' | 'busy', n: 0, url: '', slow: 0, auth: new Set<string>(), bill: { messages: [] as any[], calls: [] as any[], days: new Map<string, any[]>() } };
+  const s = { sent: [] as any[], calls: [] as any[], numbers: new Map<string, any>(), apps: new Map<string, any>(), keys: new Set<string>(), recordings: new Map<string, Buffer>(), mode: '' as '' | 'down' | 'cut' | '21610' | 'busy', n: 0, url: '', slow: 0, auth: new Set<string>(), /** Recordings that run, by where they belong. */ tapes: new Map<string, { sid: string; status: string }[]>(), rooms: [] as { sid: string; name: string; people: Map<string, any> }[], /** Called after a leg got new instructions. */ onLeg: null as null | ((leg: string, f: any) => void), bill: { messages: [] as any[], calls: [] as any[], days: new Map<string, any[]>() } };
   for (const [i, phone, o] of [[1, '+15125550140', {}], [2, '+15125550142', { sms_url: 'https://old.example/sms', voice_url: 'https://demo.twilio.com/welcome' }], [3, '+15125550199', { trunk_sid: 'TK1' }]] as const) s.numbers.set(PN(i), { sid: PN(i), phone_number: phone, friendly_name: ['Main line', 'Recall', 'Trunk'][i - 1], capabilities: { voice: true, sms: true, mms: true }, sms_url: '', sms_method: 'POST', voice_url: '', voice_method: 'POST', status_callback: '', trunk_sid: null, ...o });
   const h = createServer(async (q, r) => {
     let b = ''; for await (const x of q) b += x; const f = Object.fromEntries(new URLSearchParams(b)), u = new URL(q.url!, 'http://x'), p = u.pathname.replace(`/2010-04-01/Accounts/${SID}`, ''), json = (o: object, c = 200) => { r.writeHead(c, { 'content-type': 'application/json' }); r.end(JSON.stringify(o)) };
     s.auth.add(String(q.headers.authorization)); if (q.headers.authorization !== 'Basic ' + Buffer.from(`${SID}:${TOKEN}`).toString('base64')) return json({ code: 20003, message: 'Authenticate', status: 401 }, 401);
     if (p === '.json') return json({ sid: SID, friendly_name: 'Riverbend phones', status: 'active' });
     if (p === '/Applications.json') { const sid = 'AP' + ++s.n; s.apps.set(sid, f); return json({ sid }, 201) } if (p === '/Keys.json') { const sid = 'SK' + ++s.n; s.keys.add(sid); return json({ sid, secret: 'key-secret-1' }, 201) }
+    // Rooms (conferences) and the recordings of a running call
+    if (p === '/Conferences.json') return json({ conferences: s.rooms.filter(x => x.name === u.searchParams.get('FriendlyName')).map(x => ({ sid: x.sid, friendly_name: x.name, status: 'in-progress' })) });
+    const cf = /^\/Conferences\/(\w+)\/Participants(?:\/(\w+))?\.json$/.exec(p); if (cf) { const x = s.rooms.find(x => x.sid === cf[1]); if (!x || cf[2] && !x.people.has(cf[2])) return json({ code: 20404, message: 'Not found' }, 404); s.calls.push({ room: x.sid, leg: cf[2], how: q.method, ...f }); if (!cf[2]) { const sid = 'CAhelp' + ++s.n; x.people.set(sid, f); return json({ call_sid: sid, conference_sid: x.sid }, 201) } if (q.method === 'DELETE') { x.people.delete(cf[2]); r.writeHead(204); return r.end() } Object.assign(x.people.get(cf[2]), f); return json({ call_sid: cf[2] }) }
+    const tp = /^\/((?:Calls|Conferences)\/\w+)\/Recordings(?:\/([\w.]+))?\.json$/.exec(p); if (tp && (q.method === 'GET' || tp[2])) { const l = s.tapes.get(tp[1]!) || []; if (q.method === 'GET') return json({ recordings: l }); const t = tp[2] === 'Twilio.CURRENT' ? l.find(x => x.status !== 'completed') : l.find(x => x.sid === tp[2]); if (!t || t.status === 'completed') return json({ code: 21220, message: 'Recording is not in progress' }, 404); t.status = f.Status!; s.calls.push({ tape: t.sid, ...f }); return json(t) }
     if (q.method === 'DELETE') { const i = p.split('/').pop()!.replace('.json', ''); s.apps.delete(i); s.keys.delete(i); s.recordings.delete(i); r.writeHead(204); return r.end() }
     if (p === '/IncomingPhoneNumbers.json') return json({ incoming_phone_numbers: [...s.numbers.values()] });
     let m = /^\/IncomingPhoneNumbers\/(\w+)\.json$/.exec(p); if (m) { const n = s.numbers.get(m[1]!); if (!n) return json({ code: 20404, message: 'Not found' }, 404); for (const [k, v] of Object.entries(f)) n[k.replace(/[A-Z]/g, (c, i) => (i ? '_' : '') + c.toLowerCase())] = v; return json(n) }
@@ -24,8 +28,8 @@ export async function twilio(port = 0) {
       if (s.slow) await new Promise(ok => setTimeout(ok, s.slow)); if (s.mode === 'down') return json({ message: 'Service unavailable' }, 503); if (s.mode === 'cut') { s.sent.push(f); return q.socket.destroy() } if (s.mode === '21610') return json({ code: 21610, message: 'Attempt to send to unsubscribed recipient', status: 400 }, 400);
       const sid = 'SM' + String(++s.n).padStart(6, '0'); s.sent.push({ ...f, sid }); return json({ sid, status: 'queued', num_segments: '1' }, 201);
     }
-    if (p === '/Calls.json') { const sid = 'CA' + String(++s.n).padStart(6, '0'); s.calls.push({ sid, made: true, ...f }); return json({ sid, status: 'queued' }, 201) } if (/^\/Calls\/\w+\/Recordings\.json$/.test(p)) { s.calls.push({ rec: true, ...f }); return json({ sid: 'RE' + ++s.n }, 201) }
-    m = /^\/Calls\/(\w+)\.json$/.exec(p); if (m) { s.calls.push({ sid: m[1], ...f }); return json({ sid: m[1] }) }
+    if (p === '/Calls.json') { const sid = 'CA' + String(++s.n).padStart(6, '0'); s.calls.push({ sid, made: true, ...f }); return json({ sid, status: 'queued' }, 201) } if (/^\/Calls\/\w+\/Recordings\.json$/.test(p)) { s.calls.push({ rec: true, leg: p.split('/')[2], ...f }); const sid = 'RE' + ++s.n, w = p.slice(1).replace('/Recordings.json', ''); s.tapes.set(w, [...s.tapes.get(w) || [], { sid, status: 'in-progress' }]); return json({ sid }, 201) }
+    m = /^\/Calls\/(\w+)\.json$/.exec(p); if (m) { s.calls.push({ sid: m[1], ...f }); s.onLeg?.(m[1]!, f); return json({ sid: m[1] }) }
     m = /^\/Recordings\/(\w+)\.mp3$/.exec(p); if (m && s.recordings.has(m[1]!)) { const d = s.recordings.get(m[1]!)!, g = /^bytes=(\d+)-(\d*)$/.exec(String(q.headers.range || '')); if (g) { const e = Math.min(Number(g[2] || d.length - 1), d.length - 1); r.writeHead(206, { 'content-type': 'audio/mpeg', 'accept-ranges': 'bytes', 'content-range': `bytes ${g[1]}-${e}/${d.length}`, 'content-length': e - Number(g[1]) + 1 }); return r.end(d.subarray(Number(g[1]), e + 1)) } r.writeHead(200, { 'content-type': 'audio/mpeg', 'accept-ranges': 'bytes', 'content-length': d.length }); return r.end(d) }
     if (p === '/Media/1') { r.writeHead(200, { 'content-type': 'image/png' }); return r.end(PNG) } json({ code: 20404, message: 'Not found' }, 404);
   });
@@ -154,7 +158,7 @@ export async function outFake(port = 0) {
   }) });
   await new Promise<void>(ok => s.listen(port, '127.0.0.1', ok)); s.unref();
   /** answer(/^GET www.googleapis.com\/calendar/, a => ({ items: [] })). The newest one that fits wins. Return { status, json } for an error. */
-  return { url: `http://127.0.0.1:${(s.address() as any).port}`, log, answer: (x: RegExp, f: (a: Ask) => any) => { on.push([x, f]) }, close: () => s.close() };
+  return { server: s, url: `http://127.0.0.1:${(s.address() as any).port}`, log, answer: (x: RegExp, f: (a: Ask) => any) => { on.push([x, f]) }, close: () => s.close() };
 }
 
 /** Meta as WhatsApp, Messenger and Instagram see it. Give it the outFake; it answers for graph.facebook.com and keeps what was sent. news() signs a delivery like Meta does. */

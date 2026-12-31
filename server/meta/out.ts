@@ -4,21 +4,24 @@ import { merge, values, type Home } from '../fill.ts';
 import { clean, fileLink, queue, type At, type NewFile } from '../talk.ts';
 import { CLOSED, freeNow, humanNow, isNet, NETS, pageToken, waToken, wayTo, type Net, type Way } from './base.ts';
 import { graph, MetaError } from './graph.ts';
+import { sendTik, TK_MOST } from '../adsx/tiktok-out.ts';
 
 /** What can stand in messages.extra of something we send. to: the ID there of the message this one answers. */
 export type Extra = {
+  /** a login code, sealed, until the message is sent */ hide?: string;
   buttons?: { id: string; title: string }[]; list?: { button: string; rows: { id: string; title: string; about?: string }[] }; link?: { title: string; url: string }; head?: string; foot?: string;
   template?: { id: string; name: string; lang: string; named?: boolean; values: Record<string, string>; asset?: string | null; media?: string | null; place?: { name: string; address: string; lat: string; lng: string } | null };
   flow?: { id: string; button: string; token: string }; ask?: 'call' | 'place' | 'phone'; react?: { emoji: string; to: string };
   /** The answer to a comment that goes into the inbox of the person. */ comment?: string; [k: string]: unknown;
 };
-export const MAXLEN: Record<Net, number> = { WhatsApp: 4096, Facebook: 2000, Instagram: 1000 };
+export const MAXLEN: Record<Net, number> = { WhatsApp: 4096, Facebook: 2000, Instagram: 1000, TikTok: 6000 };
 const up = (v: unknown) => String(v || '').toUpperCase(), cut = (s: string, n: number) => clean(s, n * 4).trim().slice(0, n);
 /** What a network takes: the type it calls a file, and how big it may be. Null: it does not take it. */
 export function fileAs(net: Net, type: string, size: number): { as: string; why?: string } {
   const t = type.toLowerCase().split(';')[0]!, img = /^image\/(jpeg|png|webp)$/.test(t), mb = size / 1048576, too = (n: number) => mb > n ? `Files of this kind may have ${n} MB here` : undefined;
   if (net === 'WhatsApp') return img ? { as: 'image', why: too(5) } : /^video\/(mp4|3gpp)$/.test(t) ? { as: 'video', why: too(16) } : /^audio\/(aac|amr|mpeg|mp4|ogg)$/.test(t) ? { as: 'audio', why: too(16) } : { as: 'document', why: too(100) };
   if (net === 'Instagram') return /^image\/(jpeg|png)$/.test(t) ? { as: 'image', why: too(8) } : t.startsWith('video/') ? { as: 'video', why: too(25) } : t.startsWith('audio/') ? { as: 'audio', why: too(25) } : t === 'application/pdf' ? { as: 'file', why: too(25) } : { as: 'file', why: 'Instagram only takes pictures, videos, sound and PDF files' };
+  if (net === 'TikTok') return { as: 'image', why: /^image\/(jpeg|png)$/.test(t) ? too(3) : 'TikTok only takes JPG and PNG pictures' };
   return { as: t.startsWith('image/') ? 'image' : t.startsWith('video/') ? 'video' : t.startsWith('audio/') ? 'audio' : 'file', why: too(25) };
 }
 
@@ -27,6 +30,7 @@ export type Send = { contact: string; net: Net; body?: string; extra?: Extra; fi
 export async function queueNet(q: Q, at: At, m: Send): Promise<{ id: string } | { why: string }> {
   const w = m.way || await wayTo(q, m.contact, m.net, m.ours); if ('why' in w) return w; const x = m.extra || {}, body = String(m.body || '').trim();
   if (!x.template && !x.comment && !m.when && !freeNow(w) && !(m.user && humanNow(m.net, w))) return { why: CLOSED[m.net] };
+  if (m.net === 'TikTok' && (await q.one(`select count(*)::int as n from messages where contact_id = $1 and channel = 'TikTok' and ours = $2 and is_out and status in ('Scheduled', 'Waiting', 'Sending', 'Sent', 'Delivered') and at > $3`, [m.contact, w.ours, w.in_at]))!.n + (m.files?.length || 0) + (body ? 1 : 0) > TK_MOST) return { why: `TikTok allows ${TK_MOST} messages after each message of a person. You can write again as soon as this person writes.` };
   if (body.length > (x.buttons || x.link ? 1024 : MAXLEN[m.net]) || (m.net === 'Instagram' && Buffer.byteLength(body) > 1000)) return { why: `A message on this channel may have ${(x.buttons || x.link ? 1024 : MAXLEN[m.net]).toLocaleString('en-US')} characters` };
   for (const f of m.files || []) { const a = fileAs(m.net, f.type, f.data.length); if (a.why) return { why: a.why } }
   const base = { contact: m.contact, channel: m.net, ours: w.ours, theirs: w.theirs, user: m.user, auto: m.auto, when: m.when, bulk: m.bulk, quiet: m.quiet, flow_id: m.flow_id, step: m.step, run_id: m.run_id, campaign_id: m.campaign_id, variant: m.variant, reply: m.reply }, files = m.files || [];
@@ -47,7 +51,7 @@ export function varsOf(parts: any[]): { key: string; name: string; example: stri
 }
 /** The words that somebody sees, for our own list of messages. */
 export function wordsOf(parts: any[], v: Record<string, string>) { const f = (p: any) => String(p.text || '').replace(/\{\{\s*(\w+)\s*\}\}/g, (m, n) => v[`${String(p.type).toLowerCase()}.${n}`] ?? m), g = (t: string) => parts.find(p => String(p.type).toUpperCase() === t), h = g('HEADER'), b = g('BODY'), o = g('FOOTER'); return [h?.text && f(h), b && f(b), o?.text].filter(Boolean).join('\n\n') }
-export type TemplateSend = Omit<Send, 'net' | 'body' | 'extra'> & { template: string; values?: Record<string, string>; data?: any; /** the number to use when the person has not written to another one of ours */ prefer?: string | null; home?: Home; /** more names that can stand in the values */ own?: Record<string, string> };
+export type TemplateSend = Omit<Send, 'net' | 'body' | 'extra'> & { template: string; values?: Record<string, string>; data?: any; /** the number to use when the person has not written to another one of ours */ prefer?: string | null; home?: Home; /** a code that only the person sees */ hide?: string; /** more names that can stand in the values */ own?: Record<string, string> };
 /** An approved template to one person, with the names and dates filled in. Works at any time. */
 export async function queueTemplate(q: Q, at: At, m: TemplateSend): Promise<{ id: string } | { why: string }> {
   const t = await q.one('select * from wa_templates where id = $1', [m.template]); if (!t) return { why: 'This template is gone' }; if (t.status !== 'APPROVED') return { why: 'WhatsApp has not approved this template' };
@@ -58,7 +62,7 @@ export async function queueTemplate(q: Q, at: At, m: TemplateSend): Promise<{ id
   const head = t.parts.find((p: any) => String(p.type).toUpperCase() === 'HEADER'), media = head && ['IMAGE', 'VIDEO', 'DOCUMENT'].includes(String(head.format).toUpperCase()) ? String(head.format).toLowerCase() : null; if (media && !t.asset_id) return { why: 'Choose the picture of this template first' }; if (up(head?.format) === 'LOCATION' && !t.place) return { why: 'Choose the place of this template first' };
   // The answer to a form names only this token, so it is the number of our own form.
   const open = (t.parts.find((p: any) => up(p.type) === 'BUTTONS')?.buttons || []).find((b: any) => up(b.type) === 'FLOW'), form = open ? (await q.one('select id from wa_flows where ext_id = $1', [String(open.flow_id)]))?.id || null : null;
-  return await queueNet(q, at, { ...m, net: 'WhatsApp', way: w, files: [], body: wordsOf(t.parts, got), extra: { template: { id: t.id, name: t.name, lang: t.lang, named: vars.some(x => x.key.split('.')[0] !== 'button' && !/^\d+$/.test(x.name)), values: got, asset: t.asset_id, media, ...(up(head?.format) === 'LOCATION' ? { place: t.place } : {}) }, ...(form ? { token: form } : {}), buttons: (t.parts.find((p: any) => String(p.type).toUpperCase() === 'BUTTONS')?.buttons || []).map((b: any, i: number) => ({ id: String(i), title: b.text || b.type })) } });
+  return await queueNet(q, at, { ...m, net: 'WhatsApp', way: w, files: [], body: wordsOf(t.parts, got), extra: { template: { id: t.id, name: t.name, lang: t.lang, named: vars.some(x => x.key.split('.')[0] !== 'button' && !/^\d+$/.test(x.name)), values: got, asset: t.asset_id, media, ...(up(head?.format) === 'LOCATION' ? { place: t.place } : {}) }, ...(form ? { token: form } : {}), ...(m.hide ? { hide: m.hide } : {}), buttons: (t.parts.find((p: any) => String(p.type).toUpperCase() === 'BUTTONS')?.buttons || []).map((b: any, i: number) => ({ id: String(i), title: b.text || b.type })) } });
 }
 
 /* ---- The requests ---- */
@@ -89,6 +93,7 @@ export function dmBody(net: Net, m: { body: string; extra: Extra | null; user_id
 /** What has to be read from the database before sending: with the tokens. Runs in the scope of the account. */
 export async function readyNet(q: Q, at: At, m: any): Promise<{ way: any; token: string; via: string; parts: any[]; asset: File | null }> {
   const net = m.channel as Net, x = (m.extra || {}) as Extra, way = await q.one('select * from net_people where contact_id = $1 and channel = $2 and ours = $3 order by theirs = $4 desc limit 1', [m.contact_id, net, m.ours, m.theirs]);
+  if (net === 'TikTok') return { way, token: '', via: m.ours, parts: [], asset: null };
   if (net !== 'WhatsApp') { const p = await pageToken(q, net, m.ours); return { way, token: p.token, via: p.page.id, parts: [], asset: null } }
   const { token } = await waToken(q); if (!await q.one('select 1 from wa_numbers where ext_id = $1', [m.ours])) throw new MetaError('This WhatsApp number is not connected any more');
   return { way, token, via: m.ours, parts: x.template ? (await q.one('select parts from wa_templates where id = $1', [x.template.id]))?.parts || [] : [], asset: x.template?.asset ? await q.one<any>('select id, name, type, data from assets where id = $1', [x.template.asset]) : null };
@@ -97,6 +102,7 @@ export async function readyNet(q: Q, at: At, m: any): Promise<{ way: any; token:
 export async function sendNet(at: At, m: any, r: Awaited<ReturnType<typeof readyNet>>, files: File[]): Promise<{ provider: string }> {
   const net = m.channel as Net, x = (m.extra || {}) as Extra, free = !!r.way && freeNow(r.way);
   if (!x.template && !x.comment && !free && !(m.user_id && r.way && humanNow(net, r.way))) throw new MetaError(CLOSED[net]);
+  if (net === 'TikTok') { if (x.react) throw new MetaError('TikTok does not offer this'); return await sendTik(at, m, r.way?.talk || null, files) }
   if (net !== 'WhatsApp') {
     if (x.react) return { provider: `react:${m.id}:${(await graph(r.token, `${r.via}/messages`, { json: { recipient: { id: m.theirs }, sender_action: x.react.emoji ? 'react' : 'unreact', payload: { message_id: x.react.to, ...(x.react.emoji ? { reaction: 'love' } : {}) } } }))?.recipient_id || ''}` };
     const f = files[0], a = await graph(r.token, `${r.via}/messages`, { json: { recipient: x.comment ? { comment_id: x.comment } : { id: m.theirs }, ...dmBody(net, m, free, f ? { as: fileAs(net, f.type, 0).as, url: fileLink(at, f.id) } : undefined) }, ms: 60_000 });
@@ -112,6 +118,7 @@ export async function sendNet(at: At, m: any, r: Awaited<ReturnType<typeof ready
 }
 /** Meta said no. What this means for the next messages is remembered. */
 export async function refused(q: Q, m: any, code: number, error: string | null) {
+  if (m.channel === 'TikTok') { if ([40102, 40104, 40105].includes(code)) await q.all(`update channels set error = $1 where kind = 'tiktok'`, [error]); return }
   if (code === 131050) await q.all('update net_people set no_ads = true where contact_id = $1 and channel = $2', [m.contact_id, m.channel]);
   if (code === 131047 || (code === 10 && m.channel !== 'WhatsApp')) await q.all('update net_people set until = least(until, now()) where contact_id = $1 and channel = $2 and ours = $3', [m.contact_id, m.channel, m.ours]);
   if (code === 132015 || code === 132016) await q.all('update wa_templates set status = $2 where id = $1', [m.extra?.template?.id || null, code === 132015 ? 'PAUSED' : 'DISABLED']);
@@ -126,7 +133,7 @@ export async function react(at: At, message: string, emoji: string) {
 }
 /** What the composer has to know about one person: which of these channels work, until when, and the approved templates. */
 export async function netsOf(q: Q, contact: string) {
-  const on = await q.all('select kind, config from channels where kind in (\'whatsapp\', \'meta\')'), have = NETS.filter(n => n === 'WhatsApp' ? on.some(c => c.kind === 'whatsapp') : on.some(c => c.kind === 'meta' && c.config.pages?.some((p: any) => p.on && (n === 'Facebook' || p.ig)))), l = [];
+  const on = await q.all('select kind, config from channels where kind in (\'whatsapp\', \'meta\', \'tiktok\')'), have = NETS.filter(n => n === 'WhatsApp' ? on.some(c => c.kind === 'whatsapp') : n === 'TikTok' ? on.some(c => c.kind === 'tiktok') : on.some(c => c.kind === 'meta' && c.config.pages?.some((p: any) => p.on && (n === 'Facebook' || p.ig)))), l = [];
   for (const n of have) { const w = await wayTo(q, contact, n), ok = !('why' in w); l.push({ ch: n, why: ok ? null : w.why, free: ok && freeNow(w), human: ok && humanNow(n, w), until: ok ? w.until : null, ours: ok ? w.ours : null, phone: ok ? w.phone : null, no_ads: ok && w.no_ads, max: MAXLEN[n] }) }
   const t = have.includes('WhatsApp') ? (await q.all(`select id, name, lang, kind, parts, fills, asset_id from wa_templates where status = 'APPROVED' order by name, lang`)).map(x => ({ id: x.id, name: x.name, lang: x.lang, kind: x.kind, text: wordsOf(x.parts, {}), vars: varsOf(x.parts), fills: x.fills })) : [];
   return { list: l, templates: t, numbers: have.includes('WhatsApp') ? await q.all('select ext_id as id, phone, name, is_main from wa_numbers order by is_main desc, created_at') : [] };

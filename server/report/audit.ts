@@ -10,6 +10,7 @@ import { at } from '../crud.ts';
 import { html, missing } from '../routes/public.ts';
 import { t } from '../words.ts';
 import { sheet } from './own.ts';
+import { lookOf } from '../pay/pages.ts';
 
 /** got: 0 to 1. val: what was found, a number or a text that is not translated. */
 export type Check = { a: string; n: string; got: number; pts: number; val?: string; todo: string; go?: string };
@@ -55,7 +56,7 @@ export async function run(a: At, name: string, profile: any) {
 const level = (n: number) => n >= 80 ? 'ok' : n >= 50 ? 'mid' : 'bad', open_ = (d: Doc) => d.checks.filter(c => c.got < .8).sort((x, y) => y.pts * (1 - y.got) - x.pts * (1 - x.got));
 export async function auditPage(q: Q, a: At, x: any) {
   const h = await homeOf(q, a), l = h.lang, T = (s: string) => esc(t(l, s)), d = x.doc as Doc, day = new Intl.DateTimeFormat(locale(l), { dateStyle: 'long', timeZone: h.timezone }).format(new Date(x.created_at));
-  return sheet(h, t(l, 'Marketing audit'), day, `<div class="g"><section><h2>${T('Score')}</h2><p class="big">${x.score} / 100</p>${d.url ? `<p class="mut">${esc(d.url)}</p>` : ''}</section><section><h2>${T('By area')}</h2><div class="b">${d.areas.map(([n, v]) => `<span>${T(n)}</span><i style="width:${v}%"></i><b>${v}</b>`).join('')}</div></section><section class="wide"><h2>${T('What to do next')}</h2>${open_(d).length ? `<ol>${open_(d).slice(0, 12).map(c => `<li style="margin-bottom:8px"><b>${T(c.n)}</b>${c.val ? ` <span class="mut">${esc(c.val)}</span>` : ''}<br>${T(c.todo)}</li>`).join('')}</ol>` : `<p>${T('Everything that was checked is fine.')}</p>`}</section><section class="wide"><h2>${T('Everything that was checked')}</h2><table><tbody>${d.checks.map(c => `<tr><td>${T(c.n)}</td><td class="mut">${esc(c.val || '')}</td><td class="r"><span class="k ${level(c.got * 100)}">${T(c.got >= .8 ? 'Good' : c.got > 0 ? 'Could be better' : 'Missing')}</span></td></tr>`).join('')}</tbody></table></section></div>`);
+  return sheet(await lookOf(q, a), t(l, 'Marketing audit'), day, `<div class="g"><section><h2>${T('Score')}</h2><p class="big">${x.score} / 100</p>${d.url ? `<p class="mut">${esc(d.url)}</p>` : ''}</section><section><h2>${T('By area')}</h2><div class="b">${d.areas.map(([n, v]) => `<span>${T(n)}</span><i style="width:${v}%"></i><b>${v}</b>`).join('')}</div></section><section class="wide"><h2>${T('What to do next')}</h2>${open_(d).length ? `<ol>${open_(d).slice(0, 12).map(c => `<li style="margin-bottom:8px"><b>${T(c.n)}</b>${c.val ? ` <span class="mut">${esc(c.val)}</span>` : ''}<br>${T(c.todo)}</li>`).join('')}</ol>` : `<p>${T('Everything that was checked is fine.')}</p>`}</section><section class="wide"><h2>${T('Everything that was checked')}</h2><table><tbody>${d.checks.map(c => `<tr><td>${T(c.n)}</td><td class="mut">${esc(c.val || '')}</td><td class="r"><span class="k ${level(c.got * 100)}">${T(c.got >= .8 ? 'Good' : c.got > 0 ? 'Could be better' : 'Missing')}</span></td></tr>`).join('')}</tbody></table></section></div>`);
 }
 export default async function (app: FastifyInstance) {
   const B = '/api/accounts/:acc/report/audits', team = async (r: any, need: 'any' | 'admin' = 'any') => { const c = await account(r, need); if (c.onlyMine) fail(403, 'You do not have access to this'); return c };

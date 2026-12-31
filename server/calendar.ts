@@ -22,12 +22,13 @@ export async function slots(q: Q, c: Calendar, zone: string, from: string, to: s
     : `(select count(*) from appointments a where a.calendar_id = $10 and a.starts_at = s.at and a.status <> 'Cancelled' and a.id is distinct from $9::uuid) < $11::int and not exists (select 1 from unnest($8::uuid[]) p where ${BUSY('p')} and (x.appointment_id is null or x.appointment_id not in (select a.id from appointments a where a.calendar_id = $10 and a.starts_at = s.at))))`;
   const rows = await q.all<{ at: Date }>(`with b as materialized ( -- first only what these people have in these days, then compare
       select user_id, appointment_id, busy from appointment_people where user_id = any($8::uuid[]) and active and appointment_id is distinct from $9::uuid and busy && tstzrange(($1::date - 2)::timestamptz, ($2::date + 3)::timestamptz)
-      union all select user_id, null, busy from outside_events where user_id = any($8::uuid[]) and busy && tstzrange(($1::date - 2)::timestamptz, ($2::date + 3)::timestamptz)), -- and their calendar at Google or Microsoft
+      union all select user_id, null, busy from outside_events where user_id = any($8::uuid[]) and busy && tstzrange(($1::date - 2)::timestamptz, ($2::date + 3)::timestamptz) -- and their calendar at Google or Microsoft
+      union all select p, null, tstzrange(now(), pf_gone(k.account_id, p)) from unnest($8::uuid[]) p, calendars k where k.id = $10 and pf_gone(k.account_id, p) is not null and pf_acts(k.account_id, 'away')), -- and who is away by their profile
     s as (
       select distinct (d + (h->>0)::time + n * $5 * interval '1 minute') at time zone $3 as at
       from generate_series($1::date::timestamp, $2::date::timestamp, interval '1 day') d, jsonb_array_elements($12::jsonb -> extract(isodow from d)::int::text) h,
         generate_series(0, floor((extract(epoch from (h->>1)::time - (h->>0)::time) / 60 - $4::int) / $5::int)::int) n
-      where not (d::date = any($13::date[])))
+      where not (d::date = any($13::date[])) and not pf_shut((select account_id from calendars where id = $10), d::date, 'days'))
     select s.at from s where s.at > now() + $14 * interval '1 minute' and s.at < now() + $15 * interval '1 day' and ($10::uuid is not null) and ($11::int > 0) and ${free} order by 1 limit 3000`,
   [from, to, zone, c.minutes, c.step, c.before_min, c.after_min, people, o.except || null, c.id, c.seats, JSON.stringify(c.hours), c.closed, o.rules ? c.notice_min : 0, o.rules ? c.ahead_days : 5000]);
   return rows.map(r => r.at);
@@ -48,7 +49,7 @@ async function reserve(q: Q, a: { id: string; agency: string; account: string; s
     if (who) people = [who];
     else {
       // The person who has had the fewest bookings here in the last 30 days goes first.
-      const free = await q.all<{ p: string }>(`select p from unnest($1::uuid[]) p where not exists (select 1 from appointment_people x where x.user_id = p and x.active and x.appointment_id <> $2 and x.busy && tstzrange($3::timestamptz - $5 * interval '1 minute', $4::timestamptz + $6 * interval '1 minute')) and not exists (select 1 from outside_events o where o.user_id = p and o.busy && tstzrange($3::timestamptz - $5 * interval '1 minute', $4::timestamptz + $6 * interval '1 minute')) order by p = any($8::uuid[]) desc, (select count(*) from appointment_people y join appointments b on b.id = y.appointment_id where y.user_id = p and y.active and b.calendar_id = $7 and b.created_at > now() - interval '30 days'), random() limit 1`, [people, a.id, a.starts, a.ends, c.before_min, c.after_min, c.id, prefer]);
+      const free = await q.all<{ p: string }>(`select p from unnest($1::uuid[]) p where not exists (select 1 from appointment_people x where x.user_id = p and x.active and x.appointment_id <> $2 and x.busy && tstzrange($3::timestamptz - $5 * interval '1 minute', $4::timestamptz + $6 * interval '1 minute')) and not exists (select 1 from outside_events o where o.user_id = p and o.busy && tstzrange($3::timestamptz - $5 * interval '1 minute', $4::timestamptz + $6 * interval '1 minute')) order by p = any($8::uuid[]) desc, pf_acts($9, 'away') and $3 < coalesce(pf_gone($9, p), '-infinity'), (select count(*) from appointment_people y join appointments b on b.id = y.appointment_id where y.user_id = p and y.active and b.calendar_id = $7 and b.created_at > now() - interval '30 days'), random() limit 1`, [people, a.id, a.starts, a.ends, c.before_min, c.after_min, c.id, prefer, a.account]);
       if (!free[0]) return fail(409, NOBODY); people = [free[0].p];
     }
   }

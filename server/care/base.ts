@@ -12,6 +12,7 @@ import { active, html, missing, placeOf } from '../routes/public.ts';
 import { ahead, because, type By, type Opt } from '../meta/touch.ts';
 import { channel, queue, type NewFile } from '../talk.ts';
 import { e164 } from '../twilio.ts';
+import { pick } from '../line/pools.ts';
 
 export const P = '/api/accounts/:acc/care';
 export const PRIO = ['Low', 'Medium', 'High', 'Urgent'] as const;
@@ -48,7 +49,7 @@ export const serve = (p: FastifyReply, f?: { name: string; type: string; data: B
 export async function write(q: Q, at: At, contact: string, way: By, o: Opt & { key: string; files?: NewFile[]; reply?: string | null; news?: boolean }): Promise<{ why?: string; message?: string }> {
   const z = await ahead(q, at, contact, way, o); if ('done' in z) return z.why ? { why: z.why } : { message: z.id }; const by = z.by, extra = because(way, z.why);
   const k = await q.one('select email, phone, no_sms, no_email from contacts where id = $1 and deleted_at is null', [contact]); if (!k) return { why: 'This contact was deleted' };
-  if (by === 'SMS') { const c = await channel(q, 'twilio'), n = await q.one('select phone from numbers where sms order by is_main desc, created_at limit 1'); if (!c || !n) return { why: 'Text messages are not connected' }; const to = e164(k.phone, c.config.dial); if (!to) return { why: 'This contact has no phone number' }; if (k.no_sms) return { why: 'This person has opted out of text messages' }; return { message: await queue(q, at, { contact, channel: 'SMS', body: (o.sms || o.text).slice(0, 1600), ours: n.phone, theirs: to, user: o.user, auto: o.auto, extra }) } }
+  if (by === 'SMS') { const c = await channel(q, 'twilio'), n = c && await pick(q, at, { kind: 'sms', use: 'automations', to: e164(k.phone, c.config.dial), contact, free: true }); if (!c || !n) return { why: 'Text messages are not connected' }; const to = e164(k.phone, c.config.dial); if (!to) return { why: 'This contact has no phone number' }; if (k.no_sms) return { why: 'This person has opted out of text messages' }; return { message: await queue(q, at, { contact, channel: 'SMS', body: (o.sms || o.text).slice(0, 1600), ours: n.phone, theirs: to, user: o.user, auto: o.auto, extra }) } }
   if (!k.email) return { why: 'This contact has no email address' }; if (k.no_email && o.news) return { why: 'This person does not want email' };
   const c = await channel(q, 'email'), subject = o.subject.replace(/[\r\n]+/g, ' ').slice(0, 300); if (c && !k.no_email) return { message: await queue(q, at, { contact, channel: 'Email', subject, body: o.text, ours: c.config.address, theirs: k.email, user: o.user, auto: o.auto, files: o.files, reply: o.reply, extra }) };
   const h = await homeOf(q, at); await deliver(q, at, 'mail', o.key, { to: k.email, from: h.name, reply: h.profile.email || undefined, subject, text: o.text }); return {};

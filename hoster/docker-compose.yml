@@ -1,0 +1,24 @@
+# For a server that carries only WordPress websites. The command from the CRM (WordPress hosting, Add server) puts everything here and fills in .env.
+name: nexus-wordpress
+x-log: &log { driver: json-file, options: { max-size: 10m, max-file: "5" } }
+services:
+  hoster:
+    build: .
+    image: nexus-hoster:local
+    restart: unless-stopped
+    environment: { HOSTER_KEY: "${HOSTER_KEY:?The key is missing. Run a new command from the CRM.}", HOSTER_ZONE: "${HOSTER_ZONE:?The address is missing}", HOSTER_TLS: "on", HOSTER_DB_MEMORY: "${HOSTER_DB_MEMORY:-1024}" }
+    volumes: ["/var/run/docker.sock:/var/run/docker.sock", "hoster:/data", "wpgate:/wpgate"]
+    networks: { wpfront: { aliases: [wh-hoster] } }
+    logging: *log
+  fence:
+    image: nexus-hoster:local
+    depends_on: [hoster]
+    restart: unless-stopped
+    command: ["./fence.sh"]
+    healthcheck: { disable: true }
+    network_mode: host
+    cap_drop: [ALL]
+    cap_add: [NET_ADMIN, NET_RAW]
+    logging: *log
+volumes: { hoster: {}, wpgate: { name: nexus_wpgate } }
+networks: { wpfront: { name: nexus_wpfront } }

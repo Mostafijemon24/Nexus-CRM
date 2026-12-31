@@ -1,4 +1,5 @@
 // Call menus: what callers hear and where each key takes them. One document is a set of blocks that point to each other.
+import { apart } from '../line/calls.ts';
 import type { FastifyInstance } from 'fastify';
 import { createHash } from 'node:crypto';
 import { sign, unsign } from '../crypto.ts';
@@ -85,7 +86,7 @@ export async function pressed(h: Hook, help: Help) {
   await log(h, menu.id, m, { b: h.z.b, k: key }); if (to) return go(h, menu, m, n, to, help); return t < (b.times || 1) ? go(h, menu, m, n, h.z.b!, help, '', t) : go(h, menu, m, n, b.none || '', help);
 }
 export async function rang(h: Hook, help: Help) {
-  const { m, menu, n, b } = await load(h, help);
+  const { m, menu, n, b } = await load(h, help), other = await apart(h as any, m); if (other) return other;
   if (h.b.DialCallStatus === 'completed') { await h.q.all(`update messages set status = 'Answered', seconds = coalesce(seconds, 0) + $2 where id = $1 and status in ('Ringing', 'In progress')`, [m.id, Math.max(0, Math.round(Number(h.b.DialCallDuration)) || 0)]); return twiml(el('Hangup')) }
   if (h.b.CallStatus === 'completed' || h.b.CallStatus === 'canceled') { if (m.status === 'Ringing') await help.missed(h, m, 'Missed'); return twiml() } if (!menu || !b) return twiml(el('Hangup')); return go(h, menu, m, n, b.to || '', help);
 }

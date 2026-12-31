@@ -9,7 +9,7 @@ import { queue, say, type At } from '../talk.ts';
 import { answer, context, inHours, situation, tellPeople, type Line } from './agent.ts';
 import { AiError } from './client.ts';
 
-const SYS = { scope: 'system' } as const, NONE = '00000000-0000-0000-0000-000000000000', KEY = { SMS: 'sms', Email: 'email', Chat: 'chat', WhatsApp: 'wa', Facebook: 'fb', Instagram: 'ig' } as const;
+const SYS = { scope: 'system' } as const, NONE = '00000000-0000-0000-0000-000000000000', KEY = { SMS: 'sms', Email: 'email', Chat: 'chat', WhatsApp: 'wa', Facebook: 'fb', Instagram: 'ig', TikTok: 'tk' } as const;
 type Ch = keyof typeof KEY;
 export const agentOn = (q: Q, ch: Ch) => q.one(`select id, name, live from ai_agents where kind = 'chat' and is_on and deleted_at is null and (live->'on'->>$1)::boolean order by created_at limit 1`, [KEY[ch]]);
 
@@ -17,7 +17,7 @@ export const agentOn = (q: Q, ch: Ch) => q.one(`select id, name, live from ai_ag
 export async function heard(q: Q, at: At, m: { contact: string; channel: Ch; visitor?: string | null; ours?: string | null; theirs?: string | null; reply?: string | null; subject?: string | null }): Promise<string | null> {
   const a = await agentOn(q, m.channel); if (!a) return null; const d = a.live, wait = m.channel === 'Chat' ? 1 : m.channel === 'Email' ? Math.max(30, d.limits.wait) : d.limits.wait;
   const t = (await q.one(`insert into ai_talks (agency_id, account_id, agent_id, contact_id, channel, visitor_id) values ($1, $2, $3, $4, $5, $6) on conflict (contact_id, channel, coalesce(visitor_id, '${NONE}')) where channel <> 'Call' do update set agent_id = excluded.agent_id returning *, updated_at < now() - interval '24 hours' as old`, [at.agency, at.account, a.id, m.contact, m.channel, m.visitor || null]))!;
-  const back = t.status !== 'On' && t.status !== 'Off' && t.resume_at && +t.resume_at <= Date.now(), on = t.status === 'On' || back, go = on && await inHours(q, at, d.hours);
+  const back = t.status !== 'On' && t.status !== 'Off' && t.resume_at && +t.resume_at <= Date.now(), on = t.status === 'On' || back, go = on && await inHours(q, at, d.hours, true);
   await q.all(`update ai_talks set status = $2, reason = case when $2 = 'On' then null else reason end, resume_at = case when $2 = 'On' then null else resume_at end, seq = seq + 1, follow = 0, tries = 0, draft = null, sent = case when $3 then 0 else sent end, due_at = case when $4 then now() + $5 * interval '1 second' end, ours = $6, theirs = $7, reply_to = $8, subject = $9, updated_at = now() where id = $1`, [t.id, on ? 'On' : t.status, t.old || back, go, wait, m.ours || null, m.theirs || null, m.reply || null, m.subject || null]);
   return go ? t.id : null;
 }

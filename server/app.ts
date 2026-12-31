@@ -30,7 +30,7 @@ import pay from './routes/pay.ts';
 import open, { clientSite, isOpen, OPEN } from './routes/public.ts';
 import connections from './routes/connections.ts';
 import './mods/index.ts';
-import { EARLY, FRAMES, ROUTES } from './registry.ts';
+import { EARLY, FRAMES, HOSTS, ROUTES } from './registry.ts';
 
 const WEB = fileURLToPath(new URL('../web/', import.meta.url));
 const CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://eventgw.twilio.com wss://voice-js.roaming.twilio.com https://media.twiliocdn.com https://sdk.twilio.com; media-src 'self' mediastream: blob: https://media.twiliocdn.com https://sdk.twilio.com; form-action 'self'; base-uri 'none'; frame-src 'self' https://www.youtube-nocookie.com https://player.vimeo.com; manifest-src 'self'; worker-src 'self'; frame-ancestors 'none'";
@@ -65,7 +65,7 @@ export async function build() {
   app.setNotFoundHandler((r, p) => p.status(404).send({ error: 'Not found' }));
   app.get('/healthz', async () => { await tx({ scope: 'auth' }, q => q.one('select 1')); return { ok: true } });
   // Caddy asks here before it gets a certificate for an address, so nobody can make it request certificates for random names.
-  app.get('/internal/domain', async (r, p) => { const q = r.query as any; if (!config.internalKey || !same(sha(String(q.key || '')), sha(config.internalKey))) return p.status(403).send(); if (config.video.domain && String(q.domain || '').toLowerCase() === config.video.domain) return p.status(200).send(); return p.status(await findSite(String(q.domain || '').toLowerCase()) ? 200 : 404).send() });
+  app.get('/internal/domain', async (r, p) => { const q = r.query as any; if (!config.internalKey || !same(sha(String(q.key || '')), sha(config.internalKey))) return p.status(403).send(); const h = String(q.domain || '').toLowerCase(); if (h && [config.video.domain, config.video.turn].includes(h)) return p.status(200).send(); if (await findSite(h)) return p.status(200).send(); for (const f of HOSTS) if (await f(h)) return p.status(200).send(); return p.status(404).send() });
   for (const x of [auth, people, tenants, contacts, deals, tasks, calendar, backup, channels, inbox, calls, hooks, designs, flows, sends, ai, chat, money, billing, pay, open, connections, ...ROUTES]) await app.register(x);
   await app.register(files, { root: WEB, cacheControl: false, setHeaders: (res, path) => { res.header('cache-control', path.includes('/fonts/') ? 'public, max-age=31536000, immutable' : 'no-cache') } });
   for (const u of ['/book/:slug', '/booking/:token']) app.get(u, async (r, p) => { await site(r); const to = await servicesAt(r); return to ? p.redirect(to) : p.sendFile('index.html') });
