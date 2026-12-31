@@ -132,7 +132,7 @@ const DO: Record<string, (q: Q, at: At, n: News, g: Got) => Promise<unknown>> = 
   async wa_error(q, _at, n) { const e = metaError(n.body); await q.all('update channels set error = $2 where id = $1', [n.channel_id, e.message]) },
   wa_call: (q, at, n) => callNews(q, at, n), wa_account: (q, at, n) => accountNews(q, at, n), comment: (q, at, n, g) => commented(q, at, n, g.more), lead: (q, at, n, g) => leadCame(q, at, n, g.more),
   async dm(q, at, n, g) {
-    const b = n.body, net = b.net as Net, m = b.message, echo = !!m?.is_echo, theirs = String((echo ? b.recipient : b.sender)?.id || ''), when = sec(b.timestamp); if (!theirs || theirs === n.ours) return;
+    const b = n.body, net = b.net as Net, m = b.message, echo = !!m?.is_echo, theirs = String((echo ? b.recipient : b.sender)?.id || ''), when = sec(b.timestamp); if (!theirs || theirs === n.ours) return; if ((await q.one(`select 1 from channels c, jsonb_array_elements(c.config->'pages') p where c.id = $1 and $2 in (p->>'id', p->>'ig') and p->>'messages' = 'false'`, [n.channel_id, n.ours]))) return; // messages are turned off for this page
     if (b.read) { const last = b.read.mid ? await mine(q, b.read.mid) : null, t = last ? last.at : b.read.watermark ? sec(b.read.watermark) : null; if (t) await readTo(q, net, n.ours, theirs, t); return }
     if (b.delivery) return q.all(`update messages set status = 'Delivered' where channel = $1 and ours = $2 and theirs = $3 and is_out and status = 'Sent' and (provider_id = any($4) or at <= $5)`, [net, n.ours, theirs, b.delivery.mids || [], b.delivery.watermark ? sec(b.delivery.watermark) : new Date(0)]);
     if (b.reaction) return reacted(q, String(b.reaction.mid || ''), b.reaction.action === 'unreact' ? null : b.reaction.emoji || '❤️');

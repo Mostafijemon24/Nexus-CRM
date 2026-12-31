@@ -97,7 +97,10 @@ export async function sendNet(at: At, m: any, r: Awaited<ReturnType<typeof ready
   if (!x.template && !x.comment && !free && !(m.user_id && r.way && humanNow(net, r.way))) throw new MetaError(CLOSED[net]);
   if (net !== 'WhatsApp') {
     if (x.react) return { provider: `react:${m.id}:${(await graph(r.token, `${r.via}/messages`, { json: { recipient: { id: m.theirs }, sender_action: x.react.emoji ? 'react' : 'unreact', payload: { message_id: x.react.to, ...(x.react.emoji ? { reaction: 'love' } : {}) } } }))?.recipient_id || ''}` };
-    const f = files[0], a = await graph(r.token, `${r.via}/messages`, { json: { recipient: x.comment ? { comment_id: x.comment } : { id: m.theirs }, ...dmBody(net, m, free, f ? { as: fileAs(net, f.type, 0).as, url: fileLink(at, f.id) } : undefined) }, ms: 60_000 }); return { provider: String(a.message_id) };
+    const f = files[0], a = await graph(r.token, `${r.via}/messages`, { json: { recipient: x.comment ? { comment_id: x.comment } : { id: m.theirs }, ...dmBody(net, m, free, f ? { as: fileAs(net, f.type, 0).as, url: fileLink(at, f.id) } : undefined) }, ms: 60_000 });
+    // After an answer to a comment Meta tells under which ID this person will write in the inbox.
+    if (x.comment && a.recipient_id && String(a.recipient_id) !== m.theirs) await tx({ scope: 'account', ...at }, async q => { await q.all(`insert into net_people (agency_id, account_id, contact_id, channel, ours, theirs) values ($1, $2, $3, $4, $5, $6) on conflict (account_id, channel, ours, theirs) do nothing`, [at.agency, at.account, m.contact_id, net, m.ours, String(a.recipient_id)]); await q.all('update messages set theirs = $2 where id = $1', [m.id, String(a.recipient_id)]) }).catch(() => {});
+    return { provider: String(a.message_id) };
   }
   const b = waBody({ ...m, phone: r.way?.phone || null }, r.parts), f = files[0];
   if (f && !m.extra) { const as = fileAs(net, f.type, 0).as, id = await upload(r.token, r.via, f); delete b.text; Object.assign(b, { type: as, [as]: { id, ...(m.body && as !== 'audio' ? { caption: m.body } : {}), ...(as === 'document' ? { filename: f.name } : {}) } }) }
