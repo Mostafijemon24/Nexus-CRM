@@ -6,6 +6,7 @@ import { account, audit, email, fail, id, isId, maybe, text } from '../http.ts';
 import { room } from '../pay/plans.ts';
 import { csvCell, parseCsv } from '../csv.ts';
 import { check, checkAll, rulesOf, tidy } from '../people/clean.ts';
+import { once } from '../mobile/once.ts';
 
 export type Field = { key: string; label: string; type: string; options: string[] };
 const fields = (q: Q) => q.all<Field>('select key, label, type, options from custom_fields order by position, created_at');
@@ -93,7 +94,7 @@ export default async function (app: FastifyInstance) {
     }); return { n };
   });
   app.post(B + '/:id/notes', async r => {
-    const c = await account(r), body = text((r.body as any)?.body, 'a note', 5000, 1, 'body'); return await tx(c.scope, async q => { const x = await q.one(`select c.id from contacts c where ${MINE} and c.id = $2`, [c.onlyMine ? c.me.id : null, id((r.params as any).id)]); if (!x) return fail(404, 'Not found'); return await q.one('insert into notes (agency_id, account_id, contact_id, user_id, body) values ($1, $2, $3, $4, $5) returning id', [c.agency.id, c.account.id, x.id, c.me.id, body]) });
+    const c = await account(r), body = text((r.body as any)?.body, 'a note', 5000, 1, 'body'); return await tx(c.scope, async q => { const x = await q.one(`select c.id from contacts c where ${MINE} and c.id = $2`, [c.onlyMine ? c.me.id : null, id((r.params as any).id)]); if (!x) return fail(404, 'Not found'); return await once(q, { agency: c.agency.id, account: c.account.id }, c.me.id, (r.body as any)?.once, () => q.one('insert into notes (agency_id, account_id, contact_id, user_id, body) values ($1, $2, $3, $4, $5) returning id', [c.agency.id, c.account.id, x.id, c.me.id, body])) });
   });
   app.delete(B + '/:id/notes/:note', async r => { const c = await account(r); await tx(c.scope, q => q.all(`delete from notes n using contacts c where c.id = n.contact_id and ${MINE} and n.contact_id = $2 and n.id = $3 and (n.user_id = $4 or $5)`, [c.onlyMine ? c.me.id : null, id((r.params as any).id), id((r.params as any).note), c.me.id, c.admin])); return {} });
 

@@ -4,6 +4,7 @@ import { notify } from '../notify.ts';
 import { touch, type At } from '../talk.ts';
 import { e164 } from '../twilio.ts';
 import { waToken, whoWrote, wroteNow } from './base.ts';
+import { ringPhones } from '../mobile/push.ts';
 import { graph } from './graph.ts';
 import type { News } from './in.ts';
 import { queueNet } from './out.ts';
@@ -76,7 +77,9 @@ async function written(q: Q, at: At, ours: string, c: any, who: any) {
 async function comesIn(q: Q, at: At, ours: string, c: any, who: any) {
   if (await one(q, c.id)) return; const w = await written(q, at, ours, c, who); if (!w) return; const old = Date.now() - +sec(c.timestamp) > 60_000;
   const x = (await q.one(`insert into wa_calls (agency_id, account_id, message_id, contact_id, ours, ext_id, is_out, state, offer, ring, record) values ($1, $2, $3, $4, $5, $6, false, 'ringing', $7, $8, $9) returning *`, [at.agency, at.account, w.m, w.contact, ours, c.id, c.session?.sdp || null, await ringing(q, w.n?.ring || [], w.contact), !!w.n?.call_set?.record]))!;
-  if (old || !c.session?.sdp) await endCall(q, at, x); else await touch(q, at, w.contact, { channel: 'Call', text: 'Incoming call', out: false });
+  if (old || !c.session?.sdp) await endCall(q, at, x); else {
+    await touch(q, at, w.contact, { channel: 'Call', text: 'Incoming call', out: false }); const k = await q.one('select name, phone from contacts where id = $1', [w.contact]); ringPhones(at, x.ring || [], { name: k?.name || '', phone: k?.phone, call: w.m });
+  }
 }
 async function over(q: Q, at: At, ours: string, c: any, who: any, out: boolean, errors: any[]) {
   const seconds = Number(c.duration) || (c.start_time && c.end_time ? Number(c.end_time) - Number(c.start_time) : 0), failed = [c.status].flat().some(s => String(s).toUpperCase() === 'FAILED'), why = errors[0] ? said(errors[0]) : failed ? 'The call could not be connected' : null; let x = await one(q, c.id);

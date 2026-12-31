@@ -8,6 +8,7 @@ import { queue, say, type NewFile } from '../talk.ts';
 import { useDraft } from '../ai/chat.ts';
 import { e164 } from '../twilio.ts';
 import { PEOPLE } from './deals.ts';
+import { once } from '../mobile/once.ts';
 
 type Acc = Awaited<ReturnType<typeof account>>;
 const V = '/api/accounts/:acc/conversations', M = '/api/accounts/:acc/messages', S = '/api/accounts/:acc/snippets';
@@ -64,7 +65,7 @@ export default async function (app: FastifyInstance) {
   app.post(M, { bodyLimit: 15 * 1024 * 1024 }, async r => {
     const c = await account(r), b = r.body as any, ch = oneOf(b?.channel, ['SMS', 'Email', 'Chat', ...NETS] as const, 'channel'), files = ch === 'Chat' ? [] : readFiles(b.files, ch), body = typeof b.body === 'string' ? b.body.replace(/\0/g, '').trim() : ''; let when: Date | null = null;
     if (!body && !files.length && !b.template) fail(400, 'Write a message first', 'body'); if (body.length > (ch === 'SMS' ? 1600 : ch === 'Chat' ? 4000 : 50000)) fail(400, ch === 'SMS' ? 'A text message may have up to 1,600 characters' : 'This text is too long', 'body');
-    return await tx(c.scope, async q => {
+    return await tx(c.scope, q => once(q, at(c), c.me.id, b.once, async () => {
       if (b.when) { if (!/^\d{4}-\d\d-\d\d[T ]\d\d:\d\d$/.test(String(b.when))) fail(400, 'Choose a day and a time', 'when'); when = (await q.one<{ t: Date }>('select ($1::timestamp at time zone $2) as t', [b.when, c.account.timezone]).catch(() => fail(400, 'Choose a day and a time', 'when')))!.t; if (+when < Date.now()) fail(400, 'This time is already over', 'when'); if (+when > Date.now() + 366 * 86400_000) fail(400, 'Choose a time within one year', 'when') }
       const k = await oneContact(q, c, id(b.contact_id)); if (k.deleted_at) fail(409, 'This contact was deleted'); const w = await ways(q), base = { contact: k.id, body, user: c.me.id, when, files };
       if (ch === 'SMS') {
@@ -79,7 +80,7 @@ export default async function (app: FastifyInstance) {
       if (!w.email) return fail(409, 'Connect a mailbox first'); if (k.no_email) fail(409, 'This person does not want email'); if (!k.email) return fail(400, 'This contact has no email address');
       const subject = text(b.subject, 'a subject', 300, 1, 'subject').replace(/[\r\n]+/g, ' '), old = isId(b.reply_to) ? await q.one(`select provider_id from messages where id = $1 and contact_id = $2 and channel = 'Email'`, [b.reply_to, k.id]) : null;
       return { id: await queue(q, at(c), { ...base, channel: ch, subject, ours: w.email.address, theirs: k.email.toLowerCase(), reply: old?.provider_id?.startsWith('<') ? old.provider_id : null }) };
-    });
+    }));
   });
   app.post(M + '/:id/react', async r => { const c = await account(r), i = id((r.params as any).id), e = String((r.body as any)?.emoji || '').slice(0, 16); if (!await tx(c.scope, q => q.one(`select 1 from messages m join contacts c on c.id = m.contact_id where ${MINE} and m.id = $2`, [mineOf(c), i]))) fail(404, 'Not found'); await react(at(c), i, e).catch(x => fail(409, x.message)); return {} });
   const at = (c: Acc) => ({ agency: c.agency.id, account: c.account.id });
