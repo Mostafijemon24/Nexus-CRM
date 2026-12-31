@@ -41,7 +41,7 @@ export async function build() {
   // Every address of the program, for the test that tries them all.
   const doors: [string, string][] = []; app.decorate('doors', doors); app.addHook('onRoute', o => { for (const m of [o.method].flat()) if (m !== 'HEAD' && m !== 'OPTIONS') doors.push([m, o.url]) });
   app.addHook('onRequest', async (r, p) => {
-    p.header('content-security-policy', CSP).header('x-content-type-options', 'nosniff').header('referrer-policy', 'no-referrer').header('x-frame-options', 'DENY').header('permissions-policy', 'camera=(self), geolocation=(), microphone=(self)');
+    p.header('content-security-policy', CSP).header('x-content-type-options', 'nosniff').header('referrer-policy', 'no-referrer').header('x-frame-options', 'DENY').header('permissions-policy', 'camera=(self), geolocation=(self), microphone=(self)');
     if (config.https) p.header('strict-transport-security', 'max-age=31536000');
     // Clients put the booking page inside their own website. Nothing else of the CRM may be shown inside another site.
     if (/^\/book\/[^/]+$/.test(r.url.split('?')[0]!) || FRAMES.some(f => f.test(r.url.split('?')[0]!))) p.header('content-security-policy', CSP.replace("frame-ancestors 'none'", 'frame-ancestors *')).removeHeader('x-frame-options');

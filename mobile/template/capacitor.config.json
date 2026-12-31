@@ -1,0 +1,15 @@
+{
+  "appId": "{{APP_ID}}",
+  "appName": "{{APP_NAME}}",
+  "webDir": "www",
+  "appendUserAgent": "NexusApp/1",
+  "backgroundColor": "{{COLOR}}",
+  "server": { "url": "{{URL}}", "cleartext": false, "errorPath": "index.html" },
+  "ios": { "contentInset": "never" },
+  "plugins": {
+    "SystemBars": { "insetsHandling": "native", "initialViewportFitValueHint": "cover" },
+    "SplashScreen": { "launchShowDuration": 1200, "launchAutoHide": true, "backgroundColor": "{{COLOR}}", "showSpinner": false },
+    "PushNotifications": { "presentationOptions": ["badge", "sound", "banner", "list"] },
+    "Badge": { "persist": true, "autoClear": false }
+  }
+}

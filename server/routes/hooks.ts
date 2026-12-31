@@ -11,6 +11,7 @@ import { enter, menuFor, pressed, rang, type Help } from '../talk/menus.ts';
 import { lineAnswered, lineJoined } from '../talk/lines.ts';
 import { noCall, ownStop, queue, personFor, receive, secret, touch, type At, type Channel, type NewFile } from '../talk.ts';
 import { e164, el, hookUrl, identity, media, plain, say, signed, twiml, whoIs, wordsFor } from '../twilio.ts';
+import { ringPhones } from '../mobile/push.ts';
 
 /** What phone companies send when the caller hides the number: the words ANONYMOUS, RESTRICTED, BLOCKED, UNKNOWN and UNAVAILABLE on the keypad. */
 const HIDDEN = new Set(['+266696687', '+7378742833', '+2562533', '+8656696', '+86282452253']);
@@ -57,7 +58,7 @@ const HOOKS: Record<string, (h: Hook) => Promise<string>> = {
     const v = await menuFor(h.q, n.phone); if (v) return enter(h, v, m, n, HELP);
     const a = await voiceFor(h.q, h.at, n.id, 'first'); if (a) return take(h, a, m);
     const users = await ringing(h.q, n, m.contact_id), first = n.record && n.notice ? say(n.notice, n.lang) : '';
-    if (users.length) return twiml(first, dial(h, m, n, 1, client(h, m, m.name, users).join(''))); if (n.forward) return twiml(first, forward(h, m, n)); return nobody(h, m, n);
+    if (users.length) { ringPhones(h.at, users, { name: m.name, phone: from, call: m.id }); return twiml(first, dial(h, m, n, 1, client(h, m, m.name, users).join(''))) } if (n.forward) return twiml(first, forward(h, m, n)); return nobody(h, m, n);
   },
   /** After ringing: the call was taken, or the next thing is tried. */
   async dialed(h) {

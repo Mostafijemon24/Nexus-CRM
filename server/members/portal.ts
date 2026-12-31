@@ -23,6 +23,7 @@ import { check, embed, first, mark, PRICE, steps, type Step } from './courses.ts
 import { file, give, keep, raw } from './files.ts';
 import { board, comment, feed, inside, join, markPost, post } from './groups.ts';
 import { friendOf, redeem } from './loyalty.ts';
+import { PORTAL_SW, pushBox } from '../mobile/portal.ts';
 
 const ICONS = new Function(readFileSync(new URL('../../web/js/icons.js', import.meta.url), 'utf8') + '\nreturn ICONS')() as Record<string, string>;
 const icon = (n: string) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ''}</svg>`;
@@ -116,7 +117,7 @@ ${codes.length ? `<section class="mpc mpin"><h2>${esc(w('Your rewards'))}</h2><p
 const upload = (o: O, api: string, kinds = '') => `<div class="row" data-up="${esc(api)}"><label class="mpb pri">${esc(o.w('Choose a file'))}<input type="file" class="hide"${kinds ? ` accept="${kinds}"` : ''}${o.look ? ' disabled' : ''}></label><span class="sub" role="status" data-doing="${esc(o.w('Is being sent'))}"></span></div>`;
 async function profile(o: O) {
   const k = (await o.q.one(`select k.phone, k.no_email, m.id as mid, m.shown_name, p.member_id is not null as pass from contacts k left join members m on m.contact_id = k.id left join member_passwords p on p.member_id = m.id where k.id = $1`, [o.contact]))!, w = o.w;
-  return `<div class="mpgrid"><section class="mpc"><h2>${esc(w('About you'))}</h2>${form(o, '/api/public/portal/me', `${input(w('Name'), 'name', o.name, 'required autocomplete="name"')}${input(w('Phone'), 'phone', k.phone || '', 'type="tel" autocomplete="tel"')}${input(w('Name in communities'), 'shown_name', k.shown_name || '', 'maxlength="60"', w('Empty: your first name and one letter.'))}<p class="sub">${esc(w('Email'))}: ${esc(o.email || '')}</p>`, 'Save')}</section>${o.conf.portal.login === 'both' ? `<section class="mpc"><h2>${esc(w(k.pass ? 'Change your password' : 'Choose a password'))}</h2>${form(o, '/api/public/portal/password', `<input type="hidden" name="user" value="${esc(o.email || '')}" autocomplete="username">${k.pass ? input(w('Password until now'), 'old', '', 'type="password" autocomplete="current-password" required') : ''}${input(w('New password'), 'password', '', 'type="password" autocomplete="new-password" minlength="10" required', w('At least 10 letters or numbers. Logging in with a code still works.'))}`, 'Save')}</section>` : ''}<section class="mpc"><h2>${esc(w('Your logins'))}</h2><p class="sub">${esc(w('Lost a phone, or used a computer that is not yours? Then log out everywhere.'))}</p><p class="mpin">${btn(o, 'Log out everywhere', '/api/public/portal/out', { all: true })}</p></section></div>`;
+  return `<div class="mpgrid"><section class="mpc"><h2>${esc(w('About you'))}</h2>${form(o, '/api/public/portal/me', `${input(w('Name'), 'name', o.name, 'required autocomplete="name"')}${input(w('Phone'), 'phone', k.phone || '', 'type="tel" autocomplete="tel"')}${input(w('Name in communities'), 'shown_name', k.shown_name || '', 'maxlength="60"', w('Empty: your first name and one letter.'))}<p class="sub">${esc(w('Email'))}: ${esc(o.email || '')}</p>`, 'Save')}</section>${o.conf.portal.login === 'both' ? `<section class="mpc"><h2>${esc(w(k.pass ? 'Change your password' : 'Choose a password'))}</h2>${form(o, '/api/public/portal/password', `<input type="hidden" name="user" value="${esc(o.email || '')}" autocomplete="username">${k.pass ? input(w('Password until now'), 'old', '', 'type="password" autocomplete="current-password" required') : ''}${input(w('New password'), 'password', '', 'type="password" autocomplete="new-password" minlength="10" required', w('At least 10 letters or numbers. Logging in with a code still works.'))}`, 'Save')}</section>` : ''}<section class="mpc"><h2>${esc(w('Your logins'))}</h2><p class="sub">${esc(w('Lost a phone, or used a computer that is not yours? Then log out everywhere.'))}</p><p class="mpin">${btn(o, 'Log out everywhere', '/api/public/portal/out', { all: true })}</p></section>${o.conf.app.on ? pushBox(w, o.look) : ""}</div>`;
 }
 
 /* ---- A course ---- */
@@ -201,7 +202,8 @@ self.addEventListener('install',e=>e.waitUntil(caches.open(C).then(c=>c.addAll(K
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(l=>Promise.all(l.filter(k=>k.startsWith('portal-')&&k!==C).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',e=>{const r=e.request,u=new URL(r.url);if(r.method!=='GET'||u.origin!==location.origin)return;
 if(r.mode==='navigate')return e.respondWith(fetch(r).catch(()=>new Response(OFF,{headers:{'content-type':'text/html; charset=utf-8'}})));
-if(/^\\/(css|js)\\//.test(u.pathname))e.respondWith(fetch(r).then(x=>{if(x.ok){const y=x.clone();caches.open(C).then(c=>c.put(r,y))}return x}).catch(()=>caches.match(r)))});`);
+if(/^\\/(css|js)\\//.test(u.pathname))e.respondWith(fetch(r).then(x=>{if(x.ok){const y=x.clone();caches.open(C).then(c=>c.put(r,y))}return x}).catch(()=>caches.match(r)))});
+${PORTAL_SW}`);
   };
 
   /* Logging in */

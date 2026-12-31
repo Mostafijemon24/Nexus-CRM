@@ -1,0 +1,46 @@
+# Builds the iPhone app on a Mac of GitHub and sends it to App Store Connect. You need no Mac. Start it by hand under Actions. Secrets: see README.md.
+name: iPhone
+on: { workflow_dispatch: { inputs: { version: { description: 'Version, for example 1.0.0', required: true, default: '1.0.0' } } } }
+permissions: { contents: read }
+jobs:
+  build:
+    runs-on: macos-latest
+    env:
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      KEY_ID: ${{ secrets.APP_STORE_KEY_ID }}
+      ISSUER: ${{ secrets.APP_STORE_ISSUER_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Newest Xcode on this Mac
+        run: |
+          X=$(ls -d /Applications/Xcode*.app | grep -vi beta | sort -V | tail -1)
+          sudo xcode-select -s "$X/Contents/Developer"; xcodebuild -version
+          V=$(xcodebuild -version | awk 'NR==1{print int($2)}')
+          test "$V" -ge 27 || { echo "::error::Capacitor 9 needs Xcode 27 or newer. Choose a newer Mac in runs-on, see the list of runner images of GitHub."; exit 1; }
+      - run: npm install --no-audit --no-fund
+      - run: npm run ios
+        env:
+          APP_VERSION: ${{ inputs.version }}
+          APP_BUILD: ${{ github.run_number }}
+      - name: Key for App Store Connect
+        env:
+          KEY: ${{ secrets.APP_STORE_KEY_P8 }}
+        run: |
+          test -n "$KEY" || { echo "::error::The secret APP_STORE_KEY_P8 is missing"; exit 1; }
+          printf '%s' "$KEY" > "$RUNNER_TEMP/key.p8"
+      - name: Build
+        run: >
+          xcodebuild archive -project ios/App/App.xcodeproj -scheme App -configuration Release -destination "generic/platform=iOS" -archivePath build/App.xcarchive
+          -allowProvisioningUpdates -authenticationKeyPath "$RUNNER_TEMP/key.p8" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER"
+      - name: Send to App Store Connect
+        run: |
+          cat > build/export.plist <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict><key>method</key><string>app-store-connect</string><key>destination</key><string>upload</string><key>teamID</key><string>$APPLE_TEAM_ID</string><key>signingStyle</key><string>automatic</string></dict></plist>
+          EOF
+          xcodebuild -exportArchive -archivePath build/App.xcarchive -exportOptionsPlist build/export.plist -exportPath build/out -allowProvisioningUpdates -authenticationKeyPath "$RUNNER_TEMP/key.p8" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER"
+      - if: always()
+        run: rm -f "$RUNNER_TEMP/key.p8"
