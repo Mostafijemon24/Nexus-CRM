@@ -1,0 +1,5 @@
+:root{font:14px/1.45 system-ui,"Segoe UI",Roboto,Ubuntu,sans-serif;color:#eef1f8;background:#11151f}*{box-sizing:border-box;margin:0}body{padding:18px;height:100vh;display:flex;flex-direction:column;gap:12px;user-select:none}
+button{font:inherit;font-weight:600;border:0;border-radius:10px;padding:11px 16px;cursor:pointer;color:#fff;background:#2b3245}button:focus-visible{outline:2px solid #7ea2ff;outline-offset:2px}.yes{background:#12834b}.no{background:#c0362c}
+.muted{color:#a7b0c4;font-size:13px}h1{font-size:19px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.row{display:flex;gap:10px;margin-top:auto}.row button{flex:1}.drag{-webkit-app-region:drag}button{-webkit-app-region:no-drag}
+.list{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;overflow:auto;flex:1;align-content:start}.list button{padding:8px;background:#1b2130;display:grid;gap:8px;text-align:start;font-weight:500}.list img{width:100%;aspect-ratio:16/10;object-fit:contain;background:#000;border-radius:6px}.list span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.off{align-items:center;justify-content:center;text-align:center;padding:40px}.off p{max-width:420px}

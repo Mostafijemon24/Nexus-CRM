@@ -33,3 +33,6 @@ create table nt_builds (
   id uuid primary key default gen_random_uuid(), agency_id uuid not null references agencies on delete cascade, system text not null check (system in ('windows', 'mac', 'linux')), version text not null, name text not null, size bigint not null, sha512 text not null, disk uuid not null, down bigint not null default 0, created_at timestamptz not null default now(), unique (agency_id, name));
 create index on nt_builds (agency_id, system, created_at desc);
 select agency_table('nt_builds', true);
+/* What an agency said about its desktop app, and the hash of the key with which finished installers are sent. */
+create table nt_desk (agency_id uuid primary key references agencies on delete cascade, data jsonb not null default '{}');
+select agency_table('nt_desk');
