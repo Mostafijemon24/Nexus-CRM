@@ -43,7 +43,7 @@ export function cleanDoc(b: any): Doc {
 /* ---- Writing to a customer ---- */
 /** By email: from the connected mailbox, otherwise from the system. By text message: from the main number. By WhatsApp, Messenger or Instagram: server/meta/touch.ts. Returns why it could not be sent, or null. o.note says when another way was used. */
 export async function tell(q: Q, at: At, contact: string, way: By, o: Opt & { key: string; /** Why this goes another way than planned. */ why?: string; /** Advertising: people who want none get none. */ news?: boolean }): Promise<string | null> {
-  const z = await ahead(q, at, contact, way, o); if ('done' in z) return z.why ?? null; const by = z.by, extra = because(way, o.why || z.why);
+  const z = await ahead(q, at, contact, way, o); if ('done' in z) return z.why ?? null; const by = z.by, extra = o.hide ? { ...because(way, o.why || z.why), hide: o.hide } : because(way, o.why || z.why);
   const k = await q.one('select email, phone, no_sms, no_email from contacts where id = $1 and deleted_at is null', [contact]); if (!k) return 'This contact was deleted';
   if (by === 'SMS') {
     const c = await channel(q, 'twilio'), n = await q.one('select phone from numbers where sms order by is_main desc, created_at limit 1'); if (!c || !n) return 'Text messages are not connected'; const to = e164(k.phone, c.config.dial); if (!to) return 'This contact has no phone number'; if (k.no_sms) return 'This person has opted out of text messages';

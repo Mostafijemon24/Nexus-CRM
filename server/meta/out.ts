@@ -7,6 +7,7 @@ import { graph, MetaError } from './graph.ts';
 
 /** What can stand in messages.extra of something we send. to: the ID there of the message this one answers. */
 export type Extra = {
+  /** a login code, sealed, until the message is sent */ hide?: string;
   buttons?: { id: string; title: string }[]; list?: { button: string; rows: { id: string; title: string; about?: string }[] }; link?: { title: string; url: string }; head?: string; foot?: string;
   template?: { id: string; name: string; lang: string; named?: boolean; values: Record<string, string>; asset?: string | null; media?: string | null; place?: { name: string; address: string; lat: string; lng: string } | null };
   flow?: { id: string; button: string; token: string }; ask?: 'call' | 'place' | 'phone'; react?: { emoji: string; to: string };
@@ -47,7 +48,7 @@ export function varsOf(parts: any[]): { key: string; name: string; example: stri
 }
 /** The words that somebody sees, for our own list of messages. */
 export function wordsOf(parts: any[], v: Record<string, string>) { const f = (p: any) => String(p.text || '').replace(/\{\{\s*(\w+)\s*\}\}/g, (m, n) => v[`${String(p.type).toLowerCase()}.${n}`] ?? m), g = (t: string) => parts.find(p => String(p.type).toUpperCase() === t), h = g('HEADER'), b = g('BODY'), o = g('FOOTER'); return [h?.text && f(h), b && f(b), o?.text].filter(Boolean).join('\n\n') }
-export type TemplateSend = Omit<Send, 'net' | 'body' | 'extra'> & { template: string; values?: Record<string, string>; data?: any; /** the number to use when the person has not written to another one of ours */ prefer?: string | null; home?: Home; /** more names that can stand in the values */ own?: Record<string, string> };
+export type TemplateSend = Omit<Send, 'net' | 'body' | 'extra'> & { template: string; values?: Record<string, string>; data?: any; /** the number to use when the person has not written to another one of ours */ prefer?: string | null; home?: Home; /** a code that only the person sees */ hide?: string; /** more names that can stand in the values */ own?: Record<string, string> };
 /** An approved template to one person, with the names and dates filled in. Works at any time. */
 export async function queueTemplate(q: Q, at: At, m: TemplateSend): Promise<{ id: string } | { why: string }> {
   const t = await q.one('select * from wa_templates where id = $1', [m.template]); if (!t) return { why: 'This template is gone' }; if (t.status !== 'APPROVED') return { why: 'WhatsApp has not approved this template' };
@@ -58,7 +59,7 @@ export async function queueTemplate(q: Q, at: At, m: TemplateSend): Promise<{ id
   const head = t.parts.find((p: any) => String(p.type).toUpperCase() === 'HEADER'), media = head && ['IMAGE', 'VIDEO', 'DOCUMENT'].includes(String(head.format).toUpperCase()) ? String(head.format).toLowerCase() : null; if (media && !t.asset_id) return { why: 'Choose the picture of this template first' }; if (up(head?.format) === 'LOCATION' && !t.place) return { why: 'Choose the place of this template first' };
   // The answer to a form names only this token, so it is the number of our own form.
   const open = (t.parts.find((p: any) => up(p.type) === 'BUTTONS')?.buttons || []).find((b: any) => up(b.type) === 'FLOW'), form = open ? (await q.one('select id from wa_flows where ext_id = $1', [String(open.flow_id)]))?.id || null : null;
-  return await queueNet(q, at, { ...m, net: 'WhatsApp', way: w, files: [], body: wordsOf(t.parts, got), extra: { template: { id: t.id, name: t.name, lang: t.lang, named: vars.some(x => x.key.split('.')[0] !== 'button' && !/^\d+$/.test(x.name)), values: got, asset: t.asset_id, media, ...(up(head?.format) === 'LOCATION' ? { place: t.place } : {}) }, ...(form ? { token: form } : {}), buttons: (t.parts.find((p: any) => String(p.type).toUpperCase() === 'BUTTONS')?.buttons || []).map((b: any, i: number) => ({ id: String(i), title: b.text || b.type })) } });
+  return await queueNet(q, at, { ...m, net: 'WhatsApp', way: w, files: [], body: wordsOf(t.parts, got), extra: { template: { id: t.id, name: t.name, lang: t.lang, named: vars.some(x => x.key.split('.')[0] !== 'button' && !/^\d+$/.test(x.name)), values: got, asset: t.asset_id, media, ...(up(head?.format) === 'LOCATION' ? { place: t.place } : {}) }, ...(form ? { token: form } : {}), ...(m.hide ? { hide: m.hide } : {}), buttons: (t.parts.find((p: any) => String(p.type).toUpperCase() === 'BUTTONS')?.buttons || []).map((b: any, i: number) => ({ id: String(i), title: b.text || b.type })) } });
 }
 
 /* ---- The requests ---- */

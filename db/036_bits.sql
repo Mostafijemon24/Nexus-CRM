@@ -8,3 +8,13 @@ declare a uuid; ac uuid; begin
   return null; end $$;
 create trigger bt_calendar_due after update of starts_at, ends_at, status, title, note, guest_note, calendar_id on appointments for each row when (old.* is distinct from new.*) execute function bt_calendar_due();
 create trigger bt_calendar_due after insert or delete or update of active, user_id on appointment_people for each row execute function bt_calendar_due();
+
+/* ---- The login of customers with Google and by phone ---- */
+/** The way back from Google to the address of the client: used once, in the same browser, within two minutes. */
+create table portal_google (
+  id uuid primary key default gen_random_uuid(), agency_id uuid not null, account_id uuid not null, key_hash bytea not null unique, browser_hash bytea not null, host text not null, email text not null, name text not null default '', sub text not null, sure boolean not null, want jsonb not null default '{}', expires_at timestamptz not null default now() + interval '2 minutes',
+  foreign key (account_id, agency_id) references accounts (id, agency_id) on delete cascade);
+create index on portal_google (account_id); create index on portal_google (expires_at);
+select tenant('portal_google', true);
+alter table members add column google_sub text, add column google_email text, add column phone_ok text; -- phone_ok: the digits of a number that this person has shown to be theirs
+alter table member_codes add column google_sub text, add column phone text;

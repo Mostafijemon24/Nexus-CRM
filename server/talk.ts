@@ -1,5 +1,6 @@
 // Conversations: who a message belongs to, what comes in, and sending what is waiting. Used by the server and the worker.
 
+import { reveal } from './bits/hide.ts';
 import { held, refuse, stopped } from './agencies/guard.ts';
 import { tx, type Q } from './db.ts';
 import { open, sign } from './crypto.ts';
@@ -78,7 +79,7 @@ async function sendOne(m: any) {
   if (x.g.wait) return void await tx(acc, q => q.all(`update messages set status = 'Waiting', send_at = $2, tries = tries - 1 where id = $1 and status = 'Sending'`, [m.id, x.g.wait])); if (x.g.more) m.body = (m.body || '') + x.g.more;
   let out: { provider: string; segments?: number } | null = null, error: string | null = null, code: string | null = null, again = false;
   try {
-    if (!x.c) throw new Stop(sms ? 'Text messages are not connected any more' : net ? 'This channel is not connected any more' : 'Email is not connected any more');
+    reveal(m); if (!x.c) throw new Stop(sms ? 'Text messages are not connected any more' : net ? 'This channel is not connected any more' : 'Email is not connected any more');
     if (x.no) throw new Stop(x.no);
     if (!x.open && (net || x.c.config.payer === 'agency')) throw new Stop(EMPTY);
     if (!x.k || x.k.deleted_at) throw new Stop('This contact was deleted'); if (sms ? x.k.no_sms : net ? x.k[net === 'whatsapp' ? 'no_wa' : 'no_dm'] : x.k.no_email) throw new Stop(sms ? 'This person has opted out of text messages' : net ? 'This person does not want messages here' : 'This person does not want email');
@@ -94,9 +95,10 @@ async function sendOne(m: any) {
   await tx(acc, async q => {
     if (out) await q.all(`update messages set status = case when status = 'Sending' then 'Sent' else status end, provider_id = $2, segments = $3, error = null, error_code = null where id = $1`, [m.id, out.provider, out.segments || null]);
     else await q.all(`update messages set status = $2, error = $3, error_code = $4, send_at = now() + $5 * interval '1 minute' where id = $1 and status = 'Sending'`, [m.id, again ? 'Waiting' : 'Failed', error, code, again ? WAIT[m.tries - 1] : 0]);
+    if (m.extra?.hide && (out || !again)) await q.all(`update messages set extra = extra - 'hide' where id = $1`, [m.id]);
     if (net && !out) await refused(q, m, Number(code), error);
     if (code === '21610') await q.all('update contacts set no_sms = true where id = $1', [m.contact_id]);
-    if (out && m.was === 'Scheduled') { await touch(q, at, m.contact_id, { channel: m.channel, text: m.body, out: true }); if (m.user_id) await byHand(q, m.contact_id, m.id) }
+    if (out && m.was === 'Scheduled') { await touch(q, at, m.contact_id, { channel: m.channel, text: m.extra?.hide ? '' : m.body, out: true }); if (m.user_id) await byHand(q, m.contact_id, m.id) }
   });
 }
 /** Emails that were not written by hand to this one person: they carry the design and a link to stop them. */
