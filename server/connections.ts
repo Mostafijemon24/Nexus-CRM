@@ -1,17 +1,22 @@
 // Logins at outside services. A module says which services it uses with service(); everything else (keys, sign-in, new tokens, errors) happens here.
+import { createHash, createHmac } from 'node:crypto';
 import { config, baseHost, urlFor } from './config.ts';
 import { open, seal } from './crypto.ts';
 import { tx, type Q, type Scope } from './db.ts';
 import { good, out, OutError, type Out } from './out.ts';
 
 export type At = { agency: string; account?: string | null };
-type Provider = { name: string; auth: string; token: string; more?: Record<string, string>; site: string };
+type Provider = { name: string; auth: string; token: string; more?: Record<string, string>; site: string; /** what the client ID is called there */ idName?: string; /** the keys go in the header */ basic?: boolean; /** PKCE */ proof?: boolean; /** scopes are parted by commas */ commas?: boolean; /** where a short token becomes a long one */ long?: (token: string, k: { id: string; secret: string }) => string };
 /** Where people sign in. {tenant} and such are filled in from what was entered with the keys. */
 export const PROVIDERS: Record<string, Provider> = {
   google: { name: 'Google', auth: 'https://accounts.google.com/o/oauth2/v2/auth', token: 'https://oauth2.googleapis.com/token', more: { access_type: 'offline', prompt: 'consent' }, site: 'https://console.cloud.google.com/apis/credentials' },
   microsoft: { name: 'Microsoft', auth: 'https://login.microsoftonline.com/common/oauth2/v2.0/authorize', token: 'https://login.microsoftonline.com/common/oauth2/v2.0/token', site: 'https://entra.microsoft.com' },
   linkedin: { name: 'LinkedIn', auth: 'https://www.linkedin.com/oauth/v2/authorization', token: 'https://www.linkedin.com/oauth/v2/accessToken', site: 'https://www.linkedin.com/developers/apps' },
-  facebook: { name: 'Meta', auth: 'https://www.facebook.com/v23.0/dialog/oauth', token: 'https://graph.facebook.com/v23.0/oauth/access_token', site: 'https://developers.facebook.com/apps' },
+  facebook: { name: 'Meta', auth: 'https://www.facebook.com/v23.0/dialog/oauth', token: 'https://graph.facebook.com/v23.0/oauth/access_token', site: 'https://developers.facebook.com/apps', long: (t, k) => 'https://graph.facebook.com/v23.0/oauth/access_token?' + new URLSearchParams({ grant_type: 'fb_exchange_token', client_id: k.id, client_secret: k.secret, fb_exchange_token: t }) },
+  threads: { name: 'Threads', auth: 'https://threads.net/oauth/authorize', token: 'https://graph.threads.net/oauth/access_token', site: 'https://developers.facebook.com/apps', commas: true, long: (t, k) => 'https://graph.threads.net/access_token?' + new URLSearchParams({ grant_type: 'th_exchange_token', client_secret: k.secret, access_token: t }) },
+  tiktok: { name: 'TikTok', auth: 'https://www.tiktok.com/v2/auth/authorize/', token: 'https://open.tiktokapis.com/v2/oauth/token/', site: 'https://developers.tiktok.com/apps', idName: 'client_key', commas: true },
+  x: { name: 'X', auth: 'https://x.com/i/oauth2/authorize', token: 'https://api.x.com/2/oauth2/token', site: 'https://developer.x.com', basic: true, proof: true },
+  pinterest: { name: 'Pinterest', auth: 'https://www.pinterest.com/oauth/', token: 'https://api.pinterest.com/v5/oauth/token', site: 'https://developers.pinterest.com/apps', basic: true, commas: true },
   slack: { name: 'Slack', auth: 'https://slack.com/oauth/v2/authorize', token: 'https://slack.com/api/oauth.v2.access', site: 'https://api.slack.com/apps' },
 };
 export type Service = {
@@ -39,13 +44,19 @@ export const secretOf = (r: Pick<Row, 'id' | 'secret_enc'>) => JSON.parse(open(r
 const scope = (at: At): Scope => at.account ? { scope: 'account', agency: at.agency, account: at.account } : { scope: 'agency', agency: at.agency };
 export const back = () => urlFor(baseHost) + '/oauth/back';
 
+/** The address where people sign in. */
+export const signIn = (provider: string, client: string, scope: string, state: string) => { const p = PROVIDERS[provider]!; return `${p.auth}?` + new URLSearchParams({ [p.idName || 'client_id']: client, redirect_uri: back(), response_type: 'code', scope: p.commas ? scope.replaceAll(' ', ',') : scope, ...p.more, state, ...(p.proof ? { code_challenge_method: 'S256', code_challenge: createHash('sha256').update(proofOf(state)).digest('base64url') } : {}) }) };
 /** The keys of the program at a provider: the agency's own, else those of the platform, else those of the server. */
 export async function appKeys(q: Q, provider: string): Promise<{ id: string; secret: string; extra: any } | null> {
   const k = await q.one('select * from app_keys where provider = $1 order by agency_id is null limit 1', [provider]); if (k) return { id: k.client_id, secret: open(k.secret_enc, 'app:' + k.id), extra: k.extra };
   return provider === 'google' && config.google.id ? { ...config.google, extra: {} } : null;
 }
 const life = (t: any) => ({ access: t.access_token || t.authed_user?.access_token, ...(t.refresh_token ? { refresh: t.refresh_token } : {}), until: Date.now() + (Number(t.expires_in) || 3600 * 24 * 50) * 1000 - 60_000 });
-export async function exchange(q: Q, provider: string, code: string) { const k = await appKeys(q, provider), p = PROVIDERS[provider]!; if (!k) throw new OutError('The keys for this provider are missing'); const t = good(await out(p.token, { form: { grant_type: 'authorization_code', code, redirect_uri: back(), client_id: k.id, client_secret: k.secret }, headers: { accept: 'application/json' } }), 'The sign-in was not accepted'); if (!t?.access_token && !t?.authed_user) throw new OutError('The sign-in was not accepted'); return life(t) }
+/** Asks the token address of a provider the way this provider wants it. */
+const askToken = (p: Provider, k: { id: string; secret: string }, form: Record<string, string>) => out(p.token, { form: { ...form, ...(p.basic ? {} : { [p.idName || 'client_id']: k.id, client_secret: k.secret }) }, headers: { accept: 'application/json', ...(p.basic ? { authorization: 'Basic ' + Buffer.from(`${k.id}:${k.secret}`).toString('base64') } : {}) } });
+/** PKCE: made from the state, so nothing has to be stored in between. */
+export const proofOf = (state: string) => createHmac('sha256', config.masterKey).update('proof:' + state).digest('base64url');
+export async function exchange(q: Q, provider: string, code: string, state = '') { const k = await appKeys(q, provider), p = PROVIDERS[provider]!; if (!k) throw new OutError('The keys for this provider are missing'); const t = good(await askToken(p, k, { grant_type: 'authorization_code', code, redirect_uri: back(), ...(p.proof ? { code_verifier: proofOf(state) } : {}) }), 'The sign-in was not accepted'); if (p.long && t?.access_token) { const l = await out(p.long(t.access_token, k)); if (l.ok && l.json?.access_token) { delete t.expires_in; Object.assign(t, l.json) } } if (!t?.access_token && !t?.authed_user) throw new OutError('The sign-in was not accepted'); return life(t) }
 
 export function use(at: At, row: Row | null, secret: any, conf: any = row?.config || {}): Use {
   const s = row && SERVICES[row.kind], prov = s?.oauth?.provider;
@@ -53,7 +64,7 @@ export function use(at: At, row: Row | null, secret: any, conf: any = row?.confi
     if (!prov || !row?.id || secret.until > Date.now() || !secret.refresh) return;
     const t = await tx(scope(at), async q => {
       const r = await q.one<Row>('select * from connections where id = $1 for update', [row.id]); if (!r) throw new OutError('This connection is gone'); const now = secretOf(r); if (now.until > Date.now()) return now;
-      const k = await appKeys(q, prov); if (!k) throw new OutError('The keys for this provider are missing'); const a = await out(PROVIDERS[prov]!.token, { form: { grant_type: 'refresh_token', refresh_token: now.refresh, client_id: k.id, client_secret: k.secret }, headers: { accept: 'application/json' } });
+      const k = await appKeys(q, prov); if (!k) throw new OutError('The keys for this provider are missing'); const a = await askToken(PROVIDERS[prov]!, k, { grant_type: 'refresh_token', refresh_token: now.refresh });
       if (!a.ok || !a.json?.access_token) return null; const n = { ...now, ...life(a.json) }; await q.all('update connections set secret_enc = $2 where id = $1', [r.id, seal(JSON.stringify(n), 'connection:' + r.id)]); return n;
     }); if (!t) throw new OutError('The sign-in is not valid any more. Connect it again.', 401); Object.assign(secret, t);
   };

@@ -3,7 +3,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { baseHost, urlFor } from '../config.ts';
 import { seal, sha, sign, unsign } from '../crypto.ts';
 import { tx } from '../db.ts';
-import { appKeys, back, exchange, keep, PROVIDERS, secretOf, SERVICES, use, type At, type Row } from '../connections.ts';
+import { appKeys, back, exchange, keep, PROVIDERS, secretOf, SERVICES, signIn, use, type At, type Row } from '../connections.ts';
 import { CARDS } from '../registry.ts';
 import { account, agency, audit, fail, hostOf, id, isId, limit, me, oneOf, platform, text } from '../http.ts';
 
@@ -21,13 +21,13 @@ export default async function (app: FastifyInstance) {
     });
     app.post(B + '/:kind', async r => {
       const c = await ctx(r), { kind, s } = may(c, (r.params as any).kind), b = r.body as any; await limit('connect:' + c.me.id, 30, 10);
-      if (s.oauth) { const k = await tx(c.scope, q => appKeys(q, s.oauth!.provider)); if (!k) return fail(400, 'The agency has to enter the keys for this provider first'); const p = PROVIDERS[s.oauth.provider]!, go = String(b?.back || '').replace(/[^\w/-]/g, '').slice(0, 80) || (level === 'account' ? 'set-integrations' : 'a-api'); return { url: `${p.auth}?` + new URLSearchParams({ client_id: k.id, redirect_uri: back(), response_type: 'code', scope: s.oauth.scope, ...p.more, state: sign({ k: 'connect', s: c.me.session, h: hostOf(r), at: c.at, kind, go }, 15 * 60_000) }) } }
+      if (s.oauth) { const k = await tx(c.scope, q => appKeys(q, s.oauth!.provider)); if (!k) return fail(400, 'The agency has to enter the keys for this provider first'); const go = String(b?.back || '').replace(/[^\w/-]/g, '').slice(0, 80) || (level === 'account' ? 'set-integrations' : 'a-api'); return { url: signIn(s.oauth.provider, k.id, s.oauth.scope, sign({ k: 'connect', s: c.me.session, h: hostOf(r), at: c.at, kind, go }, 15 * 60_000)) } }
       const secret: any = {}, conf: any = {}; for (const [k, l, hidden] of s.keys || []) (hidden ? secret : conf)[k] = text(b?.[k], l, 4000, 1, k); let x; try { x = await keep(c.at, kind, secret, conf, s.own ? c.me.id : null) } catch (e) { return fail(400, (e as Error).message) }
       await tx(c.scope, q => audit(q, r, c.me, 'Connected a service', s.name, { agency: c.at.agency, account: c.at.account || undefined })); return x;
     });
     app.post(B + '/finish', async r => {
       const c = await ctx(r), b = r.body as any, m = await me(r), st = unsign(String(b?.state || '')); if (!st || st.k !== 'connect' || st.s !== m.session || st.h !== hostOf(r) || st.at.agency !== c.at.agency || (st.at.account || null) !== (c.at.account || null)) return fail(400, 'This sign-in has expired. Start again.');
-      const { kind, s } = may(c, st.kind); await limit('connect:' + sha(String(b.state)).toString('hex'), 1, 20); let x; try { x = await keep(c.at, kind, await tx(c.scope, q => exchange(q, s.oauth!.provider, String(b.code || ''))), {}, s.own ? c.me.id : null) } catch (e) { return fail(400, (e as Error).message) }
+      const { kind, s } = may(c, st.kind); await limit('connect:' + sha(String(b.state)).toString('hex'), 1, 20); let x; try { x = await keep(c.at, kind, await tx(c.scope, q => exchange(q, s.oauth!.provider, String(b.code || ''), String(b.state))), {}, s.own ? c.me.id : null) } catch (e) { return fail(400, (e as Error).message) }
       await tx(c.scope, q => audit(q, r, c.me, 'Connected a service', s.name, { agency: c.at.agency, account: c.at.account || undefined })); return { ...x, name: s.name };
     });
     const one = async (c: Ctx, r: FastifyRequest) => { const x = await tx(c.scope, q => q.one<Row>('select * from connections where id = $1', [id((r.params as any).id)])); if (!x || (!c.admin && x.user_id !== c.me.id)) return fail(404, 'Not found'); return x };
