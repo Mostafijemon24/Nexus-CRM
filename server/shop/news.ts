@@ -8,7 +8,7 @@ import { moment, t } from '../words.ts';
 
 export const emit = (q: Q, at: At, kind: string, contact: string | null, data: object) => q.all('select emit($1, $2, $3, $4, $5)', [at.agency, at.account, kind, contact, JSON.stringify(data)]);
 const hello = (w: (s: string) => string, name?: string | null) => { const f = String(name || '').trim().split(/\s+/)[0]; return f && !/@|^\+?\d/.test(f) ? `${w('Hello')} ${f},` : `${w('Hello')},` };
-const list = (o: any, h: Home) => (o.items as Item[]).map(i => `${i.qty} × ${i.name}: ${show(Math.round(i.qty * i.price), o.currency, h.lang)}`);
+const list = (o: any, h: Home) => (o.items as Item[]).map(i => `${i.ship ? '' : i.qty + ' × '}${i.name}: ${show(Math.round(i.qty * i.price), o.currency, h.lang)}`);
 /** Writes the confirmation of an order once, and tells the team. Whoever comes second finds nothing to do. */
 export const confirm = (at: At, order: string) => tx(acc(at), async q => {
   const o = await q.one('select o.*, k.name, k.email from orders o left join contacts k on k.id = o.contact_id where o.id = $1', [order]); if (!o?.part) return; const h = await homeOf(q, at), w = (s: string) => t(h.lang, s), sum = `${w('Total')}: ${show(o.total, o.currency, h.lang)}`, free = o.total === 0;
