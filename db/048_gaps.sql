@@ -97,3 +97,18 @@ create index on gp_news (agency_id, from_at desc);
 create table gp_news_seen (news_id uuid not null references gp_news on delete cascade, agency_id uuid not null references agencies on delete cascade, user_id uuid not null references users on delete cascade, at timestamptz not null default now(), primary key (news_id, user_id));
 select agency_table('gp_news', true), agency_table('gp_news_seen');
 create policy mine on gp_news_seen using (app_scope() = 'account' and agency_id = app_agency());
+
+/* A field that is worked out from two others: numbers with + - * /, or the days between two dates. The value stands with the contact like any other, so lists, exports and automations can use it. */
+alter table custom_fields add column calc jsonb check (calc is null or type = 'number');
+create function gp_calc_part(c jsonb, k text) returns numeric language plpgsql immutable as $$ declare v text; begin
+  if k ~ '^-?\d{1,12}(\.\d{1,6})?$' then return k::numeric; end if; v := c->>k; if v ~ '^-?\d{1,15}(\.\d{1,10})?$' then return v::numeric; end if; return null; end $$;
+create function gp_calc_day(c jsonb, k text) returns date language plpgsql immutable as $$ begin return case when c->>k ~ '^\d{4}-\d\d-\d\d$' then (c->>k)::date end; exception when others then return null; end $$;
+create function gp_calc() returns trigger language plpgsql as $$ declare f record; a numeric; b numeric; r numeric; begin
+  for f in select key, calc from custom_fields where account_id = new.account_id and calc is not null and not sensitive loop
+    if f.calc->>'op' = 'days' then r := gp_calc_day(new.custom, f.calc->>'b') - gp_calc_day(new.custom, f.calc->>'a');
+    else a := gp_calc_part(new.custom, f.calc->>'a'); b := gp_calc_part(new.custom, f.calc->>'b');
+      r := case f.calc->>'op' when '+' then a + b when '-' then a - b when '*' then a * b when '/' then a / nullif(b, 0) end; end if;
+    new.custom := case when r is null then new.custom - f.key else new.custom || jsonb_build_object(f.key, trim_scale(round(r, 2))) end;
+  end loop; return new; end $$;
+create trigger gp_calc_new before insert on contacts for each row when (new.custom <> '{}') execute function gp_calc();
+create trigger gp_calc before update of custom on contacts for each row when (new.custom <> '{}') execute function gp_calc();

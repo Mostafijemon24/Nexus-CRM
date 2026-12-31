@@ -98,7 +98,7 @@ async function sendOne(m: any) {
     if (!net && !sms && m.extra?.pdf && !x.files.length) { const l = await pdfTry(at, m.extra.pdf, m.tries).catch(e => { throw Object.assign(e, { again: true, known: true }) }); if (l.length) { await tx(acc, q => addFiles(q, at, m.id, l)); x.files = l } }
     if (net) out = await sendNet(at, m, await tx(acc, q => readyNet(q, at, m)), x.files as any);
     else if (sms) { const r = await api(loginOf(x.c), 'POST', '/Messages.json', { To: m.theirs, From: m.ours, StatusCallback: hookUrl(x.c.hook, 'status', { m: m.id }), ...(m.body ? { Body: m.body } : {}), ...(x.files.length ? { MediaUrl: x.files.map(f => fileLink(at, f.id)) } : {}) }); out = { provider: r.sid, segments: Number(r.num_segments) || 1 } }
-    else out = { provider: await sendMail({ ...x.c.config, password: secret(x.c).password } as MailLogin, { id: m.id, to: m.theirs, subject: m.subject || '', text: m.body, reply: m.reply_to, files: x.files, sign: x.sign, ...(x.home ? designed(m, x.home, x.html) : {}) }) };
+    else out = { provider: await sendMail({ ...x.c.config, password: secret(x.c).password } as MailLogin, { id: m.id, to: m.theirs, subject: m.subject || '', text: m.body, reply: m.reply_to, files: x.files, sign: x.sign, cc: m.extra?.cc, bcc: m.extra?.bcc, ...(x.home ? designed(m, x.home, x.html) : {}) }) };
   } catch (e: any) {
     error = e.unsure ? UNSURE : String(e.message || 'Unknown problem').slice(0, 300); again = !!e.again && m.tries <= WAIT.length; if ((e instanceof TwilioError || net) && e.code) code = String(e.code);
     if (!(e instanceof Stop) && !(e instanceof TwilioError) && !e.known) console.error('message not sent:', e.message);

@@ -3,11 +3,12 @@ import type { FastifyInstance } from 'fastify';
 import { at, crud, j, type Acc } from '../crud.ts';
 import { tx, type Q } from '../db.ts';
 import { draw } from '../draw.ts';
-import { account, agency, audit, fail, id, isId, maybe, oneOf, text } from '../http.ts';
+import { account, agency, audit, fail, id, isId, limit, maybe, oneOf, text } from '../http.ts';
 import { conf, sendInvoice } from '../pay/money.ts';
 import type { By } from '../meta/touch.ts';
 import { keep, settings } from './base.ts';
 import { date } from './work.ts';
+import { csvCell } from '../csv.ts';
 
 const A = '/api/accounts/:acc', mine = (c: Acc) => c.onlyMine ? c.me.id : null;
 const words = (v: unknown) => [...new Set((Array.isArray(v) ? v : String(v ?? '').split(',')).map(x => String(x).trim().slice(0, 40)).filter(Boolean))].slice(0, 20);
@@ -36,6 +37,18 @@ export async function moreRoutes(app: FastifyInstance) {
     return { fields: fs.map(x => ({ key: x.key, label: x.label })), field: f.key, cols: ['', ...f.options].map(o => ({ v: o, n: n.get(o) || 0, rows: rows.filter(x => x.v === o).map(({ v: _v, no: _n, ...x }) => x) })) };
   }) });
   app.post(A + '/contact-board/move', async r => { const c = await account(r), b = r.body as any; await tx(c.scope, async q => { const f = (await lists(q)).find(x => x.key === b?.field) || fail(400, 'Choose a field'), k = await seen(q, c, b.id), v = String(b.value ?? ''); if (v && !f.options.includes(v)) fail(400, 'This does not fit the field'); await q.all(`update contacts set custom = case when $3 = '' then custom - $2 else custom || jsonb_build_object($2::text, $3::text) end, updated_at = now() where id = $1`, [k.id, f.key, v]) }); return {} });
+
+  /* Fields that are worked out */
+  app.post(A + '/calc-fields', async r => { const c = await account(r, 'admin'), b = r.body as any, label = text(b?.label, 'field name', 60, 1, 'label'), op = oneOf(b.op, ['+', '-', '*', '/', 'days'] as const, 'what to work out'); return await tx(c.scope, async q => {
+    await q.all('select 1 from accounts where id = $1 for update', [c.account.id]); const have = await q.all('select key, type, calc, sensitive from custom_fields'), part = (v: unknown, f: string) => { const s = String(v ?? '').trim(), k = have.find(x => x.key === s); if (k ? !k.calc && !k.sensitive && k.type === (op === 'days' ? 'date' : 'number') : op !== 'days' && /^-?\d{1,12}(\.\d{1,6})?$/.test(s)) return s; return fail(400, op === 'days' ? 'Choose two fields with a date' : 'Choose a field with a number, or write a number', f) };
+    const a = part(b.a, 'a'), z = part(b.b === 'number' ? b.n : b.b, b.b === 'number' ? 'n' : 'b'); if (have.length >= 100) fail(400, 'You can have up to 100 fields'); const root = (label.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '_').replace(/^[^a-z]+|_+$/g, '') || 'field').slice(0, 34); let key = root; for (let n = 2; have.some(x => x.key === key); n++) key = root + '_' + n;
+    const f = await q.one("insert into custom_fields (agency_id, account_id, key, label, type, position, calc) values ($1, $2, $3, $4, 'number', $5, $6) returning id, key", [c.agency.id, c.account.id, key, label, have.length, j({ a, op, b: z })]); await q.all("update contacts set custom = custom where custom <> '{}'"); await audit(q, r, c.me, 'Added a custom field', label, at(c)); return f;
+  }) });
+
+  /* The audit log as a file, the newest 50,000 lines */
+  const sheet = (l: any[], place: boolean) => '\ufeff' + [['When', 'Who', 'Action', 'Item', ...(place ? ['Place'] : []), 'IP address'], ...l.map(x => [new Date(x.at).toISOString(), x.who || 'System', x.action, x.item, ...(place ? [x.place] : []), x.ip])].map(x => x.map(csvCell).join(',')).join('\r\n'), LOG = 'select l.at, l.who, l.action, l.item, host(l.ip) as ip, a.name as place from audit_log l left join accounts a on a.id = l.account_id order by l.id desc limit 50000';
+  app.get(A + '/audit.csv', async (r, p) => { const c = await account(r, 'admin'); await limit('audit-file:' + c.account.id, 10, 60); const l = await tx(c.scope, async q => { const x = await q.all(LOG); await audit(q, r, c.me, 'Exported the audit log', undefined, at(c)); return x }); return p.type('text/csv; charset=utf-8').header('content-disposition', 'attachment; filename="audit-log.csv"').send(sheet(l, false)) });
+  app.get('/api/agency/audit.csv', async (r, p) => { const c = await agency(r); await limit('audit-file:' + c.agency.id, 10, 60); const l = await tx(c.scope, async q => { const x = await q.all(LOG); await audit(q, r, c.me, 'Exported the audit log', undefined, { agency: c.agency.id }); return x }); return p.type('text/csv; charset=utf-8').header('content-disposition', 'attachment; filename="audit-log.csv"').send(sheet(l, true)) });
 
   /* Instalments */
   app.put(A + '/money/invoices/:id/parts', async r => { const c = await account(r); if (c.onlyMine) fail(403, 'You do not have access to this'); const b = r.body as any; return await tx(c.scope, async q => {

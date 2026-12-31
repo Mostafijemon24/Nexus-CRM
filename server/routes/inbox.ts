@@ -1,7 +1,7 @@
 // The inbox: conversations, messages with their files, saved replies.
 import type { FastifyInstance } from 'fastify';
 import { tx, type Q } from '../db.ts';
-import { account, fail, id, isId, oneOf, text } from '../http.ts';
+import { account, email, fail, id, isId, oneOf, text } from '../http.ts';
 import { isNet, NETS, type Net } from '../meta/base.ts';
 import { MAXLEN, netsOf, queueNet, queueTemplate, react } from '../meta/out.ts';
 import { queue, say, type NewFile } from '../talk.ts';
@@ -80,7 +80,8 @@ export default async function (app: FastifyInstance) {
       }
       if (!w.email) return fail(409, 'Connect a mailbox first'); if (k.no_email) fail(409, 'This person does not want email'); if (!k.email) return fail(400, 'This contact has no email address');
       const subject = text(b.subject, 'a subject', 300, 1, 'subject').replace(/[\r\n]+/g, ' '), old = isId(b.reply_to) ? await q.one(`select provider_id from messages where id = $1 and contact_id = $2 and channel = 'Email'`, [b.reply_to, k.id]) : null;
-      return { id: await queue(q, at(c), { ...base, channel: ch, subject, ours: w.email.address, theirs: k.email.toLowerCase(), reply: old?.provider_id?.startsWith('<') ? old.provider_id : null }) };
+      const more = (v: unknown, f: string) => { const l = [...new Set(String(v ?? '').split(/[,;\s]+/).filter(Boolean).map(x => email(x, f)))]; if (l.length > 10) fail(400, 'Up to 10 addresses are possible here', f); return l }, cc = more(b.cc, 'cc'), bcc = more(b.bcc, 'bcc').filter(x => !cc.includes(x)), all = [...cc, ...bcc], no = all.length && await q.one('select email from contacts where lower(email) = any($1) and no_email and deleted_at is null limit 1', [all]); if (no) fail(409, 'One of the people who get a copy does not want email', cc.includes(String(no.email).toLowerCase()) ? 'cc' : 'bcc');
+      return { id: await queue(q, at(c), { ...base, ...(all.length ? { extra: { ...(cc.length ? { cc } : {}), ...(bcc.length ? { bcc } : {}) } } : {}), channel: ch, subject, ours: w.email.address, theirs: k.email.toLowerCase(), reply: old?.provider_id?.startsWith('<') ? old.provider_id : null }) };
     }));
   });
   app.post(M + '/:id/react', async r => { const c = await account(r), i = id((r.params as any).id), e = String((r.body as any)?.emoji || '').slice(0, 16); if (!await tx(c.scope, q => q.one(`select 1 from messages m join contacts c on c.id = m.contact_id where ${MINE} and m.id = $2`, [mineOf(c), i]))) fail(404, 'Not found'); await react(at(c), i, e).catch(x => fail(409, x.message)); return {} });
