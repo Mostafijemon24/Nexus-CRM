@@ -1,5 +1,6 @@
 // QuickBooks Online. Fields as in Intuit's own code: QuickBooks-V3-PHP-SDK (src/XSD/Finance.xsd), QuickBooks-V3-Java-SDK and QuickBooks-V3-DotNET-SDK.
-import { answer, big, cut, Refused, small, type Desk, type Driver, type Lists, type Made, type News, type Paper } from './kind.ts';
+import { randomUUID } from 'node:crypto';
+import { answer, big, cut, Refused, small, type Desk, type Driver, type Lists, type Made, type News, type Paper, type Receipt } from './kind.ts';
 
 const HOST = (box: boolean) => box ? 'https://sandbox-quickbooks.api.intuit.com' : 'https://quickbooks.api.intuit.com';
 export const qbUrl = (org: string, box: boolean, path: string, o: Record<string, string> = {}) => `${HOST(box)}/v3/company/${encodeURIComponent(org)}/${path}?${new URLSearchParams({ ...o, minorversion: '75' })}`;
@@ -30,6 +31,7 @@ export const quickbooks: Driver = {
     const [c, p, a, t, i] = [(await list(d, 'CompanyInfo'))[0] || {}, (await list(d, 'Preferences'))[0] || {}, await list(d, 'Account'), await list(d, 'TaxCode'), await list(d, 'Item')], on = (x: any) => x.Active !== false;
     return { name: c.CompanyName || '', country: String(c.Country || 'US'), currency: String(p.CurrencyPrefs?.HomeCurrency?.value || 'USD'), own: String(c.Country || 'US') === 'US',
       accounts: a.filter(on).flatMap((x): Lists['accounts'] => { const k = /Income$/.test(x.AccountType) ? 'income' as const : ['Bank', 'Other Current Asset'].includes(x.AccountType) ? 'bank' as const : null; return k ? [{ id: String(x.Id), name: String(x.FullyQualifiedName || x.Name), k }] : [] }),
+      spend: a.filter(on).flatMap((x): NonNullable<Lists['spend']> => { const k = ['Expense', 'Other Expense', 'Cost of Goods Sold'].includes(x.AccountType) ? 'expense' as const : ['Bank', 'Credit Card'].includes(x.AccountType) ? 'from' as const : null; return k ? [{ id: String(x.Id), name: String(x.FullyQualifiedName || x.Name), k }] : [] }), buys: String(c.Country || 'US') === 'US' ? [] : t.filter(on).map(x => ({ id: String(x.Id), name: String(x.Name) })),
       taxes: t.filter(on).map(x => ({ id: String(x.Id), name: String(x.Name) })), items: i.filter(x => on(x) && ['Service', 'NonInventory', 'Inventory'].includes(x.Type)).map(x => ({ id: String(x.Id), name: String(x.FullyQualifiedName || x.Name) })) };
   },
   async people(d, p) {
@@ -49,6 +51,20 @@ export const quickbooks: Driver = {
   async cancel(d, id, key) { const x = await token(d, 'invoice', 'Invoice', id); await ask(d, 'invoice', { key, get: { operation: 'void' }, body: { Id: x.Id, SyncToken: x.SyncToken } }) },
   async putMoney(d, m, key) { const a = big(m.amount, m.currency); return made((await ask(d, 'payment', { key, body: { CustomerRef: ref(m.customer), TotalAmt: a, TxnDate: m.date, CurrencyRef: ref(m.currency), DepositToAccountRef: ref(m.account), ...(m.ref ? { PaymentRefNum: cut(m.ref, 21) } : {}), PrivateNote: m.mark, Line: [{ Amount: a, LinkedTxn: [{ TxnId: m.invoice, TxnType: 'Invoice' }] }] } })).Payment) },
   async putRefund(d, p, account, key) { const { DueDate: _, ...x } = paper(d, p) as any; return made((await ask(d, 'refundreceipt', { key, body: { ...x, DepositToAccountRef: ref(account) } })).RefundReceipt, p.currency) },
+  /* A purchase: an expense that is paid already. In the United States QuickBooks keeps no tax on purchases, so the whole amount is the cost. */
+  async putExpense(d, e, key, _step, old) {
+    const name = cut(e.supplier, 100).replace(/[:\t\n]/g, ' '), other = cut(name, 85) + ' (supplier)', near = async (n: string) => (await list(d, 'Vendor', `where DisplayName = ${lit(n)}`, 5))[0], add = async (n: string, part: string) => (await ask(d, 'vendor', { key: key + part, body: { DisplayName: n } })).Vendor;
+    const v = await near(name) || await near(other) || await add(name, 'v').catch(x => { if (x.again) throw x; return add(other, 'w') }), from = (await list(d, 'Account', `where Id = ${lit(e.from)}`, 1))[0]; if (!from) throw new Refused('Choose again in the settings what expenses are paid from');
+    const x = old ? await token(d, 'purchase', 'Purchase', old.id) : (await list(d, 'Purchase', `where DocNumber = ${lit(e.mark)}`, 5)).find(x => x.PrivateNote?.includes(e.mark)), home = us(d), net = home ? e.amount : e.amount - e.tax;
+    const y = (await ask(d, 'purchase', { key, body: { ...(x ? { Id: x.Id, SyncToken: x.SyncToken, sparse: true } : {}), PaymentType: from.AccountType === 'Credit Card' ? 'CreditCard' : 'Cash', AccountRef: ref(e.from), EntityRef: { value: String(v.Id), type: 'Vendor' }, TxnDate: e.day, DocNumber: e.mark, PrivateNote: e.mark, CurrencyRef: ref(e.currency), ...(home ? {} : { GlobalTaxCalculation: e.taxId ? 'TaxExcluded' : 'NotApplicable' }), Line: [{ Amount: big(net, e.currency), Description: cut(e.what, 4000), DetailType: 'AccountBasedExpenseLineDetail', AccountBasedExpenseLineDetail: { AccountRef: ref(e.account), ...(!home && e.taxId ? { TaxCodeRef: ref(e.taxId) } : {}) } }] } })).Purchase; return made(y, e.currency);
+  },
+  async dropExpense(d, old, key) { const x = await token(d, 'purchase', 'Purchase', old.id).catch(e => { if (e.again) throw e; return null }); if (x) await ask(d, 'purchase', { key, get: { operation: 'delete' }, body: { Id: x.Id, SyncToken: x.SyncToken } }) },
+  /* As in Upload() of DataService.cs of Intuit: a part with what it belongs to, and a part with the file. */
+  async putReceipt(d, id, f: Receipt, key) {
+    const line = 'crm' + randomUUID().replace(/-/g, ''), about = JSON.stringify({ AttachableRef: [{ EntityRef: { type: 'Purchase', value: id } }], FileName: f.name, ContentType: f.type }), H = (n: string, type: string, more = '') => `--${line}\r\nContent-Disposition: form-data; name="${n}"${more}\r\nContent-Type: ${type}\r\n`;
+    const body = Buffer.concat([Buffer.from(`${H('file_metadata_0', 'application/json')}\r\n${about}\r\n${H('file_content_0', f.type, `; filename="${f.name.replace(/[^\w. -]/g, '_')}"`)}Content-Transfer-Encoding: binary\r\n\r\n`), f.data, Buffer.from(`\r\n--${line}--\r\n`)]);
+    const r = await d.u.call(qbUrl(d.b.org, d.b.sandbox, 'upload', { requestid: key }), { body, headers: { accept: 'application/json', 'content-type': 'multipart/form-data; boundary=' + line }, ms: 60_000 }), j = answer(r, fault(r.json, r.status)), e = j?.AttachableResponse?.[0]?.Fault; if (e || j?.Fault) throw new Refused(fault(e ? { Fault: e } : j, r.status));
+  },
   async find(d, kind, mark, o) {
     const [e, w] = kind === 'invoice' ? ['Invoice', `where DocNumber = ${lit(String(o.number).slice(0, 21))}`] : [kind === 'payment' ? 'Payment' : 'RefundReceipt', `where CustomerRef = ${lit(o.customer)} orderby MetaData.LastUpdatedTime desc`], x = (await list(d, e!, w, 50)).find(x => String(x.PrivateNote || '').includes(mark)); return x ? made(x, kind === 'payment' ? undefined : curOf(x, d)) : null;
   },
