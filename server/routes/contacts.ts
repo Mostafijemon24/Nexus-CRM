@@ -16,18 +16,21 @@ export const cast = (f: Field, v: unknown) => { const s = String(v ?? '').trim()
 const custom = (fs: Field[], b: any) => { const o: any = {}; for (const f of fs) if (b && f.key in b) { const v = cast(f, b[f.key]); if (v === undefined) fail(400, 'This does not fit the field', f.key); if (v !== null) o[f.key] = v } return o };
 const SORT: Record<string, string> = { score: 'c.score desc, c.id', new: 'c.created_at desc, c.id', name: 'lower(c.name), c.id', updated: 'c.updated_at desc, c.id' };
 const MINE = '($1::uuid is null or c.owner_id = $1)';
+/** Who can be reached how. */
+const wrote = (n: string) => `exists (select 1 from net_people n where n.contact_id = c.id and n.channel = '${n}')`, REACH: Record<string, string> = { wa: `not c.no_wa and (c.phone is not null or ${wrote('WhatsApp')})`, wrote_wa: wrote('WhatsApp'), no_wa: 'c.no_wa', fb: `not c.no_dm and ${wrote('Facebook')}`, ig: `not c.no_dm and ${wrote('Instagram')}` };
 /** The contacts that a search and its filters mean. Bulk actions use the same, so that both always mean the same people. */
 export const pick = (z: any, mine: string | null) => {
   const v: unknown[] = [mine], w = [MINE, z.deleted ? 'c.deleted_at is not null' : 'c.deleted_at is null'], add = (sql: string, x: unknown) => { v.push(x); w.push(sql.replace('?', '$' + v.length)) };
   for (const t of String(z.q || '').toLowerCase().slice(0, 100).split(/\s+/).filter(Boolean).slice(0, 5)) add('c.search like ?', `%${t.replace(/[\\%_]/g, '\\$&')}%`);
   if (z.tag) add('c.tags @> array[?]', String(z.tag)); if (z.owner === 'none') w.push('c.owner_id is null'); else if (z.owner && isId(z.owner)) add('c.owner_id = ?', z.owner); if (isId(z.company)) add('c.company_id = ?', z.company);
+  if (REACH[z.reach]) w.push(REACH[z.reach]!);
   if (z.score !== undefined && z.score !== '' && Number.isFinite(Number(z.score))) add('c.score >= ?', Math.max(-2e9, Math.min(2e9, Math.round(Number(z.score))))); return { v, w: w.join(' and ') };
 };
 
 export default async function (app: FastifyInstance) {
   const B = '/api/accounts/:acc/contacts';
   const owner = async (q: Q, v: unknown) => { if (!v) return null; if (!isId(v) || !(await q.one('select 1 from memberships where user_id = $1', [v]))) fail(400, 'Choose somebody from the team', 'owner_id'); return v as string };
-  const read = async (q: Q, b: any) => { const rules = await rulesOf(q); return { ...tidy({ name: text(b?.name, 'name', 160), phone: maybe(b.phone, 'phone', 40), company: maybe(b.company, 'company', 160), source: maybe(b.source, 'source', 80) }, rules), email: b.email ? email(b.email) : null, tags: tags(b.tags), custom: custom(await fields(q), b.custom), no: [!!b.no_sms, !!b.no_email, !!b.no_calls], rules } };
+  const read = async (q: Q, b: any) => { const rules = await rulesOf(q); return { ...tidy({ name: text(b?.name, 'name', 160), phone: maybe(b.phone, 'phone', 40), company: maybe(b.company, 'company', 160), source: maybe(b.source, 'source', 80) }, rules), email: b.email ? email(b.email) : null, tags: tags(b.tags), custom: custom(await fields(q), b.custom), no: [!!b.no_sms, !!b.no_email, !!b.no_calls, !!b.no_wa, !!b.no_dm], rules } };
   const filter = (r: any, mine: string | null) => pick(r.query, mine);
 
   app.get('/api/accounts/:acc/dashboard', async r => {
@@ -52,12 +55,12 @@ export default async function (app: FastifyInstance) {
   });
   app.get(B + '/export', async (r, reply) => {
     const c = await account(r, 'admin'), f = filter(r, null);
-    const csv = await tx(c.scope, async q => { const fs = await fields(q), rows = await q.all(`select c.*, u.name as owner from contacts c left join users u on u.id = c.owner_id where ${f.w} order by c.created_at limit 200000`, f.v); await audit(q, r, c.me, 'Exported contacts', String(rows.length), { agency: c.agency.id, account: c.account.id }); return [['Name', 'Email', 'Phone', 'Company', 'Source', 'Tags', 'Owner', ...fs.map(x => x.label)], ...rows.map(x => [x.name, x.email, x.phone, x.company, x.source, x.tags, x.owner, ...fs.map(y => x.custom[y.key])])].map(x => x.map(csvCell).join(',')).join('\r\n') });
+    const csv = await tx(c.scope, async q => { const fs = await fields(q), rows = await q.all(`select c.*, u.name as owner from contacts c left join users u on u.id = c.owner_id where ${f.w} order by c.created_at limit 200000`, f.v); await audit(q, r, c.me, 'Exported contacts', String(rows.length), { agency: c.agency.id, account: c.account.id }); return [['Name', 'Email', 'Phone', 'Company', 'Source', 'Tags', 'Owner', 'Wants no email', 'Wants no text messages', 'Wants no WhatsApp messages', 'Wants no Messenger or Instagram messages', ...fs.map(x => x.label)], ...rows.map(x => [x.name, x.email, x.phone, x.company, x.source, x.tags, x.owner, ...[x.no_email, x.no_sms, x.no_wa, x.no_dm].map(n => n ? 'Yes' : ''), ...fs.map(y => x.custom[y.key])])].map(x => x.map(csvCell).join(',')).join('\r\n') });
     return reply.type('text/csv; charset=utf-8').header('content-disposition', 'attachment; filename="contacts.csv"').send('\uFEFF' + csv);
   });
   app.get(B + '/:id', async r => {
     const c = await account(r), mine = c.onlyMine ? c.me.id : null; return await tx(c.scope, async q => {
-      const x = await q.one(`select c.id, c.name, c.email, c.phone, c.company, c.company_id, c.score, c.source, c.tags, c.custom, c.owner_id, c.created_at, c.updated_at, c.deleted_at, c.no_sms, c.no_email, c.no_calls, u.name as owner from contacts c left join users u on u.id = c.owner_id where ${MINE} and c.id = $2`, [mine, id((r.params as any).id)]); if (!x) return fail(404, 'Not found');
+      const x = await q.one(`select c.id, c.name, c.email, c.phone, c.company, c.company_id, c.score, c.source, c.tags, c.custom, c.owner_id, c.created_at, c.updated_at, c.deleted_at, c.no_sms, c.no_email, c.no_calls, c.no_wa, c.no_dm, u.name as owner from contacts c left join users u on u.id = c.owner_id where ${MINE} and c.id = $2`, [mine, id((r.params as any).id)]); if (!x) return fail(404, 'Not found');
       return { ...x, fields: await fields(q), people: await q.all('select distinct u.id, u.name from users u join memberships m on m.user_id = u.id order by u.name'), notes: await q.all('select n.id, n.body, n.created_at, u.name as who from notes n left join users u on u.id = n.user_id where n.contact_id = $1 order by n.created_at desc limit 200', [x.id]),
         deals: await q.all(`select d.id, d.name, d.value::float8 as value, d.status, s.name as stage from deals d join stages s on s.id = d.stage_id where d.contact_id = $2 and ($1::uuid is null or d.owner_id = $1) order by d.status = 'Open' desc, d.created_at desc limit 100`, [mine, x.id]), tasks: await tasksOf(q, mine, c.account.timezone, 'contact_id', x.id), bookings: await bookingsOf(q, mine, c.account.timezone, x.id) };
     });
@@ -73,7 +76,7 @@ export default async function (app: FastifyInstance) {
   app.put(B + '/:id', async r => {
     const c = await account(r), b = r.body as any; await tx(c.scope, async q => {
       const x = await read(q, b), o = await owner(q, b.owner_id), own = c.onlyMine ? c.me.id : o; await check(q, x.rules, { ...x, owner_id: own }, id((r.params as any).id));
-      if (!(await q.one(`update contacts c set name = $3, email = $4, phone = $5, company = $6, source = $7, tags = $8, custom = $9, owner_id = case when $1::uuid is null then $10 else owner_id end, no_sms = $11, no_email = $12, no_calls = $13, updated_at = now() where ${MINE} and c.id = $2 returning id`, [c.onlyMine ? c.me.id : null, id((r.params as any).id), x.name, x.email, x.phone, x.company, x.source, x.tags, x.custom, o, ...x.no]))) fail(404, 'Not found');
+      if (!(await q.one(`update contacts c set name = $3, email = $4, phone = $5, company = $6, source = $7, tags = $8, custom = $9, owner_id = case when $1::uuid is null then $10 else owner_id end, no_sms = $11, no_email = $12, no_calls = $13, no_wa = $14, no_dm = $15, updated_at = now() where ${MINE} and c.id = $2 returning id`, [c.onlyMine ? c.me.id : null, id((r.params as any).id), x.name, x.email, x.phone, x.company, x.source, x.tags, x.custom, o, ...x.no]))) fail(404, 'Not found');
     }); return {};
   });
   // Deleting moves contacts to Restore. Only an admin can remove them for good.

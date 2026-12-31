@@ -3,7 +3,7 @@ const usd=n=>{n=Number(n)||0;return'$'+(n&&n<.01?n.toFixed(4):n.toFixed(2))},uu=
 const noKey=k=>k?'':note(`<p>No AI key is connected yet, so the AI cannot answer.</p>${isAdmin()?btn('Connect a key',{v:'s pri',go:'set-ai'}):'<span>An admin of this account can do it in Settings.</span>'}`,'warn');
 const aiErr=e=>e?note(`<b>The AI stopped:</b> <span>${esc(e)}</span>${isAdmin()?' '+btn('Open AI settings',{v:'s',go:'set-ai'}):''}`,'warn'):'';
 const spentBar=(v,max)=>`<div class="bar" role="img" aria-label="${usd(v)} / ${usd(max)}" style="margin:8px 0"><i style="width:${Math.min(100,max?v/max*100:100)}%;${v>=max?'background:var(--bad)':v>=max*.8?'background:var(--c2)':''}"></i></div>`;
-const TCH={Chat:'Website chat',SMS:'Text message',Email:'Email',Call:'Phone call'},TIC={Chat:'message-circle',SMS:'message-square',Email:'mail',Call:'phone'};
+const TCH={Chat:'Website chat',SMS:'Text message',Email:'Email',Call:'Phone call',WhatsApp:'WhatsApp',Facebook:'Messenger',Instagram:'Instagram'},TIC={Chat:'message-circle',SMS:'message-square',Email:'mail',Call:'phone',WhatsApp:'message-circle-more',Facebook:'messages-square',Instagram:'at-sign'};
 const TST={On:'info','Handed over':'warn',Paused:'warn','Goal reached':'ok',Off:'',Ended:''},ttag=s=>`<span class="tag ${TST[s]||''}">${{On:'In progress'}[s]||s}</span>`;
 
 /* Overview */

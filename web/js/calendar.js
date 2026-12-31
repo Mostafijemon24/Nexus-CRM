@@ -19,7 +19,7 @@ const cstep=n=>{const q=CQ();if(q.view==='month'){const d=new Date(q.day.slice(0
 Object.assign(ACT,{cmove:n=>cstep(+n),cview:v=>{CQ().view=v;ST.cScrolled=0;return render(true)},cday:d=>{Object.assign(CQ(),{day:d,view:'day'});return render(true)},cday2:()=>{CQ().day=todayS();ST.cScrolled=0;return render(true)},coff:i=>{const s=CQ().off;s.has(i)?s.delete(i):s.add(i);draw(true)}});
 
 /* Book */
-const tellF=(l='Tell the customer by email')=>ST.boot.mail?[['tell',l,'toggle',true]]:[];
+const tellF=(l='Tell the customer')=>ST.boot.mail?[['tell',l,'toggle',true]]:[];
 const freeBox='<div><span class="lbl">Free times</span><div class="row wrap frees" id="frees"><span class="muted sm">Choose a calendar and a day.</span></div></div>';
 const loadFree=async()=>{const f=$('#layer form'),b=$('#frees');if(!b)return;const c=f.querySelector('[name=calendar_id]')?.value||b.dataset.cal,d=f.querySelector('[name=day]').value,w=f.querySelector('[name=user_id]')?.value||'';if(!c||!d)return;const k=c+d+w;b.dataset.k=k;const l=await get(A(`/calendars/${c}/times`+qs({day:d,who:w,except:b.dataset.except}))).catch(()=>[]);if(!b.isConnected||b.dataset.k!==k)return;b.innerHTML=l.length?l.map(t=>`<button type="button" class="btn s" data-act="settime:${t.replace(':','')}" data-no-tr>${t}</button>`).join(''):'<span class="muted sm">Nothing is free on this day in the opening hours. You can still type a time.</span>'};
 ACT.settime=t=>{const i=$('#layer [name=time]');i.value=t.slice(0,2)+':'+t.slice(2)};

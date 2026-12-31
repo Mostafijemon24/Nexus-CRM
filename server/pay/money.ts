@@ -5,6 +5,7 @@ import { fail, isId, maybe, text } from '../http.ts';
 import { homeOf, locale, type At, type Home } from '../fill.ts';
 import { deliver } from '../flows.ts';
 import { channel, clean, queue } from '../talk.ts';
+import { ahead, because, type By, type Opt } from '../meta/touch.ts';
 import { e164 } from '../twilio.ts';
 import { t } from '../words.ts';
 import { AFTER, DONE, FAILED, desks, intentOf, invoiceOf, paypalOf, secretOf, SYS, start, type Desk, type Paid, type Try } from './desk.ts';
@@ -40,16 +41,17 @@ export function cleanDoc(b: any): Doc {
 }
 
 /* ---- Writing to a customer ---- */
-/** By email: from the connected mailbox, otherwise from the system. By text message: from the main number. Returns why it could not be sent, or null. */
-export async function tell(q: Q, at: At, contact: string, by: 'Email' | 'SMS', o: { key: string; subject: string; text: string; user?: string | null; auto?: string | null }): Promise<string | null> {
+/** By email: from the connected mailbox, otherwise from the system. By text message: from the main number. By WhatsApp, Messenger or Instagram: server/meta/touch.ts. Returns why it could not be sent, or null. o.note says when another way was used. */
+export async function tell(q: Q, at: At, contact: string, way: By, o: Opt & { key: string; /** Why this goes another way than planned. */ why?: string; /** Advertising: people who want none get none. */ news?: boolean }): Promise<string | null> {
+  const z = await ahead(q, at, contact, way, o); if ('done' in z) return z.why ?? null; const by = z.by, extra = because(way, o.why || z.why);
   const k = await q.one('select email, phone, no_sms, no_email from contacts where id = $1 and deleted_at is null', [contact]); if (!k) return 'This contact was deleted';
   if (by === 'SMS') {
     const c = await channel(q, 'twilio'), n = await q.one('select phone from numbers where sms order by is_main desc, created_at limit 1'); if (!c || !n) return 'Text messages are not connected'; const to = e164(k.phone, c.config.dial); if (!to) return 'This contact has no phone number'; if (k.no_sms) return 'This person has opted out of text messages';
-    await queue(q, at, { contact, channel: 'SMS', body: o.text, ours: n.phone, theirs: to, user: o.user, auto: o.auto }); return null;
+    await queue(q, at, { contact, channel: 'SMS', body: (o.sms || o.text).slice(0, 1600), ours: n.phone, theirs: to, user: o.user, auto: o.auto, extra }); return null;
   }
-  if (!k.email) return 'This contact has no email address'; const c = await channel(q, 'email');
+  if (!k.email) return z.why ? `${z.why}. This contact has no email address either` : 'This contact has no email address'; if (o.news && k.no_email) return 'This person does not want email'; const c = await channel(q, 'email');
   // An invoice or a receipt is not advertising, so it also reaches people who do not want news. Their own mailbox program is not used for that then.
-  if (c && !k.no_email) await queue(q, at, { contact, channel: 'Email', subject: o.subject, body: o.text, ours: c.config.address, theirs: k.email, user: o.user, auto: o.auto });
+  if (c && !k.no_email) await queue(q, at, { contact, channel: 'Email', subject: o.subject, body: o.text, ours: c.config.address, theirs: k.email, user: o.user, auto: o.auto, extra });
   else { const h = await homeOf(q, at); await deliver(q, at, 'mail', o.key, { to: k.email, from: h.name, reply: h.profile.email || undefined, subject: o.subject, text: o.text }) } return null;
 }
 
@@ -76,10 +78,10 @@ export function letter(h: Home, i: any, kind: 'send' | 'remind' | 'late' | 'rece
   return { subject: `${head}: ${h.name}`, text: lines.join('\n'), sms: `${h.name}: ${head}, ${sum}. ${linkOf(h, i)}` };
 }
 export const invoice = async (q: Q, id: string) => await q.one(`select i.*, i.due_on::text as due_on, i.issued_on::text as issued_on, c.name as contact, c.email, c.phone, case when c.name !~ '@|^\\+?\\d' then split_part(c.name, ' ', 1) end as first from invoices i left join contacts c on c.id = i.contact_id where i.id = $1`, [id]) || fail(404, 'Not found');
-export async function sendInvoice(q: Q, at: At, id: string, o: { by: 'Email' | 'SMS' | 'Link'; subject?: string; text?: string; user?: string | null; auto?: string | null; kind?: 'send' | 'late' }) {
+export async function sendInvoice(q: Q, at: At, id: string, o: { by: By | 'Link'; subject?: string; text?: string; user?: string | null; auto?: string | null; kind?: 'send' | 'late' }) {
   const i = await invoice(q, id), h = await homeOf(q, at); if (!i.doc.items.length) fail(400, 'Add at least one item', 'items'); if (!i.contact_id && o.by !== 'Link') fail(400, 'Choose a contact', 'contact'); if (i.status === 'Void') fail(409, 'This invoice was cancelled');
   if (i.status === 'Draft' && (o.user || o.auto)) await discounted(q, at, i, { user: o.user, opts: { by: o.by, subject: o.subject, text: o.text } });
-  if (o.by !== 'Link') { const l = letter(h, i, o.kind || 'send'), why = await tell(q, at, i.contact_id, o.by, { key: `invoice:${i.id}:${o.kind || 'send'}:${Date.now()}`, subject: o.subject || l.subject, text: o.text || (o.by === 'SMS' ? l.sms : l.text), user: o.user, auto: o.auto || (o.user ? null : 'Payments') }); if (why) fail(409, why) }
+  if (o.by !== 'Link') { const l = letter(h, i, o.kind || 'send'), x: Parameters<typeof tell>[4] = { key: `invoice:${i.id}:${o.kind || 'send'}:${Date.now()}`, use: o.kind === 'late' ? 'late' : i.kind === 'Estimate' ? 'estimate' : 'invoice', vars: { number: i.number, amount: show(o.kind === 'late' || i.paid ? openOf(i) : i.total, i.currency, h.lang), link: linkOf(h, i), what: i.title || i.number }, subject: o.subject || l.subject, text: o.text || (o.by === 'SMS' ? l.sms : l.text), sms: l.sms, user: o.user, auto: o.auto || (o.user ? null : 'Payments') }, why = await tell(q, at, i.contact_id, o.by, x); if (why) fail(409, why); i.said = x.note }
   await q.all(`update invoices set status = case when status = 'Draft' then case when kind = 'Invoice' and total <= paid then 'Paid' else 'Sent' end else status end, sent_at = coalesce(sent_at, now()), sent_by = $2, updated_at = now() where id = $1`, [i.id, o.by]); return i;
 }
 /** A large discount needs a yes before the customer sees it. */
@@ -145,12 +147,12 @@ export const leftOrders = () => tx(SYS, async q => { for (const o of await q.all
 export async function receipt(at: At, order: string, force = false) {
   await tx(acc(at), async q => {
     const o = await q.one('select * from orders where id = $1', [order]), c = await conf(q); if (!o?.contact_id || ((!c.receipts || o.part) && !force)) return force ? fail(409, 'This order has no contact') : undefined; const h = await homeOf(q, at), w = (s: string) => t(h.lang, s);
-    const why = await tell(q, at, o.contact_id, 'Email', { key: `receipt:${o.id}:${force ? Date.now() : 1}`, subject: `${w('Receipt')} ${o.number}: ${h.name}`, auto: 'Payments', text: [w('Thank you. We have received your payment.'), '', ...(o.items as Item[]).map(i => `${i.qty} × ${i.name}: ${show(Math.round(i.qty * i.price), o.currency, h.lang)}`), '', `${w('Total')}: ${show(o.total, o.currency, h.lang)}`, '', w('Your receipt:'), `${h.base}/order/${o.code}`, '', h.name].join('\n') }); if (why && force) fail(409, why);
+    const why = await tell(q, at, o.contact_id, 'Email', { key: `receipt:${o.id}:${force ? Date.now() : 1}`, use: 'receipt', vars: { number: o.number, amount: show(o.total, o.currency, h.lang), link: `${h.base}/order/${o.code}` }, subject: `${w('Receipt')} ${o.number}: ${h.name}`, auto: 'Payments', text: [w('Thank you. We have received your payment.'), '', ...(o.items as Item[]).map(i => `${i.qty} × ${i.name}: ${show(Math.round(i.qty * i.price), o.currency, h.lang)}`), '', `${w('Total')}: ${show(o.total, o.currency, h.lang)}`, '', w('Your receipt:'), `${h.base}/order/${o.code}`, '', h.name].join('\n') }); if (why && force) fail(409, why);
   });
 }
 async function invoiceReceipt(at: At, id: string) {
   await tx(acc(at), async q => { const c = await conf(q), i = await invoice(q, id); if (!c.receipts || !i.contact_id) return; const h = await homeOf(q, at), w = (s: string) => t(h.lang, s), p = await q.one('select amount from payments where invoice_id = $1 order by at desc limit 1', [id]); if (!p) return;
-    await tell(q, at, i.contact_id, 'Email', { key: `paid:${id}:${i.paid}`, subject: `${w('Receipt')} ${i.number}: ${h.name}`, auto: 'Payments', text: [w('Thank you. We have received your payment.'), '', `${w('Invoice')} ${i.number}`, `${w('Received')}: ${show(p.amount, i.currency, h.lang)}`, ...(openOf(i) ? [`${w('Still open')}: ${show(openOf(i), i.currency, h.lang)}`] : []), '', linkOf(h, i), '', h.name].join('\n') }) });
+    await tell(q, at, i.contact_id, 'Email', { key: `paid:${id}:${i.paid}`, use: 'receipt', vars: { number: i.number, amount: show(p.amount, i.currency, h.lang), link: linkOf(h, i) }, subject: `${w('Receipt')} ${i.number}: ${h.name}`, auto: 'Payments', text: [w('Thank you. We have received your payment.'), '', `${w('Invoice')} ${i.number}`, `${w('Received')}: ${show(p.amount, i.currency, h.lang)}`, ...(openOf(i) ? [`${w('Still open')}: ${show(openOf(i), i.currency, h.lang)}`] : []), '', linkOf(h, i), '', h.name].join('\n') }) });
 }
 const atOf = (t: Try): At => ({ agency: t.agency_id!, account: t.account_id! });
 DONE.invoice = async (q, x, p) => { const i = await q.one('select * from invoices where id = $1 for update', [x.ref]); if (i) await bookInvoice(q, atOf(x), i, { provider: p.provider, id: p.id, method: p.method, amount: p.amount, tip: x.tip, live: p.live }) };
@@ -239,7 +241,7 @@ export async function overdue() {
   for (const x of l) { const at = { agency: x.agency_id, account: x.account_id }; try { await tx(acc(at), async q => {
     if (!x.late) await q.all('update invoices set late = true where id = $1', [x.id]); const c = await conf(q), due = (c.remind || []).filter((d: number) => d > 0 && x.days >= d), i = await q.one('select reminded from invoices where id = $1 for update', [x.id]); const open = due.filter((d: number) => !i.reminded.includes(d)); if (!open.length) return;
     await q.all('update invoices set reminded = $2 where id = $1', [x.id, due]); if (x.days - Math.max(...open) > 3) return; // too old: nobody gets three reminders at once
-    await q.all('savepoint send'); try { await sendInvoice(q, at, x.id, { by: c.remind_by as 'Email', kind: 'late' }) } catch (e) { await q.all('rollback to savepoint send') }
+    await q.all('savepoint send'); try { await sendInvoice(q, at, x.id, { by: c.remind_by as By, kind: 'late' }) } catch (e) { await q.all('rollback to savepoint send') }
   }) } catch (e) { console.error('reminder:', (e as Error).message) } }
 }
 /** Subscriptions whose date has passed without news: asks Stripe. */

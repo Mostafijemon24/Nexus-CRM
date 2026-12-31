@@ -6,6 +6,7 @@ import { fail, isId } from '../http.ts';
 import { heard } from '../ai/chat.ts';
 import { AI_HOOKS, outgoing, over, take, voiceFor } from '../ai/voice.ts';
 import { answerWord } from '../rules.ts';
+import { ahead, because } from '../meta/touch.ts';
 import { enter, menuFor, pressed, rang, type Help } from '../talk/menus.ts';
 import { lineAnswered, lineJoined } from '../talk/lines.ts';
 import { noCall, ownStop, queue, personFor, receive, secret, touch, type At, type Channel, type NewFile } from '../talk.ts';
@@ -32,9 +33,10 @@ async function nobody(h: Hook, m: any, n: any) { const a = n && m.auto !== 'AI a
 async function missed(h: Hook, m: any, status: 'Missed' | 'Voicemail') {
   const was = await h.q.one(`with o as (select status from messages where id = $1 for update) update messages m set status = $2 from o where m.id = $1 and o.status in ('Ringing', 'In progress', 'Missed') and o.status <> $2 returning o.status as s`, [m.id, status]); if (!was) return;
   if (was.s !== 'Missed') await touch(h.q, h.at, m.contact_id, { channel: 'Call', text: status === 'Missed' ? 'Missed call' : 'Voicemail', out: false, unread: true }); else return void await h.q.all('update conversations set last_text = $2 where contact_id = $1', [m.contact_id, 'Voicemail']);
-  const n = await numberOf(h.q, m.ours), k = await h.q.one('select no_sms from contacts where id = $1', [m.contact_id]); if (!n?.missed_text || !n.sms || !m.theirs || k?.no_sms) return;
+  const n = await numberOf(h.q, m.ours), k = await h.q.one('select no_sms from contacts where id = $1', [m.contact_id]); if (!n?.missed_text || !m.theirs) return;
   if (await h.q.one(`select 1 from messages where contact_id = $1 and auto = 'Missed call' and at > now() - interval '30 minutes'`, [m.contact_id])) return;
-  await queue(h.q, h.at, { contact: m.contact_id, channel: 'SMS', body: n.missed_text, ours: n.phone, theirs: m.theirs, auto: 'Missed call' });
+  const z = await ahead(h.q, h.at, m.contact_id, 'SMS', { use: 'missed', subject: 'Missed call', text: n.missed_text, auto: 'Missed call' }); if ('done' in z || !n.sms || k?.no_sms) return;
+  await queue(h.q, h.at, { contact: m.contact_id, channel: 'SMS', body: n.missed_text, ours: n.phone, theirs: m.theirs, auto: 'Missed call', extra: because('SMS', z.why) });
 }
 const HOOKS: Record<string, (h: Hook) => Promise<string>> = {
   async status(h) {

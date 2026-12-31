@@ -73,13 +73,13 @@ export const canCall = async (q: Q, account: string, c: { config: any }) => c.co
 export const noCall = async (q: Q, account: string, c: { config: any }) => await stopped(q, account) || (!await canCall(q, account, c) ? EMPTY : (await q.one(`select rp_over($1, 'calls') as x`, [account]))!.x ? 'The limit for call minutes of this month is reached' : null);
 async function sendOne(m: any) {
   const at = { agency: m.agency_id, account: m.account_id }, acc = { scope: 'account', ...at } as const, sms = m.channel === 'SMS', net = NETWORK[m.channel];
-  const x = await tx(acc, async q => ({ no: await refuse(q, m), g: await gate(q, m), open: (!sms && net !== 'whatsapp') || (await q.one('select wallet_open($1) as ok', [at.account]))!.ok, c: await channel(q, sms ? 'twilio' : net || 'email'), k: await q.one('select no_sms, no_email, no_wa, no_dm, deleted_at from contacts where id = $1', [m.contact_id]), files: await q.all('select id, name, type, data from files where message_id = $1 order by created_at, id', [m.id]), home: m.bulk ? await homeOf(q, at) : null, html: m.mail_id ? (await q.one('select html from mail_bodies where id = $1', [m.mail_id]))?.html as string : null }));
+  const x = await tx(acc, async q => ({ no: await refuse(q, m), g: await gate(q, m), open: net === 'whatsapp' ? (await q.one('select mt_open($1) as ok', [at.account]))!.ok : !sms || (await q.one('select wallet_open($1) as ok', [at.account]))!.ok, c: await channel(q, sms ? 'twilio' : net || 'email'), k: await q.one('select no_sms, no_email, no_wa, no_dm, deleted_at from contacts where id = $1', [m.contact_id]), files: await q.all('select id, name, type, data from files where message_id = $1 order by created_at, id', [m.id]), home: m.bulk ? await homeOf(q, at) : null, html: m.mail_id ? (await q.one('select html from mail_bodies where id = $1', [m.mail_id]))?.html as string : null }));
   if (x.g.wait) return void await tx(acc, q => q.all(`update messages set status = 'Waiting', send_at = $2, tries = tries - 1 where id = $1 and status = 'Sending'`, [m.id, x.g.wait])); if (x.g.more) m.body = (m.body || '') + x.g.more;
   let out: { provider: string; segments?: number } | null = null, error: string | null = null, code: string | null = null, again = false;
   try {
     if (!x.c) throw new Stop(sms ? 'Text messages are not connected any more' : net ? 'This channel is not connected any more' : 'Email is not connected any more');
     if (x.no) throw new Stop(x.no);
-    if (!x.open && x.c.config.payer === 'agency') throw new Stop(EMPTY);
+    if (!x.open && (net || x.c.config.payer === 'agency')) throw new Stop(EMPTY);
     if (!x.k || x.k.deleted_at) throw new Stop('This contact was deleted'); if (sms ? x.k.no_sms : net ? x.k[net === 'whatsapp' ? 'no_wa' : 'no_dm'] : x.k.no_email) throw new Stop(sms ? 'This person has opted out of text messages' : net ? 'This person does not want messages here' : 'This person does not want email');
     if (x.g.stop) throw new Stop(x.g.stop);
     if (net) out = await sendNet(at, m, await tx(acc, q => readyNet(q, at, m)), x.files as any);

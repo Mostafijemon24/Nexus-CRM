@@ -34,7 +34,7 @@ const JOIN = 'select b.*, r.name as rental, r.per, r.slug, k.name as contact fro
 /** It is certain now: the customer gets the page of their booking, the team hears of it, automations can start. */
 async function booked(q: Q, a: At, i: string, lang: string, by: string | null, mail = true) {
   const b = (await q.one(`${JOIN} where b.id = $1`, [i]))!, h = await homeOf(q, a), l = langOf(lang, h.lang);
-  if (mail && b.contact_id) await tell(q, a, b.contact_id, 'Email', { key: 'rental:' + b.id, subject: `${t(l, 'Your booking is confirmed')}: ${b.rental}`, text: [t(l, 'Your booking is confirmed'), '', `${b.qty > 1 ? b.qty + ' × ' : ''}${b.rental}`, period(b, h.timezone, l), '', t(l, 'Look at your booking here:'), `${h.base}/rent/${b.slug}/${b.code}`, '', h.name].join('\n'), auto: 'Booking' });
+  if (mail && b.contact_id) await tell(q, a, b.contact_id, 'Email', { key: 'rental:' + b.id, use: 'booking', vars: { what: b.rental, when: period(b, h.timezone, l), link: `${h.base}/rent/${b.slug}/${b.code}` }, subject: `${t(l, 'Your booking is confirmed')}: ${b.rental}`, text: [t(l, 'Your booking is confirmed'), '', `${b.qty > 1 ? b.qty + ' × ' : ''}${b.rental}`, period(b, h.timezone, l), '', t(l, 'Look at your booking here:'), `${h.base}/rent/${b.slug}/${b.code}`, '', h.name].join('\n'), auto: 'Booking' });
   if (!by) await notify(q, a, { kind: 'rental', title: 'New rental', text: `${b.rental}, ${b.contact || ''}`, go: 'rentals', contact: b.contact_id });
   if (b.contact_id) await q.all(`select emit($1, $2, 'rental_booked', $3, $4)`, [a.agency, a.account, b.contact_id, { rental: b.rental_id, booking: b.id, name: b.rental, price: draw.mout(b.price, b.currency) }]);
 }

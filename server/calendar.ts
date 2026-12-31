@@ -5,6 +5,7 @@ import { sign, unsign } from './crypto.ts';
 import { tx, type Q } from './db.ts';
 import { agencyHost, fail } from './http.ts';
 import { canMail, mail } from './mail.ts';
+import { ahead } from './meta/touch.ts';
 import { moment, t } from './words.ts';
 
 export type Calendar = { id: string; name: string; slug: string; about: string | null; place: string | null; thanks: string | null; color: number; kind: 'any' | 'all' | 'group'; people: string[]; seats: number; minutes: number; step: number; before_min: number; after_min: number; notice_min: number; ahead_days: number; hours: Record<string, [string, string][]>; closed: string[]; is_on: boolean; phone_needed: boolean; mails: boolean; remind: number[]; lang: string; services?: boolean; deleted_at: Date | null };
@@ -109,23 +110,24 @@ export type IcsEvent = { id: string; title: string; starts: Date; ends: Date; pl
 export const ics = (name: string, list: IcsEvent[]) => ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//CRM//Calendar//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'X-WR-CALNAME:' + esc(name), ...list.flatMap(e => ['BEGIN:VEVENT', 'UID:' + e.id + '@' + config.baseDomain.split(':')[0], 'DTSTAMP:' + stamp(new Date()), 'DTSTART:' + stamp(e.starts), 'DTEND:' + stamp(e.ends), 'SUMMARY:' + esc(e.title), ...(e.place ? ['LOCATION:' + esc(e.place)] : []), ...(e.about ? ['DESCRIPTION:' + esc(e.about)] : []), ...(e.url ? ['URL:' + e.url] : []), 'STATUS:' + (e.cancelled ? 'CANCELLED' : 'CONFIRMED'), 'END:VEVENT']), 'END:VCALENDAR'].map(fold).join('\r\n') + '\r\n';
 
 /** Everything a customer may see about one booking. */
-export const details = (q: Q, id: string) => q.one(`select a.id, a.starts_at, a.ends_at, a.status, a.lang, a.guest_zone, a.guest_note, a.calendar_id, c.name as calendar, c.place, c.thanks, c.slug, c.kind, c.mails, c.is_on and c.deleted_at is null as open, k.name as contact, k.email, k.phone, ac.name as business, ac.timezone, ac.profile, g.slug as ag_slug, g.custom_domain, g.domain_ok, array(select u.name from appointment_people p join users u on u.id = p.user_id where p.appointment_id = a.id order by u.name) as people from appointments a join calendars c on c.id = a.calendar_id join accounts ac on ac.id = a.account_id join agencies g on g.id = a.agency_id left join contacts k on k.id = a.contact_id where a.id = $1`, [id]);
+export const details = (q: Q, id: string) => q.one(`select a.id, a.starts_at, a.ends_at, a.status, a.lang, a.guest_zone, a.guest_note, a.calendar_id, a.contact_id, c.name as calendar, c.place, c.thanks, c.slug, c.kind, c.mails, c.is_on and c.deleted_at is null as open, k.name as contact, k.email, k.phone, ac.name as business, ac.timezone, ac.profile, g.slug as ag_slug, g.custom_domain, g.domain_ok, array(select u.name from appointment_people p join users u on u.id = p.user_id where p.appointment_id = a.id order by u.name) as people from appointments a join calendars c on c.id = a.calendar_id join accounts ac on ac.id = a.account_id join agencies g on g.id = a.agency_id left join contacts k on k.id = a.contact_id where a.id = $1`, [id]);
 const HEAD = { booked: 'Your booking is confirmed', moved: 'Your booking has a new time', cancelled: 'Your booking is cancelled', reminder: 'A reminder about your booking' } as const, TEAM_HEAD = { 'team booked': 'New booking', 'team moved': 'A customer moved a booking', 'team cancelled': 'A customer cancelled a booking' } as const;
 
 /** Called by the worker every few seconds. */
 export async function sendDue() {
-  const SYS = { scope: 'system' } as const;
-  if (!canMail() && !config.test) return void await tx(SYS, q => q.all('delete from booking_mails where send_at < now()'));
+  const SYS = { scope: 'system' } as const, post = canMail() || config.test;
   const jobs = await tx(SYS, q => q.all(`update booking_mails set tries = tries + 1, send_at = now() + interval '10 minutes' where id in (select id from booking_mails where send_at <= now() order by send_at limit 20 for update skip locked) returning *`));
   for (const j of jobs) {
     const at = { agency: j.agency_id, account: j.account_id }, m = await tx({ scope: 'account', ...at }, async q => ({ no: j.kind === 'reminder' && await q.one('select 1 from rp_wishes w join appointments a on a.contact_id = w.contact_id where a.id = $1 and not w.reminders', [j.appointment_id]), b: await details(q, j.appointment_id), user: j.to_user && await q.one('select email, lang from users where id = $1', [j.to_user]) }));
-    const b = m.b, team = !!j.to_user, off = !b || !!m.no || (team ? !m.user : !b.email || !b.mails) || (b.status === 'Cancelled') !== /cancelled/.test(j.kind) || (j.kind === 'reminder' && +b.starts_at < Date.now());
+    const b = m.b, team = !!j.to_user, off = !b || !!m.no || (team ? !m.user : !b.mails) || (b.status === 'Cancelled') !== /cancelled/.test(j.kind) || (j.kind === 'reminder' && +b.starts_at < Date.now());
     let sent = off;
     if (!off) {
       const lang = team ? m.user.lang : b.lang, zone = team ? b.timezone : b.guest_zone || b.timezone, url = `${urlFor(agencyHost({ slug: b.ag_slug, custom_domain: b.custom_domain, domain_ok: b.domain_ok }))}/booking/${bookingToken(at, b.id)}`, line = (k: string, v: string | null) => v ? `${t(lang, k)}: ${v}` : null;
       const head = team ? t(lang, TEAM_HEAD[j.kind as keyof typeof TEAM_HEAD]) : t(lang, HEAD[j.kind as keyof typeof HEAD]);
       const text = [head, '', ...[line('What', b.calendar), line('When', moment(b.starts_at, zone, lang)), line('Where', b.place), line('With', team ? null : b.people.join(', ')), ...(team ? [line('Name', b.contact), line('Phone', b.phone), line('Email', b.email), line('Message', b.guest_note)] : [])].filter(x => x !== null), ...(team || j.kind === 'cancelled' ? [] : ['', ...(j.kind === 'booked' && b.thanks ? [b.thanks, ''] : []), t(lang, 'Change the time or cancel here:'), url]), '', b.business].join('\n');
-      sent = await mail(team ? m.user.email : b.email, `${head}: ${team ? b.contact : b.calendar}, ${moment(b.starts_at, zone, lang)}`.replace(/[\r\n]+/g, ' '), text, { from: b.business, replyTo: (team ? b.email : b.profile?.email) || undefined, ...(team || j.kind === 'cancelled' || j.kind === 'reminder' ? {} : { ics: { name: 'booking.ics', text: ics(b.business, [{ id: b.id, title: `${b.calendar}, ${b.business}`, starts: b.starts_at, ends: b.ends_at, place: b.place, about: url, url }]) } }) });
+      const subject = `${head}: ${team ? b.contact : b.calendar}, ${moment(b.starts_at, zone, lang)}`.replace(/[\r\n]+/g, ' '), use = ({ booked: 'booking', moved: 'moved', cancelled: 'cancelled', reminder: 'reminder' } as const)[j.kind as 'booked'];
+      const z = team || !b.contact_id ? null : await tx({ scope: 'account', ...at }, q => ahead(q, at, b.contact_id, 'Email', { use, once: 'booking:' + j.id, vars: { what: b.calendar, when: moment(b.starts_at, zone, lang), link: url }, subject, text, auto: 'Booking' }));
+      sent = (!!z && 'done' in z) || !(team ? m.user.email : b.email) || !post || await mail(team ? m.user.email : b.email, subject, text, { from: b.business, replyTo: (team ? b.email : b.profile?.email) || undefined, ...(team || j.kind === 'cancelled' || j.kind === 'reminder' ? {} : { ics: { name: 'booking.ics', text: ics(b.business, [{ id: b.id, title: `${b.calendar}, ${b.business}`, starts: b.starts_at, ends: b.ends_at, place: b.place, about: url, url }]) } }) });
     }
     if (sent || j.tries >= 5) await tx(SYS, q => q.all('delete from booking_mails where id = $1', [j.id]));
   }
