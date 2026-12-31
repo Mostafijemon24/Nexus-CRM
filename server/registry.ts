@@ -49,7 +49,7 @@ export type Module = {
   /** What the page of a contact shows from this module, or null when there is nothing. title is a plain English text. go opens the screen. */
   cards?: Record<string, (q: any, at: Place, contact: string) => Promise<Card | null>>;
   /** Parts of the customer's own page. show returns HTML that is already safe, or null when there is nothing. */
-  portal?: { id: string; title: string; icon?: string; show: (q: any, at: Place, contact: string, o: { lang: string; base: string }) => Promise<string | null> }[];
+  portal?: { id: string; title: string; icon?: string; show: (q: any, at: Place, contact: string, o: { lang: string; /** the address of the customer page */ base: string; /** what stands after the id of this part in the address */ path?: string[] }) => Promise<string | null> }[];
 };
 export type Card = { title: string; icon?: string; go?: string; rows: { text: string; note?: string; go?: string; state?: string; /** when text is a text of the program and not of a person */ tr?: true }[] };
 export const SKIP = new Set<string>(['connections', 'notices', 'notice_prefs']), CARDS: NonNullable<Module['cards']> = {};

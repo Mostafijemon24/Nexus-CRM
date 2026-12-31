@@ -1,1 +1,24 @@
-/* Memberships: courses, communities, certificates, the customer's own page. */
+/* Memberships: courses, communities, certificates, points, the marketplace, the client portal and the app. */
+.mbbar{display:flex;gap:8px;align-items:center;min-width:110px}.mbbar .bar{flex:1}
+.mbtags{display:flex;flex-wrap:wrap;gap:4px}.mbtags .tag{max-width:170px;overflow:hidden;text-overflow:ellipsis;display:inline-block}
+.grid.mbform{align-items:start}.mbform [hidden],.mb [data-mbif][hidden]{display:none}div.mbform{display:flex;flex-direction:column;gap:12px}.mbform details>summary,.mb details>summary,.mbpost details>summary{cursor:pointer;color:var(--pri);font-weight:550;font-size:14px}.mb details>.two{margin-top:10px}
+.mbpic img{max-width:180px;max-height:110px;border-radius:var(--r2);border:1px solid var(--line);margin-bottom:8px;display:block}.mbpic img[hidden]{display:none}
+.mbrich{border:1px solid var(--line-strong);border-radius:var(--r2);background:var(--surface);overflow:hidden}.mbrich>.row{gap:2px;padding:4px;border-bottom:1px solid var(--line)}.mbrich .in{border:0;border-radius:0;min-height:140px;max-height:420px;overflow:auto}.mbrich .in:focus-visible{outline-offset:-2px}.mbrich p{margin:0 0 8px}.mbrich ul,.mbrich ol{margin:0 0 8px;padding-inline-start:22px}
+.mbfile{position:relative;align-self:flex-start;cursor:pointer}.mbfile input{position:absolute;inset:0;opacity:0;cursor:pointer;font-size:0}
+.mbsort li{padding:6px 0}.mbsort .sw{padding:0}.mbsort .mbarr{gap:0}.mbsort li:first-child .mbarr button:first-child,.mbsort li:last-child .mbarr button:last-child{visibility:hidden}
+.mbframe{width:100%;height:620px;border:1px solid var(--line);border-radius:var(--r2);background:#fff}
+.mbmid{align-items:center;gap:16px}.mbphone{width:min(330px,100%);border:9px solid #14181f;border-radius:38px;overflow:hidden;background:#fff;position:relative;box-shadow:var(--sh)}.mbphone .mbframe{border:0;border-radius:0;height:600px;display:block}.mbcam{height:24px;background:#14181f}.mbicon{width:56px;height:56px;border-radius:13px;display:grid;place-items:center;font-size:27px;font-weight:700;object-fit:cover;flex:none}
+/* The editor of a course */
+.mbout{gap:16px}.mbpart{display:flex;flex-direction:column;gap:10px}.mbpart.over{outline:2px dashed var(--pri);outline-offset:-2px}.mbls{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}.mbls li{display:flex;align-items:center;gap:4px;border:1px solid var(--line);border-radius:var(--r2);padding:2px 4px;background:var(--surface)}.mbls li.mbnone{border-style:dashed;padding:12px}.mbls li.on{border-color:var(--pri);background:var(--pri-soft)}.mbls li.drag{opacity:.45}.mbls li.over{box-shadow:0 -3px 0 var(--pri)}
+.mbls .linkbtn{display:flex;gap:9px;align-items:center;text-align:start;padding:8px 4px;color:var(--ink);text-decoration:none}.mbls small{display:block;color:var(--muted);font-size:13px}.mbgrip{cursor:grab;color:var(--muted);display:grid;place-items:center;width:22px}
+.mbvid{width:100%;max-height:340px;border-radius:var(--r2);background:#000;margin-bottom:8px}
+.mbq{border:1px solid var(--line);border-radius:var(--r2);padding:10px 12px 12px;margin:0;display:flex;flex-direction:column;gap:8px}.mbq legend{font-weight:600;font-size:14px;padding:0 4px}.mbq input[type=radio],.mbq input[type=checkbox]{flex:none}
+.mbkinds{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px}.mbkinds label{display:flex;gap:8px;align-items:center;border:1px solid var(--line-strong);border-radius:var(--r2);padding:10px;cursor:pointer}.mbkinds label:has(:checked){border-color:var(--pri);background:var(--pri-soft)}
+/* Communities */
+.mbpost{overflow-wrap:anywhere}.mbpost.off{opacity:.7}.mbimg{max-width:100%;max-height:380px;border-radius:var(--r2);align-self:flex-start}
+.mbcert{padding:14px}.mbcert svg{width:100%;height:auto;display:block}
+/* Points */
+.mbbal{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}.mbbal strong{font-size:32px;line-height:1.1}.mbtier{margin-bottom:8px}.mbcode{font-size:26px;font-weight:700;letter-spacing:.08em;text-align:center;padding:14px;background:var(--sunken);border-radius:var(--r2)}
+/* The marketplace */
+.mbgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(260px,100%),1fr));gap:16px}.mbm{padding:0;overflow:hidden;display:flex;flex-direction:column}.mbm>.col{padding:14px 16px 16px;flex:1;gap:8px}.mbband{height:92px}.mbend{margin-top:auto;padding-top:6px}
+.mbpost form .btn{flex:none}.mbwrap li{flex-wrap:wrap}.mbwrap li>.grow{min-width:110px}
