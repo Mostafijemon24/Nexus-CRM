@@ -5,6 +5,8 @@ import { tx } from '../db.ts';
 import { alone, doCall, endCall, goLive, hangUp, said } from '../meta/calls.ts';
 import { mayCall, wayFor, whoTo } from '../meta-call/routes.ts';
 import { touch, type At } from '../talk.ts';
+import { barred } from '../law/hipaa.ts';
+import { callCheck, Later, lawOf, purpose } from '../law/tele.ts';
 import { lacks } from './speech.ts';
 import { bridge, bridgeUp, OFF } from './way.ts';
 
@@ -12,9 +14,11 @@ import { bridge, bridgeUp, OFF } from './way.ts';
 export async function dialWa(at: At, job: any): Promise<{ why: string; other: boolean } | null> {
   const scope = { scope: 'account', ...at } as const, no = (why: string, other = true) => ({ why, other }); if (job.data.message) return no('The call was interrupted', false);
   const x = await tx(scope, async q => {
-    const held = await stopped(q, at.account); if (held) return { why: held, stop: true }; if ((await q.one(`select rp_over($1, 'calls') as x`, [at.account]))!.x) return { why: 'The limit for call minutes of this month is reached', stop: true }; const a = await q.one(`select id, coalesce(live, draft) as live from ai_agents where id = $1 and kind = 'voice' and deleted_at is null`, [job.data.agent]), k = await q.one('select id, name, no_calls, deleted_at from contacts where id = $1', [job.data.contact]);
-    if (!a) return { why: 'This agent is gone', stop: true }; if (!k || k.deleted_at) return { why: 'This contact was deleted', stop: true }; if (k.no_calls) return { why: 'This person does not want calls', stop: true }; if (!await ready(q)) return { why: 'No AI key is connected yet', stop: true }; const g = await wayFor(q, k.id, a.live.wa?.[0]); return 'why' in g ? { why: g.why, stop: false } : { a, k, ...g };
-  }); if (!('a' in x)) return no(x.why!, !x.stop);
+    const held = await stopped(q, at.account) || await barred(q, at.account, 'meta'); if (held) return { why: held, stop: true }; if ((await q.one(`select rp_over($1, 'calls') as x`, [at.account]))!.x) return { why: 'The limit for call minutes of this month is reached', stop: true }; const a = await q.one(`select id, coalesce(live, draft) as live from ai_agents where id = $1 and kind = 'voice' and deleted_at is null`, [job.data.agent]), k = await q.one('select id, name, phone, no_calls, deleted_at from contacts where id = $1', [job.data.contact]);
+    if (!a) return { why: 'This agent is gone', stop: true }; if (!k || k.deleted_at) return { why: 'This contact was deleted', stop: true }; if (k.no_calls) return { why: 'This person does not want calls', stop: true }; if (!await ready(q)) return { why: 'No AI key is connected yet', stop: true }; const g = await wayFor(q, k.id, a.live.wa?.[0]); if ('why' in g) return { why: g.why, stop: false };
+    const flow = job.run_id && (await q.one('select workflow_id from workflow_runs where id = $1', [job.run_id]))?.workflow_id, v = flow && await purpose(q, flow, job.run_id) === 'Service' ? {} : await callCheck(q, at, await lawOf(q, at.account), { contact: k.id, phone: g.w.phone || k.phone || '', kind: 'AI call' });
+    if (v.stop) return { why: v.stop, stop: true }; if (v.wait) return { why: v.why!, later: v.wait, stop: true }; return { a, k, ...g };
+  }); if ('later' in x && x.later) throw new Later(x.later, x.why!); if (!('a' in x)) return no(x.why!, !x.stop);
   if (!await bridgeUp(true)) return no(OFF); const miss = await lacks(at, x.a!.live); if (miss.length) return no(miss.join('. ')); let may; try { may = await mayCall(scope, x.w!) } catch (e: any) { return no(e.message) } if (!may.call) return no(may.why || 'This person has not allowed calls on WhatsApp yet');
   let br: any; try { br = await bridge('offer', { at }) } catch (e: any) { return no(e.message) } const w = x.w!, drop = () => bridge('drop', { room: br.room }).catch(() => {});
   const r = await tx(scope, async q => {

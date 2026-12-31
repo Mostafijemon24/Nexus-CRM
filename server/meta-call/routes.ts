@@ -1,5 +1,6 @@
 // What browsers ask about calls over WhatsApp. The server only passes on descriptions and news; the sound never comes here, except recordings that somebody starts.
 import type { FastifyInstance } from 'fastify';
+import { barred } from '../law/hipaa.ts';
 import { stopped } from '../agencies/guard.ts';
 import { sha } from '../crypto.ts';
 import { tx, type Q } from '../db.ts';
@@ -115,7 +116,7 @@ export default async function (app: FastifyInstance) {
     return { ...base, on: true, number: n.ext_id, line: n.phone, free: freeNow(w), wv: setsOf(n.call_set).bridge && await bridgeUp(true), ...await mayCall(c.scope, w) };
   });
   app.post(K + '/ask', async r => {
-    const c = await account(r), b = r.body as any, i = id(b?.contact_id), body = maybe(b.body, 'body', 1024), x = await tx(c.scope, async q => { await oneContact(q, c, i); const h = await stopped(q, c.account.id); if (h) fail(403, h); return await wayFor(q, i, b.number_id) }); if ('why' in x) return fail(409, x.why); await limit('wa-ask:' + c.account.id, 60, 10);
+    const c = await account(r), b = r.body as any, i = id(b?.contact_id), body = maybe(b.body, 'body', 1024), x = await tx(c.scope, async q => { await oneContact(q, c, i); const h = (await stopped(q, c.account.id) || await barred(q, c.account.id, 'meta')); if (h) fail(403, h); return await wayFor(q, i, b.number_id) }); if ('why' in x) return fail(409, x.why); await limit('wa-ask:' + c.account.id, 60, 10);
     const m = await mayCall(c.scope, x.w); if (m.state === 'always') fail(409, SAY_ALWAYS); if (!m.ask) fail(409, 'WhatsApp does not allow another request for a call yet'); if (!b.template && !body) fail(400, 'Write a message first', 'body');
     return await tx(c.scope, async q => { const o = { contact: i, ours: x.w.ours, user: c.me.id }, s = isId(b.template) ? await queueTemplate(q, at(c), { ...o, template: b.template }) : await queueNet(q, at(c), { ...o, net: 'WhatsApp', body: body!, extra: { ask: 'call' } as any }); if ('why' in s) return fail(409, s.why); await q.all('update net_people set call_asked = now() where contact_id = $1 and ours = $2', [i, x.w.ours]); return { id: s.id } });
   });
@@ -125,7 +126,7 @@ export default async function (app: FastifyInstance) {
     const c = await account(r), b = r.body as any, i = id(b?.contact_id), own = sdp(b.sdp), tab = tabOf(b.tab); await limit('wa-call:' + c.account.id, 60, 5); if (b.wv) await tx(c.scope, q => oneContact(q, c, i));
     const br = b.wv ? await bridge('offer', { at: at(c), user: c.me.id, tab, sdp: own }) : null, s = br ? sdp(br.sdp) : own, drop = <T>(v: T) => { if (br) void bridge('drop', { room: br.room }).catch(() => {}); return v };
     const x = await tx(c.scope, async q => {
-      const held = await stopped(q, c.account.id); if (held) fail(403, held); if ((await q.one(`select rp_over($1, 'calls') as x`, [c.account.id]))!.x) fail(402, 'The limit for call minutes of this month is reached'); const k = await oneContact(q, c, i); if (k.deleted_at) fail(409, 'This contact was deleted'); if (k.no_calls && !b.anyway) return { ask: k.name as string };
+      const held = (await stopped(q, c.account.id) || await barred(q, c.account.id, 'meta')); if (held) fail(403, held); if ((await q.one(`select rp_over($1, 'calls') as x`, [c.account.id]))!.x) fail(402, 'The limit for call minutes of this month is reached'); const k = await oneContact(q, c, i); if (k.deleted_at) fail(409, 'This contact was deleted'); if (k.no_calls && !b.anyway) return { ask: k.name as string };
       const g = await wayFor(q, i, b.number_id); if ('why' in g) return fail(409, g.why); const { w, n } = g, record = setsOf(n.call_set).record;
       const m = (await q.one(`insert into messages (agency_id, account_id, contact_id, channel, is_out, status, ours, theirs, user_id, extra) values ($1, $2, $3, 'Call', true, 'Ringing', $4, $5, $6, $7) returning id`, [c.agency.id, c.account.id, i, n.phone, w.phone, c.me.id, { via: 'WhatsApp', ours: w.ours, user: w.theirs }]))!.id as string;
       const l = (await q.one(`insert into wa_calls (agency_id, account_id, message_id, contact_id, ours, is_out, state, user_id, tab, beat_at, record, bridged) values ($1, $2, $3, $4, $5, true, 'ringing', $6, $7, now(), $8, $9) returning id`, [c.agency.id, c.account.id, m, i, w.ours, c.me.id, tab, record, !!br]))!.id as string; await touch(q, at(c), i, { channel: 'Call', text: 'Outgoing call', out: true }); return { k, w, m, l, record: record && setsOf(n.call_set).notice };
