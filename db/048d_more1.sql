@@ -40,12 +40,12 @@ create trigger mz_deal before update of value on deals for each row execute func
 
 /* How often each link of a page was pressed. Only sums, nothing about people. */
 create table mz_links (
-  agency_id uuid not null, account_id uuid not null, design_id uuid not null, link text not null check (link ~ '^[A-Za-z0-9_-]{1,40}$'), day date not null, device text not null check (device in ('Phone', 'Tablet', 'Computer')), n int not null default 1,
-  primary key (design_id, link, day, device), foreign key (account_id, agency_id) references accounts (id, agency_id) on delete cascade, foreign key (design_id, account_id) references designs (id, account_id) on delete cascade);
+  id uuid primary key default gen_random_uuid(), agency_id uuid not null, account_id uuid not null, design_id uuid not null, link text not null check (link ~ '^[A-Za-z0-9_-]{1,40}$'), day date not null, device text not null check (device in ('Phone', 'Tablet', 'Computer')), n int not null default 1,
+  unique (design_id, link, day, device), foreign key (account_id, agency_id) references accounts (id, agency_id) on delete cascade, foreign key (design_id, account_id) references designs (id, account_id) on delete cascade);
 /* Where people press and how far they scroll. click: a place inside a block in steps of a twentieth. depth: the tenth of the page that was reached. */
 create table mz_heat (
-  agency_id uuid not null, account_id uuid not null, design_id uuid not null, step int not null, device text not null check (device in ('Phone', 'Tablet', 'Computer')), day date not null, kind text not null check (kind in ('click', 'depth')), block text not null default '', x smallint not null default 0 check (x between 0 and 20), y smallint not null default 0 check (y between 0 and 20), n int not null default 1,
-  primary key (design_id, step, device, day, kind, block, x, y), foreign key (account_id, agency_id) references accounts (id, agency_id) on delete cascade, foreign key (design_id, account_id) references designs (id, account_id) on delete cascade);
+  id uuid primary key default gen_random_uuid(), agency_id uuid not null, account_id uuid not null, design_id uuid not null, step int not null, device text not null check (device in ('Phone', 'Tablet', 'Computer')), day date not null, kind text not null check (kind in ('click', 'depth')), block text not null default '', x smallint not null default 0 check (x between 0 and 20), y smallint not null default 0 check (y between 0 and 20), n int not null default 1,
+  unique (design_id, step, device, day, kind, block, x, y), foreign key (account_id, agency_id) references accounts (id, agency_id) on delete cascade, foreign key (design_id, account_id) references designs (id, account_id) on delete cascade);
 create index on mz_heat (day); create index on mz_links (day);
 select tenant('mz_links', true), tenant('mz_heat', true);
 
