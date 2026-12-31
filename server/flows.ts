@@ -34,7 +34,7 @@ export const CLOCK = new Set(['date', 'schedule', 'quiet', 'stale']);
 export const asFlow = (kind: string, d: any): Doc => kind === 'emails' ? { trig: d.trig || [], set: d.set || {}, nodes: (d.mails || []).flatMap((m: any) => [...(m.wait?.k === 'before' || m.wait?.k === 'after' ? [{ id: m.id + '-w', t: 'wait', k: 'date', field: 'appointment', side: m.wait.k, n: m.wait.n, u: m.wait.u, late: 'skip' }] : Number(m.wait?.n) > 0 ? [{ id: m.id + '-w', t: 'wait', k: 'time', n: m.wait.n, u: m.wait.u }] : []), { id: m.id, t: 'email', subject: m.subject, body: m.body, design: m.design }]) } : { trig: d.trig || [], nodes: d.nodes || [], set: d.set || {} };
 type Place = { node: Node; list: Node[]; i: number; up: Node | null; side: string };
 /** The rows inside a step: yes and no, or one for each answer. */
-const inner = (n: Node): [string, Node[]][] => [...(n.yes ? [['yes', n.yes]] : []), ...(n.no ? [['no', n.no]] : []), ...(n.ways && (n.t !== 'wait' || n.k === 'answer') ? Object.entries(n.ways).filter(x => Array.isArray(x[1])) : [])] as [string, Node[]][];
+const inner = (n: Node): [string, Node[]][] => [...(Array.isArray(n.yes) ? [['yes', n.yes]] : []), ...(Array.isArray(n.no) ? [['no', n.no]] : []), ...(n.ways && (n.t !== 'wait' || n.k === 'answer') ? Object.entries(n.ways).filter(x => Array.isArray(x[1])) : [])] as [string, Node[]][];
 const index = (d: Doc) => { const m = new Map<string, Place>(), walk = (list: Node[], up: Node | null, side: Place['side']) => list.forEach((node, i) => { m.set(node.id, { node, list, i, up, side }); for (const [k, l] of inner(node)) walk(l, node, k) }); walk(d.nodes, null, ''); return m };
 export const every = (d: Doc) => [...index(d).values()].map(p => p.node);
 /** The step after this one: the next in the row, else what follows the fork it is in. The rounds of a loop lead back to the loop. */
@@ -302,7 +302,10 @@ async function trouble(at: At, id: string, e: Error) {
     if (doc.set.fail === 'stop') return void await q.all(`update workflow_runs set status = 'Failed', reason = 'A step did not work', n = n + 1, ended_at = now() where id = $1`, [id]);
     if (doc.set.fail === 'task') await DO.task!({ q, at, r, n: { id: '', t: 'task', title: 'An automation got stuck here. Please have a look.', who: 'owner' }, doc, m: m!, v: async () => ({}) });
     const next = after(m!, p.node.id); await q.all(`update workflow_runs set step = $2, wait = null, tries = 0, n = n + 1, wake_at = now(), status = case when $2::text is null then 'Done' else status end, ended_at = case when $2::text is null then now() end where id = $1`, [id, next]);
-  }).catch(x => console.error('automation:', x.message));
+  }).catch(async x => {
+    // Not even that worked. It must not stay first in the line, because all accounts wait in the same one.
+    console.error('automation:', x.message); await tx({ scope: 'account', ...at }, q => q.all(`update workflow_runs set status = 'Failed', reason = 'Something went wrong', wait = null, ended_at = now() where id = $1 and status = 'Active'`, [id])).catch(y => console.error('automation:', y.message));
+  });
 }
 async function runs() {
   const l = await tx(SYS, q => q.all(`select id, agency_id, account_id from workflow_runs where status = 'Active' and wake_at <= now() order by wake_at limit 200`));

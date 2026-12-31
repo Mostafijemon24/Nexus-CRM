@@ -96,7 +96,7 @@ const s=ppJobs(),any=s.q||s.status||s.kind;return head('bulk-actions','Bulk acti
 let ppjT;INPUT.ppjq=t=>{clearTimeout(ppjT);ppjT=setTimeout(()=>{ppJobs().q=t.value;render(true)},250)};CHANGE.ppjf=t=>{ppJobs()[t.dataset.k]=t.value;return render(true)};CHANGE.ppjs=t=>{ST.tab.ppjs=t.value;return render(true)};
 Object.assign(ACT,{ppjobm:i=>pop(EL,ppJobM(D.rows.find(x=>x.id===i))),ppjmore:async()=>{const r=await get(A('/bulk'+qs({...ppJobs(),offset:D.rows.length})));D.rows.push(...r.rows);draw(true)},ppimore:async()=>{const r=await get(A('/bulk/'+D.id+qs({status:ST.tab.ppjs,offset:D.items.length})));D.items.push(...r.items);draw(true)},
 ppjob:async(w,i)=>{const f=async()=>{await api('POST',A(`/bulk/${i}/do`),{do:w});close();await render(true);toast({pause:'Paused',go:'Started',stop:'Stopped',retry:'Started again'}[w])};return w==='stop'?confirmBox('Stop this?','What is done stays done. You can continue it later.','Stop',f):f()},
-ppjobdel:i=>confirmBox('Delete this from the history?','What it did to the contacts stays.','Delete',async()=>{await api('DELETE',A('/bulk/'+i));saved('Deleted')}),ppfile:i=>{location.href=A(`/bulk/${i}/file`)},pperr:i=>{location.href=A(`/bulk/${i}/errors`)}});
+ppjobdel:i=>confirmBox('Delete this from the history?','What it did to the contacts stays.','Delete',async()=>{await api('DELETE',A('/bulk/'+i));saved('Deleted')}),ppfile:i=>{return lgFile(A(`/bulk/${i}/file`))},pperr:i=>{return lgFile(A(`/bulk/${i}/errors`))}});
 
 /* Calls and texts waiting for a person */
 const ppAct=k=>k==='SMS'?'Text message':k==='WhatsApp'?'WhatsApp message':'Call';

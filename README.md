@@ -77,7 +77,7 @@ Node.js 22 (TypeScript runs without a build step), Fastify, PostgreSQL 17 with r
 | `server/mobile/`, `mobile/` | notifications, and the project for the app stores |
 | `server/ai/` | agents, knowledge, prices and limits; `client.ts` is the only place that talks to the AI service |
 | `web/` | screens, styles, fonts, translations in `js/lang/` |
-| `scripts/` | restore the whole system, open a backup file by hand |
+| `scripts/` | restore the whole system, open a backup file by hand, give a login back on a server without email (`reset-login.ts`) |
 | `test/` | automatic tests: `npm ci && npm test` (needs a PostgreSQL in `TEST_ADMIN_URL`) |
 
 Rules that keep client data apart: the web server uses the role `nexus_app`, which can never skip row level security, and every query runs inside `tx()` with the present agency and account. A new table with client data needs a policy in `db/` and an entry in `PARTS` in `server/backup/engine.ts` or under `parts` in its file in `server/mods/`, otherwise it is not in the account backups.

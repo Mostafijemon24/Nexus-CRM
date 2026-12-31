@@ -37,7 +37,7 @@ function readLook(b: any, old: any) {
 const LK: Record<string, string> = { away: 'Away', busy: 'Busy' };
 
 /** The booking page that a person chose: a calendar of their team, or a page somewhere else. */
-export const bookingOf = async (q: Q, base: string, d: any, who?: string) => d?.booking?.url ? d.booking.url as string : isId(d?.booking?.cal) ? (x => x ? `${base}/book/${x.slug}` : '')(await q.one('select slug from calendars where id = $1 and is_on and deleted_at is null and ($2::uuid is null or $2 = any(people))', [d.booking.cal, who || null])) : '';
+export const bookingOf = async (q: Q, base: string, d: any, who?: string, agency?: string | null) => d?.booking?.url ? d.booking.url as string : isId(d?.booking?.cal) ? (x => x ? `${base}/book/${x.slug}` : '')(await q.one('select slug from calendars where id = $1 and is_on and deleted_at is null and ($2::uuid is null or $2 = any(people) and agency_id = $3)', [d.booking.cal, who || null, agency ?? null])) : '';
 
 /* The signature. Tables and inline styles, because mail programs know nothing else. */
 export function sign(p: Person, o: { base: string; business: string; website: string; booking: string; lang: string; color: string }): { text: string; html: string } | null {
@@ -97,8 +97,8 @@ export default async function (app: FastifyInstance) {
   app.post('/api/me/profile/preview', async r => {
     const m = await me(r), b = r.body as any, w = await where(r), lang = langIn(r); return await tx(sys, async q => {
       const p = (await personOf(q, m.id))!, d = b?.about ? { ...readData(b.about, p.data) } : { ...p.data }; if (b?.about?.name) p.name = String(b.about.name).slice(0, 200); p.data = d; const acc = b?.card ? (isId(b.card.account) ? b.card.account : null) : d.card?.account || null, mine = await accounts(q, m, w.agency), use = mine.some(x => x.id === acc) ? acc : null;
-      if (b?.sign) { d.sign = { ...readSign(b.sign), on: true }; const one = use || mine[0]?.id || null, org = await orgOf(q, w.agency, one), s = sign(p, { base: '', business: org.name, website: org.website, booking: await bookingOf(q, w.base, d, m.id), lang, color: '#2f5bff' })!; return { html: `<!DOCTYPE html><html><head><meta charset="utf-8"><base target="_blank"></head><body style="margin:0;padding:20px;background:#fff;font-family:Arial,sans-serif;font-size:15px;line-height:1.5;color:#161a2b"><p style="margin:0">${esc(t(lang, 'Hello'))},</p><p>${esc(t(lang, 'this is how your emails end.'))}</p>${s.html}</body></html>`, text: s.text } }
-      if (b?.card) d.card = readCard(b.card); return { html: cardPage({ p, base: '', url: `${w.base}/card/${p.card_slug || slugOf(p.name)}`, lang, org: await orgOf(q, w.agency, use), booking: await bookingOf(q, w.base, d, m.id) }, true) };
+      if (b?.sign) { d.sign = { ...readSign(b.sign), on: true }; const one = use || mine[0]?.id || null, org = await orgOf(q, w.agency, one), s = sign(p, { base: '', business: org.name, website: org.website, booking: await bookingOf(q, w.base, d, m.id, w.agency?.id), lang, color: '#2f5bff' })!; return { html: `<!DOCTYPE html><html><head><meta charset="utf-8"><base target="_blank"></head><body style="margin:0;padding:20px;background:#fff;font-family:Arial,sans-serif;font-size:15px;line-height:1.5;color:#161a2b"><p style="margin:0">${esc(t(lang, 'Hello'))},</p><p>${esc(t(lang, 'this is how your emails end.'))}</p>${s.html}</body></html>`, text: s.text } }
+      if (b?.card) d.card = readCard(b.card); return { html: cardPage({ p, base: '', url: `${w.base}/card/${p.card_slug || slugOf(p.name)}`, lang, org: await orgOf(q, w.agency, use), booking: await bookingOf(q, w.base, d, m.id, w.agency?.id) }, true) };
     });
   });
   app.get('/api/accounts/:acc/faces', async r => { const c = await account(r); return await tx(c.scope, faces) });
@@ -112,7 +112,7 @@ export default async function (app: FastifyInstance) {
     return await tx(sys, async q => {
       const p = await q.one<Person & { is_platform: boolean }>(`${READ} where p.card_slug = $1 and p.card_on`, [slug]); if (!p) return null; const ms = ag ? await q.all(`select m.account_id, m.role from memberships m left join accounts a on a.id = m.account_id where m.user_id = $1 and m.agency_id = $2 and (m.account_id is null or a.status = 'Active')`, [p.id, ag.id]) : []; if (ag ? !ms.length : !p.is_platform) return null;
       const all = ms.some(x => !x.account_id && x.role !== 'staff'), acc = p.data.card?.account, use = acc && (ms.some(x => x.account_id === acc) || (all && await q.one(`select 1 from accounts where id = $1 and agency_id = $2 and status = 'Active'`, [acc, ag!.id]))) ? acc : null; if (only && use !== only && !ms.some(x => x.account_id === only)) return null;
-      const org = await orgOf(q, ag, use); if (!ag) org.name = (await q.one(`select value from settings where key = 'name'`))?.value || ''; return { p, base, url: `${base}/card/${slug}`, lang, org, booking: await bookingOf(q, base, p.data, p.id) };
+      const org = await orgOf(q, ag, use); if (!ag) org.name = (await q.one(`select value from settings where key = 'name'`))?.value || ''; return { p, base, url: `${base}/card/${slug}`, lang, org, booking: await bookingOf(q, base, p.data, p.id, ag?.id) };
     });
   };
   app.get('/card/:slug', async (r, p) => { const c = await cardOf(r).catch(() => null); return c ? html(p, cardPage(c)) : missing(p, langIn(r)) });

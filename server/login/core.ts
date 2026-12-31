@@ -55,6 +55,7 @@ export const browserOf = (a: string) => { const b = /Edg\//.test(a) ? 'Edge' : /
 export async function strip(q: Q, user: string) {
   await q.all(`update user_secrets set password_hash = $2, totp_on = false, totp_enc = null, totp_last = 0, recovery_hashes = '{}' where user_id = $1`, [user, await hashPassword(randomBytes(32).toString('base64url'))]);
   for (const x of ['sessions', 'lw_passkeys', 'lg_seen', 'lg_old', 'lw_idents']) await q.all(`delete from ${x} where user_id = $1`, [user]);
+  await q.all('select lg_taken($1)', [user]); // the private address of the calendar, and calendars outside that get a copy of every booking
 }
 /** The company that owns the domain of an address vouches for a person who has a login here already, but never showed that the address is theirs.
  * Whoever made that login could be somebody else, waiting for exactly this. So the old ways in stop working. */
