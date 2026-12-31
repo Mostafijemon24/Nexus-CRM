@@ -13,13 +13,13 @@ const NEVER = [
   /^\/api\/me(\/|$)(?!profile$)/, /^\/api\/mobile\//, /^\/api\/platform(\/|$)/, /^\/desktop\//, /^\/api\/desktop\//, /^\/meta\/signup/, /^\/sso\//, /^\/api\/public\/video\//,
   /\.csv$|\.zip$|\/(export|csv|download|backup|backups|feed|keys?|secrets?|scim|sso|passkeys?|password|token|totp|copy\/file)(\/|$)/, /\/bulk\/:id\/file$|\/report\/person\/:id\/copy$|\/web\/import/,
   /\/team-chat(\/|$)/, /\/law\/(private|sso|emergency|proof|lists|requests)(\/|$)/, /^\/api\/agency\/(compliance|law)\//,
-  /\/calls\/(pass|other|ring)(\/|$)/, /\/wa-(calls|live)(\/|$)/, /\/live-(link|recordings)(\/|$)/, /\/money\/terminal(\/|$)/, /\/wphost\/:id\/(login|files?|text|backups)(\/|$)/,
+  /\/calls\/(pass|other|ring)(\/|$)/, /\/wa-(calls|live)(\/|$)/, /\/live-(link|recordings)(\/|$)/, /\/money\/terminal(\/|$)/, /\/wphost\/:id\/(login|files?|text|backups)(\/|$)/, /\/phone-wallet\/link\//,
 ];
 /** Closed for every change: who may get in, where data and money go, what other programs may do, links that work longer than the visit, which news the person gets, and what costs money. */
 const LOOK = [
   /^\/api\/agency(\/|$)/, /\/team(\/|$)/, /\/law(\/|$)/, /\/(connections|channels|providers|whatsapp|mcp|ai\/key|ai\/companies|sites|domains|wphost|calendar-sync|moving|books|net|gbp|tiktok-inbox|data-rules|forward|mail-rules)(\/|$)/,
   /\/report\/(hooks|keys|slack|apps|labs|limits)(\/|$)/, /\/money\/(providers|settings|billing|wallet|plans|subscriptions|gifts|terminal|transactions)(\/|$)/, /\/(refund|payout|deposit|partners-pay|partner-program|commissions|billing|wallet|pay)(\/|$)/, /\/partners\/:id\/link$/, /\/ads(-|\/|$)/,
-  /\/calls$/, /\/live-meetings(\/|$)/, /\/video-link$/, /\/mobile(\/|$)/, /\/line\/ports(\/|$)/, /\/channels\/phones\//, /\/web\/(export|wordpress)(\/|$)/, /\/bulk\/:id\/do$/, /\/contacts\/import$/, /\/support$/, /^\/api\/me\//, /\/calls\//, /\/(approvals|purchases|suppliers|partners)(\/|$)/, /\/(approve|decide|sign|forget)$/, /\/report\/(own|notify)(\/|$)/, /\/report\/audits\/:id\/share$/, /\/portal\/look$/, /\/events\/:id\/cancel$/, /\/(letters|company-facts|caller-check|buy-domain|brand-watch)(\/|$)/,
+  /\/calls$/, /\/live-meetings(\/|$)/, /\/video-link$/, /\/mobile(\/|$)/, /\/line\/ports(\/|$)/, /\/channels\/phones\//, /\/web\/(export|wordpress)(\/|$)/, /\/bulk\/:id\/do$/, /\/contacts\/import$/, /\/support$/, /^\/api\/me\//, /\/calls\//, /\/(approvals|purchases|suppliers|partners)(\/|$)/, /\/(approve|decide|sign|forget)$/, /\/report\/(own|notify)(\/|$)/, /\/report\/audits\/:id\/share$/, /\/portal\/look$/, /\/events\/:id\/cancel$/, /\/(letters|phone-wallet|sheets|company-facts|caller-check|buy-domain|brand-watch)(\/|$)/,
 ];
 /** Actions that stand in the address itself, or in what was sent. */
 const DOES = /^(refund|payout|login|password|invite|reset|paid|pay|charge|stop|cancel|keep|link|code)$/;
