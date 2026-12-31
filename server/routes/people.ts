@@ -4,6 +4,7 @@ import { tx } from '../db.ts';
 import { account, agency, audit, email, fail, hostOf, id, limit, oneOf } from '../http.ts';
 import { canMail, mail } from '../mail.ts';
 import { room } from '../pay/plans.ts';
+import { alarm } from '../login/core.ts';
 import { sendLink } from './auth.ts';
 
 export default async function (app: FastifyInstance) {
@@ -42,7 +43,7 @@ export default async function (app: FastifyInstance) {
     };
     app.put(base + '/:id', async r => {
       const c = await ctx(r), b = r.body as any, role = oneOf(b?.role, c.owner ? ['owner', ...roles] : roles, 'a role');
-      await tx(c.scope, async q => { const m = await target(q, c, r); await q.all('update memberships set role = $2, only_assigned = $3 where id = $1', [m.id, role, role === 'user' && !!b.only_assigned]); await audit(q, r, c.me, 'Changed a role', `${m.email}: ${role}`, { agency: c.agency.id, account: c.acc }) }); return {};
+      await tx(c.scope, async q => { const m = await target(q, c, r); await q.all('update memberships set role = $2, only_assigned = $3 where id = $1', [m.id, role, role === 'user' && !!b.only_assigned]); if (role !== m.role && ['owner', 'admin'].includes(role)) alarm(r, { agency: c.agency.id, account: c.acc, and: c.me.id }, 'admin', m.email); await audit(q, r, c.me, 'Changed a role', `${m.email}: ${role}`, { agency: c.agency.id, account: c.acc }) }); return {};
     });
     app.delete(base + '/:id', async r => {
       const c = await ctx(r); await tx(c.scope, async q => { const m = await target(q, c, r); await q.all('delete from memberships where id = $1', [m.id]); await audit(q, r, c.me, 'Removed a person', m.email, { agency: c.agency.id, account: c.acc }) }); return {};

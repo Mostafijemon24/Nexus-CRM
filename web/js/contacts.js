@@ -15,7 +15,7 @@ for(const[k,f]of[['ctag','tag'],['cown','owner'],['csort','sort'],['creach','rea
 const reTable=()=>{$('#ct').outerHTML=ctable(ST.route==='restore')};
 Object.assign(ACT,{cpage:d=>{cq().page=D.page+ +d;return reC().then(()=>{$('#view').scrollTop=0})},cclear:()=>{ST.cq=null;return reC()},
 csel:i=>{const s=ST.sel;if(i==='all'){const all=D.rows.every(r=>s.has(r.id));D.rows.forEach(r=>all?s.delete(r.id):s.add(r.id))}else s.has(i)?s.delete(i):s.add(i);ST.ppall=false;reTable()},
-cexport:()=>{location.href=A('/contacts/export'+qs({q:cq().q,tag:cq().tag,owner:cq().owner,score:cq().score,reach:cq().reach,shop:cq().shop}))},
+cexport:()=>lgFile(A('/contacts/export'+qs({q:cq().q,tag:cq().tag,owner:cq().owner,score:cq().score,reach:cq().reach,shop:cq().shop}))),
 cdo:k=>{const ids=[...ST.sel],post=b=>api('POST',A('/contacts/bulk'),{do:k,ids,...b}),done=t=>{ST.sel.clear();return reC().then(()=>toast(t))};
 if(k==='restore')return post().then(()=>done('Restored'));if(k==='tag')return modal('Add tag',field(['tags','Tags','text','','Put a comma between tags.']),{ok:'Add tag',onOk:async v=>{await post(v);close();await done('Tag added')}});
 return modal(k==='purge'?'Delete for good?':'Delete contacts?',`<p>${k==='purge'?'They are removed with all their notes and bookings. Their deals and tasks stay, without the name. After this, only a backup can bring them back.':'They move to Restore. You can bring them back.'}</p><p class="b">${ids.length} selected</p>`,{ok:'Delete',danger:1,onOk:async()=>{await post();close();await done('Deleted')}})}});

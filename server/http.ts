@@ -8,6 +8,8 @@ import { locked } from './pay/licence.ts';
 import { hipaaOf, isExport, mayExport, watch, type Hipaa } from './law/hipaa.ts';
 
 export class Fail extends Error { status: number; field?: string; constructor(status: number, message: string, field?: string) { super(message); this.status = status; this.field = field } }
+/** Asks for two-step login. The screen shows the set-up in place of an error. */
+export const askTwo = (why: string): never => { throw Object.assign(new Fail(403, why), { code: 'two' }) };
 export const fail = (status: number, message: string, field?: string): never => { throw new Fail(status, message, field) };
 
 export type Agency = { id: string; name: string; slug: string; custom_domain: string | null; domain_ok: boolean; brand: any; status: string };
@@ -51,11 +53,12 @@ export const licensed = async (r: FastifyRequest) => { if (r.method !== 'GET' &&
 export async function platform(r: FastifyRequest) {
   const s = await site(r), m = await me(r);
   if (s.kind !== 'platform' || !m.is_platform) fail(403, 'You do not have access to this');
+  if ((await tx({ scope: 'auth' }, q => q.one('select lg_two($1, $2) as x', [m.id, m.session])))?.x) askTwo('This system asks everyone for two-step login. Turn it on under My profile.');
   return { me: m, scope: { scope: 'platform' } as Scope };
 }
 type Gate = 'two' | 'ip' | 'sso' | null;
 /** Login rules that the agency set under Company. */
-const gate = (g: Gate, r: FastifyRequest) => { if (g === 'sso') fail(403, 'Log in with the single sign-on of your company to open this'); if (g) fail(403, g === 'two' ? 'Your agency asks everyone for two-step login. Turn it on under My profile.' : `Your agency allows access only from certain places. Your address is ${r.ip}.`) };
+const gate = (g: Gate, r: FastifyRequest) => { if (g === 'sso') fail(403, 'Log in with the single sign-on of your company to open this'); if (g === 'two') askTwo('Your agency asks everyone for two-step login. Turn it on under My profile.'); if (g) fail(403, `Your agency allows access only from certain places. Your address is ${r.ip}.`) };
 /** role: owner or admin manage the agency. Staff may only list and open the sub-accounts they were added to. */
 export async function agency(r: FastifyRequest, staffToo = false) {
   const s = await site(r), m = await me(r); if (s.kind !== 'agency') return fail(404, 'There is nothing at this address');

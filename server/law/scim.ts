@@ -4,6 +4,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { sha } from '../crypto.ts';
 import { tx, type Q } from '../db.ts';
 import { audit, isId, limit, site } from '../http.ts';
+import { alarm, vouched } from '../login/core.ts';
 import { makeUser } from '../routes/auth.ts';
 
 const AUTH = { scope: 'auth' } as const, U = 'urn:ietf:params:scim:schemas:core:2.0:User', LIST = 'urn:ietf:params:scim:api:messages:2.0:ListResponse', yes = (v: unknown) => v === true || /^true$/i.test(String(v));
@@ -23,7 +24,7 @@ export default async function scim(app: FastifyInstance) {
   const at = (x: X) => ({ agency: x.agency_id, ...(x.account_id ? { account: x.account_id } : {}) });
   /** Gives or takes the access. An owner is never taken away from here: that would lock everybody out. */
   const access = async (q: Q, x: X, r: FastifyRequest, u: any, on: boolean) => {
-    if (on) { if (!await q.one('select 1 from memberships where user_id = $1 and agency_id = $2 and account_id is not distinct from $3', [u.user_id, x.agency_id, x.account_id])) await q.all('insert into memberships (user_id, agency_id, account_id, role, only_assigned) values ($1, $2, $3, $4, $5)', [u.user_id, x.agency_id, x.account_id, x.role, !!x.account_id && x.role === 'user' && x.only_assigned]) }
+    if (on) { if (!await q.one('select 1 from memberships where user_id = $1 and agency_id = $2 and account_id is not distinct from $3', [u.user_id, x.agency_id, x.account_id])) await q.all('insert into memberships (user_id, agency_id, account_id, role, only_assigned) values ($1, $2, $3, $4, $5)', [u.user_id, x.agency_id, x.account_id, x.role, !!x.account_id && x.role === 'user' && x.only_assigned]); if (x.role === 'admin') alarm(r, { agency: x.agency_id, account: x.account_id }, 'admin', u.email) }
     else { if (!x.account_id && await q.one(`select 1 from memberships where user_id = $1 and agency_id = $2 and account_id is null and role = 'owner'`, [u.user_id, x.agency_id])) throw new Bad(409, 'An owner can only be removed inside the program', 'mutability'); await q.all('delete from memberships where user_id = $1 and agency_id = $2 and ($3::uuid is null or account_id = $3)', [u.user_id, x.agency_id, x.account_id]); await q.all('delete from sessions where user_id = $1 and sso_id = $2', [u.user_id, x.id]) }
     if (u.active !== on) await audit(q, r, null, on ? 'The login provider gave somebody access' : 'The login provider took the access away', u.email, at(x)); await q.all('update lw_scim set active = $3 where sso_id = $1 and user_id = $2', [x.id, u.user_id, on]);
   };
@@ -37,7 +38,8 @@ export default async function scim(app: FastifyInstance) {
   app.get('/scim/v2/Users/:id', run(async (q, x, r) => [200, draw(await one(q, x, r))]));
   app.post('/scim/v2/Users', run(async (q, x, r) => {
     const b = (r.body || {}) as any, mail = String(b.userName || b.emails?.[0]?.value || '').toLowerCase().trim(); if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail) || mail.length > 254) throw new Bad(400, 'userName has to be an email address', 'invalidValue'); if (!await q.one('select 1 from lw_domains where agency_id = $1 and account_id is not distinct from $2 and ok_at is not null and domain = $3', [x.agency_id, x.account_id, mail.split('@')[1]])) throw new Bad(400, 'This email address does not belong to a confirmed domain', 'invalidValue');
-    const u = await q.one('select id, name from users where email = $1', [mail]) || await makeUser(q, String(b.displayName || b.name?.formatted || [b.name?.givenName, b.name?.familyName].filter(Boolean).join(' ') || mail.split('@')[0]).slice(0, 120), mail, randomBytes(24).toString('base64url')); if (await q.one('select 1 from lw_scim where sso_id = $1 and user_id = $2', [x.id, u.id])) throw new Bad(409, 'This person is here already', 'uniqueness');
+    const old = await q.one('select id, name from users where email = $1', [mail]); if (old && !await q.one('select 1 from memberships where user_id = $1 and agency_id = $2', [old.id, x.agency_id])) await vouched(q, r, old.id);
+    const u = old || await makeUser(q, String(b.displayName || b.name?.formatted || [b.name?.givenName, b.name?.familyName].filter(Boolean).join(' ') || mail.split('@')[0]).slice(0, 120), mail, randomBytes(24).toString('base64url')); if (await q.one('select 1 from lw_scim where sso_id = $1 and user_id = $2', [x.id, u.id])) throw new Bad(409, 'This person is here already', 'uniqueness');
     await q.all('insert into lw_scim (sso_id, user_id, external, active) values ($1, $2, $3, false)', [x.id, u.id, b.externalId ? String(b.externalId).slice(0, 200) : null]); const get = () => q.one(SQL + ' and s.user_id = $2', [x.id, u.id]); if (b.active === undefined || yes(b.active)) await access(q, x, r, await get(), true); return [201, draw(await get())];
   }));
   /** Only the state and the number of the other side are taken over. Name and email belong to the person. */

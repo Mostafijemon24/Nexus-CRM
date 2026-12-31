@@ -15,6 +15,9 @@ import { SERVICES } from '../connections.ts';
 import { sendLink } from '../routes/auth.ts';
 import { homeUrl, page, saveOpt, SYS, whole } from './base.ts';
 import { opt } from './guard.ts';
+import { alarm } from '../login/core.ts';
+import { shorten } from '../login/routes.ts';
+import { endIn, hostsOf, hoursIn, listIn, refused } from '../login/rules.ts';
 import { BUILT_IN } from './lessons.ts';
 
 type Row = { t: string; r: any };
@@ -38,7 +41,7 @@ export default async function (app: FastifyInstance) {
   });
 
   /* Company and security */
-  app.get('/api/agency/company', async r => { const c = await agency(r), t = await tx({ scope: 'auth' }, q => two(q, c.me.id)); return await tx(c.scope, async q => ({ name: c.agency.name, role: c.role, ip: r.ip, two: !!t?.totp_on, company: await opt(q, c.agency.id, 'company'), security: await opt(q, c.agency.id, 'security') })) });
+  app.get('/api/agency/company', async r => { const c = await agency(r), t = await tx({ scope: 'auth' }, q => two(q, c.me.id)); return await tx(c.scope, async q => ({ name: c.agency.name, role: c.role, ip: r.ip, two: !!t?.totp_on, company: await opt(q, c.agency.id, 'company'), security: await opt(q, c.agency.id, 'security'), accounts: await q.all('select id, name from accounts order by lower(name)') })) });
   app.put('/api/agency/company', async r => {
     const c = await agency(r), b = r.body as any, v = { legal: maybe(b?.legal, 'legal', 120), email: b?.email ? email(b.email) : null, phone: maybe(b?.phone, 'phone', 40), address: maybe(b?.address, 'address', 300), country: maybe(b?.country, 'country', 80), tax: maybe(b?.tax, 'tax', 60), register: maybe(b?.register, 'register', 120), timezone: zone(b?.timezone || 'UTC') };
     await tx(c.scope, async q => { const name = text(b?.name, 'a name', 80, 1, 'name'); await q.all('update agencies set name = $2 where id = $1', [c.agency.id, name]); await saveOpt(q, c.agency.id, 'company', v); await audit(q, r, c.me, 'Changed the company data', name, { agency: c.agency.id }) }); return {};
@@ -46,11 +49,11 @@ export default async function (app: FastifyInstance) {
   app.put('/api/agency/security', async r => {
     const c = await agency(r), b = r.body as any; if (c.role !== 'owner') fail(403, 'Only an owner can do this');
     const ips = [...new Set(String(b?.ips || '').split(/[\s,;]+/).filter(Boolean))]; if (ips.length > 50) fail(400, 'This list is too long', 'ips'); for (const x of ips) { const [a, m, z] = x.split('/'), v = isIP(a!); if (!v || z !== undefined || (m !== undefined && !(/^\d{1,3}$/.test(m) && Number(m) > 0 && Number(m) <= (v === 4 ? 32 : 128)))) fail(400, `This is not an IP address: ${x}`.slice(0, 120), 'ips') }
-    if (b?.two && !(await tx({ scope: 'auth' }, q => two(q, c.me.id)))?.totp_on) fail(409, 'Turn on two-step login for yourself first, under My profile', 'two');
+    const hours = hoursIn(b?.hours); if (b?.two && !(await tx({ scope: 'auth' }, q => two(q, c.me.id)))?.totp_on) fail(409, 'Turn on two-step login for yourself first, under My profile', 'two');
     await tx(c.scope, async q => {
       if (ips.length && !(await q.one('select exists (select 1 from unnest($2::text[]) x where $1::inet <<= x::inet) as ok', [r.ip, ips]).catch(() => fail(400, 'One of these is not an IP address', 'ips')))!.ok) fail(409, `Your own address ${r.ip} is not on the list. You would lock yourself out.`, 'ips');
-      await saveOpt(q, c.agency.id, 'security', { two: !!b?.two, ips }); await audit(q, r, c.me, 'Changed the login rules', b?.two ? 'Two-step login for everyone' : ips.length ? 'Only from chosen addresses' : 'No extra rules', { agency: c.agency.id });
-    }); return {};
+      const mine = new Set((await q.all('select id from accounts')).map(x => x.id as string)); await saveOpt(q, c.agency.id, 'security', { two: !!b?.two, ips, two_in: [...new Set([b?.two_in || []].flat().map(String))].filter(x => mine.has(x)), hours }); await audit(q, r, c.me, 'Changed the login rules', b?.two ? 'Two-step login for everyone' : ips.length ? 'Only from chosen addresses' : 'No extra rules', { agency: c.agency.id });
+    }); await tx({ scope: 'auth' }, async q => shorten(q, hours, await hostsOf(q, c.agency))); return {};
   });
 
   /* Which parts and services clients may use */
@@ -123,13 +126,13 @@ export default async function (app: FastifyInstance) {
 
   /* Keys for other programs, and what those programs can do. Not under /api/, because they come without a browser. */
   const K = '/api/agency/keys', PERMS = ['Sub-accounts: create', 'Users: manage', 'Read only'] as const;
-  app.get(K, async r => { const c = await agency(r); return await tx(c.scope, async q => ({ base: homeUrl(c.agency) + '/v1/agency', rows: await q.all('select id, name, perm, hint, status, used_at, created_by, created_at from agency_keys order by status, created_at desc limit 100') })) });
-  app.post(K, async r => { const c = await agency(r), b = r.body as any, perm = oneOf(b?.perm, PERMS, 'what it may do'), name = text(b.name, 'a name', 80, 1, 'name'), key = 'nxa_' + randomBytes(30).toString('base64url'); if (perm !== 'Read only' && c.role !== 'owner') fail(403, 'Only an owner can make a key that changes things'); return await tx(c.scope, async q => { if ((await q.one(`select count(*) as n from agency_keys where status = 'Active'`))!.n >= 50) fail(409, 'There are already 50 keys. Revoke one first.'); const x = await q.one('insert into agency_keys (agency_id, name, perm, hash, hint, created_by) values ($1, $2, $3, $4, $5, $6) returning id', [c.agency.id, name, perm, sha('agency-key:' + key), key.slice(-4), c.me.name]); await audit(q, r, c.me, 'Made an agency key', name, { agency: c.agency.id }); return { id: x!.id, key } }) });
+  app.get(K, async r => { const c = await agency(r); return await tx(c.scope, async q => ({ base: homeUrl(c.agency) + '/v1/agency', rows: await q.all('select id, name, perm, hint, status, used_at, last_ip, expires_at, ips, created_by, created_at from agency_keys order by status, created_at desc limit 100') })) });
+  app.post(K, async r => { const c = await agency(r), b = r.body as any, perm = oneOf(b?.perm, PERMS, 'what it may do'), name = text(b.name, 'a name', 80, 1, 'name'), key = 'nxa_' + randomBytes(30).toString('base64url'); if (perm !== 'Read only' && c.role !== 'owner') fail(403, 'Only an owner can make a key that changes things'); return await tx(c.scope, async q => { if ((await q.one(`select count(*) as n from agency_keys where status = 'Active'`))!.n >= 50) fail(409, 'There are already 50 keys. Revoke one first.'); const x = await q.one('insert into agency_keys (agency_id, name, perm, hash, hint, created_by, expires_at, ips) values ($1, $2, $3, $4, $5, $6, $7, $8) returning id', [c.agency.id, name, perm, sha('agency-key:' + key), key.slice(-4), c.me.name, endIn(b.expires), listIn(b.ips)]); alarm(r, { agency: c.agency.id, and: c.me.id }, 'key', name); await audit(q, r, c.me, 'Made an agency key', name, { agency: c.agency.id }); return { id: x!.id, key } }) });
   app.delete(K + '/:id', async r => { const c = await agency(r); await tx(c.scope, async q => { const k = await q.one(`update agency_keys set status = 'Revoked' where id = $1 and status = 'Active' returning name`, [id((r.params as any).id)]); if (!k) return fail(404, 'Not found'); await audit(q, r, c.me, 'Revoked an agency key', k.name, { agency: c.agency.id }) }); return {} });
   const V = '/v1/agency', byKey = async (r: FastifyRequest, need?: typeof PERMS[number]) => {
     const s = await site(r), key = /^Bearer (nxa_[\w-]{20,80})$/.exec(String(r.headers.authorization || ''))?.[1]; if (s.kind !== 'agency') return fail(404, 'Not found'); await limit('key-ip:' + r.ip, 600, 10); if (!key) return fail(401, 'Send the key in the header Authorization: Bearer');
-    const k = await tx({ scope: 'auth' }, q => q.one(`select id, name, perm from agency_keys where hash = $1 and agency_id = $2 and status = 'Active'`, [sha('agency-key:' + key), s.agency.id])); if (!k) return fail(401, 'This key is not valid'); if (s.agency.status !== 'Active') fail(403, 'This agency is suspended'); if (need && k.perm !== need) fail(403, 'This key may not do this');
-    await tx(SYS, q => q.all(`update agency_keys set used_at = now() where id = $1 and (used_at is null or used_at < now() - interval '1 minute')`, [k.id])); return { agency: s.agency, scope: { scope: 'agency', agency: s.agency.id } as const, who: { name: `Key: ${k.name}` } };
+    const k = await tx({ scope: 'auth' }, q => q.one(`select id, name, perm, expires_at, ips from agency_keys where hash = $1 and agency_id = $2 and status = 'Active'`, [sha('agency-key:' + key), s.agency.id])); if (!k) return fail(401, 'This key is not valid'); const no = refused(k as any, r.ip); if (no) fail(no.status, no.why); if (s.agency.status !== 'Active') fail(403, 'This agency is suspended'); if (need && k.perm !== need) fail(403, 'This key may not do this');
+    await tx(SYS, q => q.all(`update agency_keys set used_at = now(), last_ip = $2 where id = $1 and (used_at is null or used_at < now() - interval '1 minute' or last_ip is distinct from $2)`, [k.id, r.ip])); return { agency: s.agency, scope: { scope: 'agency', agency: s.agency.id } as const, who: { name: `Key: ${k.name}` } };
   };
   app.get(V + '/accounts', async r => { const c = await byKey(r); return await tx(c.scope, async q => ({ rows: await q.all(`select id, name, status, timezone, profile->>'email' as email, profile->>'phone' as phone, created_at from accounts order by created_at desc, id limit 50 offset $1`, [page(r)]), total: (await q.one('select count(*) as n from accounts'))!.n })) });
   app.post(V + '/accounts', async r => { const c = await byKey(r, 'Sub-accounts: create'), b = r.body as any; return await tx(c.scope, async q => { await room(q, c.agency.id, null, 'accounts'); const a = await q.one('insert into accounts (agency_id, name, timezone, profile) values ($1, $2, $3, $4) returning id, name', [c.agency.id, text(b?.name, 'name', 80), zone(b.timezone || 'UTC'), { email: b.email ? email(b.email) : null, phone: maybe(b.phone, 'phone', 40) }]); await audit(q, r, c.who, 'Created a sub-account', a!.name, { agency: c.agency.id, account: a!.id }); return a }) });
