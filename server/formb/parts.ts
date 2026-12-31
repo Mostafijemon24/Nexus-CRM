@@ -23,7 +23,7 @@ export async function partRoutes(app: FastifyInstance) {
   app.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string', bodyLimit: 4096 }, (_r, s, done) => done(null, Object.fromEntries(new URLSearchParams(String(s)))));
   app.post('/unlock/form/:slug', async (r, p) => {
     const x = await by(r), b = r.body as any; await limit(`fo-open:${x.id}:${r.ip}`, 10, 15); const f = (await tx(x.scope, q => q.one('select slug, password from forms where id = $1', [x.id])))!;
-    if (f.password && await hashOk(String(b?.password || ''), f.password)) put(p, keyOf(x.id), passFor(x.id), 7); return p.redirect(`/f/${f.slug}${b?.in === '1' ? '?in=1' : ''}`, 303);
+    if (f.password && await hashOk(String(b?.password || ''), f.password)) put(p, keyOf(x.id), passFor(x.id), 7); const w = new URLSearchParams(String(b?.q || '').slice(0, 1500)).toString(); return p.redirect(`/f/${f.slug}${w ? '?' + w : ''}`, 303);
   });
   /** Keeps answers that are not finished. later: the person asked for a link; otherwise they agreed that we keep them. */
   app.post(F + '/part', { bodyLimit: 512 * 1024 }, async r => {
