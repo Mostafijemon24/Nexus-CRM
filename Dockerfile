@@ -19,6 +19,7 @@ COPY hoster ./hoster
 COPY web ./web
 COPY mobile ./mobile
 COPY desktop ./desktop
+COPY extension ./extension
 COPY CHANGELOG.md ./
 RUN mkdir -p /data /video && chown node:node /data && chmod 0777 /video
 ENV NODE_ENV=production DATA_DIR=/data
