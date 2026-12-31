@@ -19,7 +19,7 @@ export const QUOTA = (Number(process.env.MEDIA_QUOTA_MB) || 2048) * 1048576, MOS
 export const kindOf = (b: Buffer): string | null => {
   const s = (a: number, z: number) => b.subarray(a, z).toString('latin1');
   if (b.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))) return 'image/png'; if (b[0] === 255 && b[1] === 216 && b[2] === 255) return 'image/jpeg'; if (s(0, 4) === 'GIF8') return 'image/gif';
-  if (s(0, 4) === 'RIFF') return s(8, 12) === 'WEBP' ? 'image/webp' : s(8, 12) === 'WAVE' ? 'audio/wav' : null; if (s(0, 5) === '%PDF-') return 'application/pdf';
+  if (s(0, 4) === 'RIFF') return s(8, 12) === 'WEBP' ? 'image/webp' : s(8, 12) === 'WAVE' ? 'audio/wav' : null; if (s(0, 5) === '%PDF-') return 'application/pdf'; if (s(0, 4) === 'wOF2') return 'font/woff2';
   if (s(4, 8) === 'ftyp') return /^M4A |^M4B /.test(s(8, 12)) ? 'audio/mp4' : /^(heic|heix|mif1|avif)/.test(s(8, 12)) ? null : 'video/mp4'; if (b.subarray(0, 4).equals(Buffer.from('1a45dfa3', 'hex'))) return b.subarray(0, 64).includes('webm') ? 'video/webm' : null;
   if (s(0, 4) === 'OggS') return 'audio/ogg'; if (s(0, 3) === 'ID3' || (b[0] === 255 && [0xfb, 0xf3, 0xf2, 0xfa].includes(b[1]!))) return 'audio/mpeg'; return null;
 };
@@ -29,7 +29,7 @@ const ALL = `(select id, 'asset' as src, name, alt, type, size::bigint as size, 
 export const used = async (q: Q) => (await q.one(`select coalesce((select sum(size) from assets), 0)::float8 + coalesce((select sum(size) from media_files), 0)::float8 as n`))!.n as number;
 const URL_OF = (x: { id: string; src: string }) => (x.src === 'asset' ? '/a/' : '/media/') + x.id;
 /** Everything of an account in which the address of a file can stand. */
-const PLACES: [string, string, string, string][] = [['designs', 'draft::text', 'live::text', 'deleted_at is null'], ['forms', 'draft::text', 'live::text', 'deleted_at is null'], ['web_sites', 'draft::text', 'live::text', 'deleted_at is null'], ['brands', 'data::text', `''`, 'true'], ['qr_codes', 'style::text', `''`, 'true'], ['creations', 'data::text', `''`, 'true'], ['web_templates', 'data::text', `''`, 'true'], ['accounts', 'profile::text', `''`, 'true'], ['ai_agents', 'draft::text', 'live::text', 'deleted_at is null']];
+const PLACES: [string, string, string, string][] = [['page_parts', 'draft::text', 'live::text', 'true'], ['designs', 'draft::text', 'live::text', 'deleted_at is null'], ['forms', 'draft::text', 'live::text', 'deleted_at is null'], ['web_sites', 'draft::text', 'live::text', 'deleted_at is null'], ['brands', 'data::text', `''`, 'true'], ['qr_codes', 'style::text', `''`, 'true'], ['creations', 'data::text', `''`, 'true'], ['web_templates', 'data::text', `''`, 'true'], ['accounts', 'profile::text', `''`, 'true'], ['ai_agents', 'draft::text', 'live::text', 'deleted_at is null']];
 export const usage = async (q: Q, i: string) => (await q.all(PLACES.map(([t, a, b, w]) => `select '${t}' as kind, id, name from ${t} where ${w} and (${a} like $1 or coalesce(${b}, '') like $1)`).join(' union all ') + ' limit 60', [`%/${i}%`])) as { kind: string; id: string; name: string }[];
 const row = async (q: Q, i: unknown) => await q.one(`select * from ${ALL} x where id = $1`, [id(i)]) || fail(404, 'Not found');
 

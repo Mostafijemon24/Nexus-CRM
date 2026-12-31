@@ -10,11 +10,12 @@ import { acc, cart, makeOrder, payOrder, show } from '../pay/money.ts';
 import { active, placeOf } from '../routes/public.ts';
 import { clean, personFor } from '../talk.ts';
 import { langOf, t } from '../words.ts';
+import { blocksOf } from '../pageb/live.ts';
 import { timerHTML, timerOf } from './timers.ts';
 import { converted } from './visits.ts';
 
-const flat = (s: any): any[] => (s || []).flatMap((x: any) => (x.cols || []).flat());
-export const orderOf = (doc: any, step: number) => flat(doc?.steps?.[step]?.s).filter(b => b.t === 'Order form');
+const flat = draw.pxFlat;
+export const orderOf = async (q: Q, doc: any, step: number) => (await blocksOf(q, doc, step)).filter(b => b.t === 'Order form');
 /** An offer is shown to somebody who has just ordered: they are known already, and one button is enough. */
 export const isOffer = (b: any) => b.role === 'offer';
 /** Draws the timers and order forms of one step. path: the address of another step. */
@@ -34,7 +35,7 @@ const cookies = (r: FastifyRequest) => Object.fromEntries((r.headers.cookie || '
 export async function orders(app: FastifyInstance) {
   app.post('/api/public/order/:id/:step/:block', async (r, p) => {
     const z = r.params as any, b = r.body as any, s = await placeOf(r); if (!isId(z.id)) return fail(404, 'Not found'); await limit('order:' + r.ip, 20, 10); if (b?.website) return {};
-    const x = await tx({ scope: 'agency', agency: s.agency.id }, q => q.one(`select id, account_id, name, live from designs where id = $1 and is_on and deleted_at is null and live is not null and ($2::uuid is null or account_id = $2)`, [z.id, s.kind === 'pages' ? s.account : null])); if (!x) return fail(404, 'Not found'); const at = { agency: s.agency.id, account: x.account_id as string }, no = Number(z.step) || 0, block = orderOf(x.live, no).find(y => y.id === z.block); if (!block) return fail(404, 'Not found'); await active(at);
+    const x = await tx({ scope: 'agency', agency: s.agency.id }, q => q.one(`select id, account_id, name, live from designs where id = $1 and is_on and deleted_at is null and live is not null and ($2::uuid is null or account_id = $2)`, [z.id, s.kind === 'pages' ? s.account : null])); if (!x) return fail(404, 'Not found'); const at = { agency: s.agency.id, account: x.account_id as string }, no = Number(z.step) || 0, block = (await tx({ scope: 'account', ...at }, q => orderOf(q, x.live, no))).find(y => y.id === z.block); if (!block) return fail(404, 'Not found'); await active(at);
     const offer = isOffer(block), buyer = unsign(cookies(r)['nx-b-' + x.id] || ''), next = String(b?.next || ''), back = /^\/[a-z0-9/-]*$/i.test(next) && !next.startsWith('//') && next ? `${config.https ? 'https' : 'http'}://${r.headers.host}${next}` : undefined, here = String(b?.page || ''); if (offer && !(buyer?.d === x.id)) return fail(409, 'Please order the first product before this one');
     const who = offer ? null : { name: text(b?.name, 'your name', 160, 1, 'name'), email: email(b?.email), phone: maybe(b?.phone, 'phone', 40) };
     const m = await tx(acc(at), async q => {

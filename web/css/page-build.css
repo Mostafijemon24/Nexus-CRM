@@ -1,0 +1,24 @@
+/* The builder for pages and emails: what designer.js does not have in app.css. */
+.dpage{contain:layout;position:relative}.dpage .px-if{display:revert}
+.pghead{gap:2px;margin-bottom:12px}.pghead h2{flex:1;min-width:0}
+.pgtabs{width:100%;margin-bottom:16px}.pgtabs button{flex:1;justify-content:center}
+.pgdev{width:100%}.pgdev button{flex:1 1 auto;justify-content:center;white-space:nowrap}
+.pgg{border-top:1px solid var(--line);padding:4px 0}.pgg>summary{display:flex;align-items:center;gap:8px;min-height:40px;cursor:pointer;font-weight:600;list-style:none}.pgg>summary::-webkit-details-marker{display:none}.pgg>summary::after{content:'';margin-inline-start:auto;width:8px;height:8px;border-inline-end:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(45deg)}.pgg[open]>summary::after{transform:rotate(225deg)}.pgg[open]{padding-bottom:16px}
+.pgdot{min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:var(--pri-soft);color:var(--pri);font-size:12px;display:inline-grid;place-items:center}
+.pgf{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:end}.pgf .wide2{grid-column:1/-1}.pgf .f span{overflow-wrap:anywhere}
+.pgcol{display:flex;gap:8px;align-items:center}.pgcol>i{flex:none;width:26px;height:26px;border-radius:50%;border:1px solid var(--line-strong)}.pgcol select{flex:1;min-width:0}.pgcol input{flex:none;width:44px;height:36px;padding:2px;border:1px solid var(--line-strong);border-radius:var(--r1);background:var(--surface)}
+.pgn{display:grid!important;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px}.pgn>span{grid-column:1/-1}.pgn output{min-width:34px;text-align:end;color:var(--muted)}
+.pgmini{width:56px;height:40px;object-fit:cover;border-radius:var(--r1);border:1px solid var(--line)}.pgw{display:flex;gap:6px}.pgw input{min-width:0}
+.pgtab{display:grid;grid-template-columns:repeat(var(--n),minmax(84px,1fr));gap:4px;overflow-x:auto;padding-bottom:4px}
+.pgcss{min-height:110px;font:13px/1.5 ui-monospace,monospace}
+.pgicons{display:grid;grid-template-columns:repeat(auto-fill,minmax(46px,1fr));gap:6px;margin-top:14px;max-height:52vh;overflow:auto}.pgicons button{height:46px;display:grid;place-items:center;border:1px solid var(--line);border-radius:var(--r2);background:var(--surface);color:var(--ink)}.pgicons button:hover{border-color:var(--pri);color:var(--pri)}
+.pglays,.pglays ol{list-style:none;margin:0;padding:0}.pglay{display:flex;align-items:center;border-radius:var(--r2);padding-inline-start:calc(var(--in)*14px);min-height:38px}.pglay:hover{background:var(--sunken)}.pglay.on{background:var(--pri-soft);color:var(--pri)}.pglay .iconbtn{opacity:.55}.pglay:hover .iconbtn,.pglay .iconbtn:focus-visible{opacity:1}
+.pgln{flex:1;min-width:0;display:flex;align-items:center;gap:8px;border:0;background:none;color:inherit;text-align:start;padding:8px 2px;cursor:grab}.pgln svg{flex:none;width:16px;height:16px}.pgln small{color:var(--muted)}.pgtw{flex:none;width:22px;height:28px;border:0;background:none;color:var(--muted);display:grid;place-items:center;padding:0}.pgtw svg{width:14px;height:14px}
+.pgparts{display:grid;gap:6px}.pgpart{display:flex;align-items:center;border:1px solid var(--line);border-radius:var(--r2)}.pgpart>button:first-child{flex:1;min-width:0;display:flex;align-items:center;gap:10px;border:0;background:none;color:inherit;text-align:start;padding:10px}.pgpart small{display:block;color:var(--muted)}.pgpart b{display:block;overflow-wrap:anywhere}
+.pgbar{position:absolute;top:0;bottom:0;width:14px;margin-inline-start:-7px;border:0;padding:0;background:none;cursor:col-resize;z-index:5;touch-action:none}.pgbar::after{content:'';position:absolute;inset:0 6px;background:#2f5bff;border-radius:2px;opacity:.5}.pgbar:hover::after,.pgbar:focus-visible::after{opacity:1;inset:0 5px}
+.dpage .px-off{opacity:.35}.dpage .px-glob{outline:1.5px dashed #0a8f5b;outline-offset:1px}.dpage .px-cond::before{content:'';position:absolute;top:4px;inset-inline-end:4px;width:10px;height:10px;border-radius:50%;background:#b86200;z-index:3}
+.dpage .dcol.px-b-row>.db{flex:0 1 auto;min-width:40px}
+.pgsearch{margin-bottom:12px}
+@media(max-width:860px){.pglay .iconbtn{opacity:1}.pgln{min-height:44px}}
+.pfgway{display:flex;gap:14px;align-items:flex-start;border:1px solid var(--line-strong);border-radius:var(--r3);padding:16px;cursor:pointer}.pfgway:has(:checked){border-color:var(--pri);background:var(--pri-soft)}.pfgway svg{flex:none;color:var(--pri);margin-top:2px}.pfgway small{display:block;color:var(--muted);margin-top:4px}.pfgway input{margin-top:5px}
+.dropz:has(#pfgf:focus-visible){outline:3px solid var(--pri)}
