@@ -12,6 +12,7 @@ import { bookInvoice, cardPage, changeSub, cleanDoc, conf, cur, currencyOf, disc
 import { savePaper, sendPaper, signersOf, whole } from '../pay/papers.ts';
 import { stripe, fromStripe } from '../pay/stripe.ts';
 import { clean as barcode, find as scanned, free, soft } from '../more1/codes.ts';
+import { walletLink } from '../more1/wallet.ts';
 import { t } from '../words.ts';
 
 const DATE = /^\d{4}-\d\d-\d\d$/, UNITS = ['week', 'month', 'year'] as const, KINDS = ['Physical', 'Digital', 'Service', 'Subscription'] as const;
@@ -77,7 +78,7 @@ export default async function (app: FastifyInstance) {
     const c = await admin(r), b = r.body as any; return await tx(c.scope, async q => {
       const h = await homeOf(q, c.at), v = money(b?.value, 'value'), C = cur(b.currency, currencyOf(h)), to = b.email ? email(b.email) : null, A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', code = [...randomBytes(12)].map(x => A[x % 32]).join('').replace(/(.{4})(?=.)/g, '$1-'); if (!v) fail(400, 'Enter an amount', 'value'); const contact = to ? (await q.one('select id from contacts where lower(email) = $1 and deleted_at is null limit 1', [to]))?.id : null, name = maybe(b.name, 'name', 160), ends = date(b.ends_on, 'ends_on'), msg = maybe(b.message, 'message', 1000);
       const x = (await q.one('insert into gift_cards (agency_id, account_id, contact_id, code, value, balance, currency, name, email, message, ends_on) values ($1, $2, $3, $4, $5, $5, $6, $7, $8, $9, $10) returning id, code', [c.at.agency, c.at.account, contact, code, v, C, name, to, msg, ends]))!; await log(q, r, c, 'Made a gift card', show(v, C));
-      if (b.send && to) { const w = (s: string) => t(h.lang, s), text = [`${w('Hello')}${name ? ' ' + name : ''},`, '', msg || w('Here is a gift card for you.'), '', `${w('Amount')}: ${show(v, C, h.lang)}`, `${w('Code')}: ${code}`, '', h.name].join('\n'); const { deliver } = await import('../flows.ts'); await deliver(q, c.at, 'mail', 'gift:' + x.id, { to, from: h.name, reply: h.profile.email || undefined, subject: `${w('A gift card for you')}: ${h.name}`, text }) } return x;
+      if (b.send && to) { const w = (s: string) => t(h.lang, s), wl = await walletLink(q, c.at, 'gift', x.id), text = [`${w('Hello')}${name ? ' ' + name : ''},`, '', msg || w('Here is a gift card for you.'), '', `${w('Amount')}: ${show(v, C, h.lang)}`, `${w('Code')}: ${code}`, ...(wl ? [`${w('Add to phone wallet')}: ${wl}`] : []), '', h.name].join('\n'); const { deliver } = await import('../flows.ts'); await deliver(q, c.at, 'mail', 'gift:' + x.id, { to, from: h.name, reply: h.profile.email || undefined, subject: `${w('A gift card for you')}: ${h.name}`, text }) } return x;
     });
   });
   app.post(B + '/gifts/:id', async r => { const c = await admin(r); await tx(c.scope, async q => { if (!await q.one('update gift_cards set is_on = $2 where id = $1 returning id', [id((r.params as any).id), !!(r.body as any)?.is_on])) return fail(404, 'Not found'); await log(q, r, c, (r.body as any)?.is_on ? 'Turned a gift card on' : 'Turned a gift card off') }); return {} });

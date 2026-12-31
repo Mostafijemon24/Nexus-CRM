@@ -89,7 +89,7 @@ create table mz_pass_phones (
   pass_id uuid not null, device text not null, agency_id uuid not null, account_id uuid not null, push text not null, created_at timestamptz not null default now(), primary key (pass_id, device),
   foreign key (account_id, agency_id) references accounts (id, agency_id) on delete cascade, foreign key (pass_id, account_id) references mz_passes (id, account_id) on delete cascade);
 create index on mz_pass_phones (device);
-select tenant('mz_wallet_look'), tenant('mz_passes', true, true), tenant('mz_pass_phones', true, true);
+select tenant('mz_wallet_look', false, true), tenant('mz_passes', true, true), tenant('mz_pass_phones', true, true);
 /* What changed is looked at next, everything else once a day. */
 create function mz_pass_news() returns trigger language plpgsql as $$ begin
   if tg_table_name = 'sh_events' then update mz_passes set looked_at = 'epoch' where what = 'ticket' and ref in (select id from sh_tickets where event_id = new.id);
