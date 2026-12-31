@@ -20,7 +20,7 @@ export const country = (v: unknown) => { const s = String(v || '').trim(); retur
 export const TAP = new Set('AU AT BE CA CY CZ DK FI FR DE HU IE IT JP LT LU NL NZ PL PT SG ES SE CH GB US'.split(' ')), SOON = new Set('BG HR EE HK LV LI MY MT MX NO RO SK SI'.split(' '));
 const WORDS: Record<string, string> = { terminal_reader_offline: 'This reader is not online. Turn it on, check its internet connection and try again.', terminal_reader_busy: 'This reader is busy with another payment. Finish or cancel it first.', terminal_reader_timeout: 'The reader did not answer in time. Try again.', terminal_reader_invalid_location_for_payment: 'This reader stands in another country than your Stripe account, so it cannot take payments.' };
 const plain = async <T>(p: Promise<T>) => say(p.catch(e => { if (e instanceof PayError && WORDS[e.code]) e.message = WORDS[e.code]!; throw e }));
-const stripeOf = async (at: At) => await deskOf(at, 'Stripe') || fail(409, 'Connect Stripe first, under Payment settings');
+const stripeOf = async (at: At) => await deskOf(at, 'Stripe') || fail(409, 'Connect Stripe first');
 const squareIn = async (at: At) => await squareOf(at) || fail(409, 'Connect Square first, under Take a payment');
 /** Square has practice readers without a device. Their names stand on its page Sandbox test values. */
 const PRACTICE = '9fa747a2-25ff-48ee-b078-04381f7c828f';
