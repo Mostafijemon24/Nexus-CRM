@@ -6,12 +6,12 @@ import { channel, clean, personFor, secret, type At, type Channel } from '../tal
 import { e164, spellings } from '../twilio.ts';
 import { MetaError } from './graph.ts';
 
-export type Net = 'WhatsApp' | 'Facebook' | 'Instagram';
-export const NETS: readonly Net[] = ['WhatsApp', 'Facebook', 'Instagram'];
+export type Net = 'WhatsApp' | 'Facebook' | 'Instagram' | 'TikTok';
+export const NETS: readonly Net[] = ['WhatsApp', 'Facebook', 'Instagram', 'TikTok'];
 export const isNet = (s: unknown): s is Net => NETS.includes(s as Net);
 /** As people know it: messages from a Facebook page are called Messenger. */
-export const NAMES: Record<Net, string> = { WhatsApp: 'WhatsApp', Facebook: 'Messenger', Instagram: 'Instagram' };
-export const kindOf = (n: Net) => n === 'WhatsApp' ? 'whatsapp' : 'meta', offOf = (n: Net) => n === 'WhatsApp' ? 'no_wa' : 'no_dm';
+export const NAMES: Record<Net, string> = { WhatsApp: 'WhatsApp', Facebook: 'Messenger', Instagram: 'Instagram', TikTok: 'TikTok' };
+export const kindOf = (n: Net) => n === 'WhatsApp' ? 'whatsapp' : n === 'TikTok' ? 'tiktok' : 'meta', offOf = (n: Net) => n === 'WhatsApp' ? 'no_wa' : 'no_dm';
 /** config of a whatsapp channel: { waba, name, dial, payer?, app_id }; secret: { token, app_secret? (own keys) }.
  *  config of a meta channel: { pages: [{ id, name, ig, ig_name, on, comments, leads }] }; secret: { token, pages: { [page]: token } }. */
 export type Page = { id: string; name: string; ig: string | null; ig_name: string | null; on: boolean };
@@ -35,18 +35,19 @@ export async function whoWrote(q: Q, at: At, net: Net, o: { ours: string; theirs
   if (!contact) { fresh = true; contact = (await q.one('insert into contacts (agency_id, account_id, name, source) values ($1, $2, $3, $4) returning id', [at.agency, at.account, name || `${NAMES[net]} ${o.theirs.slice(-4)}`, o.source || NAMES[net]]))!.id as string }
   const r = (await q.one(`insert into net_people (agency_id, account_id, contact_id, channel, ours, theirs, phone, username, name) values ($1, $2, $3, $4, $5, $6, $7, $8, $9) on conflict (account_id, channel, ours, theirs) do update set contact_id = excluded.contact_id, phone = coalesce(excluded.phone, net_people.phone) returning id`, [at.agency, at.account, contact, net, o.ours, o.theirs, phone, o.username || null, o.name || null]))!; return { id: r.id, contact, fresh };
 }
-export const wroteNow = (q: Q, id: string, at = new Date()) => q.all(`update net_people set in_at = greatest(in_at, $2), until = greatest(until, $2 + interval '24 hours') where id = $1`, [id, at]);
+export const wroteNow = (q: Q, id: string, at = new Date(), hours = 24) => q.all(`update net_people set in_at = greatest(in_at, $2), until = greatest(until, $2 + $3 * interval '1 hour') where id = $1`, [id, at, hours]);
 
 /** How this person can be reached on one of these channels: the number, page or account they last wrote to. For WhatsApp a phone number is enough. */
 export async function wayTo(q: Q, contact: string, net: Net, ours?: string | null): Promise<Way | { why: string }> {
   const k = await q.one('select phone, no_wa, no_dm, deleted_at from contacts where id = $1', [contact]); if (!k || k.deleted_at) return { why: 'This contact was deleted' }; if (k[offOf(net)]) return { why: `This person does not want messages on ${NAMES[net]}` };
   const c = await channel(q, kindOf(net)); if (!c) return { why: `${NAMES[net]} is not connected` };
   const l = await q.all<Way>('select id, ours, theirs, phone, until, in_at, no_ads from net_people where contact_id = $1 and channel = $2 order by ours is not distinct from $3 desc, in_at desc nulls last', [contact, net, ours || null]);
+  if (net === 'TikTok') return l.find(x => x.ours === c.config.business) || { why: 'This person has never written to you on TikTok. Only they can start.' };
   if (net !== 'WhatsApp') { const on = new Set((c.config.pages as Page[]).filter(p => p.on).map(p => net === 'Facebook' ? p.id : p.ig)), w = l.find(x => on.has(x.ours)); return w || { why: `This person has never written to you on ${NAMES[net]}. Only they can start.` } }
   const nums = await q.all('select ext_id from wa_numbers order by ext_id is not distinct from $1 desc, is_main desc, created_at', [ours || null]); if (!nums.length) return { why: 'WhatsApp is not connected' }; const w = l.find(x => nums.some(n => n.ext_id === x.ours) && (!ours || x.ours === ours)); if (w) return w;
   const phone = k.phone ? e164(k.phone, c.config.dial) : null, near = l[0]; if (!phone && !near) return { why: 'This contact has no full phone number' }; return { ours: nums[0]!.ext_id, theirs: near?.theirs || phone!, phone: phone || near?.phone || null, until: null, in_at: null, no_ads: !!near?.no_ads };
 }
 /** Free: any message may go out. human: a person of the team may still answer for seven days on Messenger and Instagram. */
 export const freeNow = (w: Pick<Way, 'until'>) => !!w.until && +w.until > Date.now();
-export const humanNow = (net: Net, w: Pick<Way, 'in_at'>) => net !== 'WhatsApp' && !!w.in_at && +w.in_at + 7 * 86400_000 > Date.now();
-export const CLOSED: Record<Net, string> = { WhatsApp: 'More than 24 hours have passed since this person wrote. WhatsApp only allows an approved template now.', Facebook: 'More than 24 hours have passed since this person wrote. Messenger does not allow this message any more.', Instagram: 'More than 24 hours have passed since this person wrote. Instagram does not allow this message any more.' };
+export const humanNow = (net: Net, w: Pick<Way, 'in_at'>) => net !== 'WhatsApp' && net !== 'TikTok' && !!w.in_at && +w.in_at + 7 * 86400_000 > Date.now();
+export const CLOSED: Record<Net, string> = { WhatsApp: 'More than 24 hours have passed since this person wrote. WhatsApp only allows an approved template now.', Facebook: 'More than 24 hours have passed since this person wrote. Messenger does not allow this message any more.', Instagram: 'More than 24 hours have passed since this person wrote. Instagram does not allow this message any more.', TikTok: 'More than 48 hours have passed since this person wrote. TikTok does not allow this message any more.' };

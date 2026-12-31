@@ -18,7 +18,7 @@ const custom = (fs: Field[], b: any) => { const o: any = {}; for (const f of fs)
 const SORT: Record<string, string> = { score: 'c.score desc, c.id', new: 'c.created_at desc, c.id', name: 'lower(c.name), c.id', updated: 'c.updated_at desc, c.id' };
 const MINE = '($1::uuid is null or c.owner_id = $1)';
 /** Who can be reached how. */
-const wrote = (n: string) => `exists (select 1 from net_people n where n.contact_id = c.id and n.channel = '${n}')`, REACH: Record<string, string> = { wa: `not c.no_wa and (c.phone is not null or ${wrote('WhatsApp')})`, wrote_wa: wrote('WhatsApp'), no_wa: 'c.no_wa', fb: `not c.no_dm and ${wrote('Facebook')}`, ig: `not c.no_dm and ${wrote('Instagram')}` };
+const wrote = (n: string) => `exists (select 1 from net_people n where n.contact_id = c.id and n.channel = '${n}')`, REACH: Record<string, string> = { wa: `not c.no_wa and (c.phone is not null or ${wrote('WhatsApp')})`, wrote_wa: wrote('WhatsApp'), no_wa: 'c.no_wa', fb: `not c.no_dm and ${wrote('Facebook')}`, ig: `not c.no_dm and ${wrote('Instagram')}`, tk: `not c.no_dm and ${wrote('TikTok')}` };
 /** The contacts that a search and its filters mean. Bulk actions use the same, so that both always mean the same people. */
 export const pick = (z: any, mine: string | null) => {
   const v: unknown[] = [mine], w = [MINE, z.deleted ? 'c.deleted_at is not null' : 'c.deleted_at is null'], add = (sql: string, x: unknown) => { v.push(x); w.push(sql.replace('?', '$' + v.length)) };

@@ -14,7 +14,7 @@ import { readyNet, refused, sendNet } from './meta/out.ts';
 export type At = { agency: string; account: string };
 export type Channel = { id: string; agency_id: string; account_id: string; kind: 'twilio' | 'email' | 'whatsapp' | 'meta'; app: string | null; config: any; secret_enc: string; hook: string; state: any; error: string | null; checked_at: Date | null; created_at: Date };
 export type NewFile = { name: string; type: string; data: Buffer };
-export type Incoming = { contact: string; channel: 'SMS' | 'Email' | 'Call' | 'Chat' | 'WhatsApp' | 'Facebook' | 'Instagram'; extra?: object | null; at?: Date; visitor?: string | null; body?: string; subject?: string | null; status?: string; ours?: string | null; theirs?: string | null; provider: string; reply?: string | null; files?: NewFile[]; user?: string | null };
+export type Incoming = { contact: string; channel: 'SMS' | 'Email' | 'Call' | 'Chat' | 'WhatsApp' | 'Facebook' | 'Instagram' | 'TikTok'; extra?: object | null; at?: Date; visitor?: string | null; body?: string; subject?: string | null; status?: string; ours?: string | null; theirs?: string | null; provider: string; reply?: string | null; files?: NewFile[]; user?: string | null };
 const SYS = { scope: 'system' } as const;
 export const secret = <T = any>(c: Pick<Channel, 'id' | 'secret_enc'>): T => JSON.parse(open(c.secret_enc, 'channel:' + c.id));
 export const channel = (q: Q, kind: string) => q.one<Channel>('select * from channels where kind = $1', [kind]);
@@ -55,7 +55,7 @@ export async function receive(q: Q, at: At, m: Incoming) {
 }
 export const addFiles = async (q: Q, at: At, message: string, files: NewFile[]) => { for (const f of files) await q.all('insert into files (agency_id, account_id, message_id, name, type, size, data) values ($1, $2, $3, $4, $5, $6, $7)', [at.agency, at.account, message, clean(f.name, 150).replace(/[/\\\r\n"]/g, '_') || 'file', clean(f.type, 100), f.data.length, f.data]) };
 
-export async function queue(q: Q, at: At, m: { contact: string; channel: 'SMS' | 'Email' | 'WhatsApp' | 'Facebook' | 'Instagram'; extra?: object | null; body: string; subject?: string | null; ours: string; theirs: string; user?: string | null; auto?: string | null; when?: Date | null; reply?: string | null; files?: NewFile[]; mail_id?: string | null; vars?: object | null; bulk?: boolean; flow_id?: string | null; step?: string | null; run_id?: string | null; campaign_id?: string | null; variant?: string | null; quiet?: boolean }) {
+export async function queue(q: Q, at: At, m: { contact: string; channel: 'SMS' | 'Email' | 'WhatsApp' | 'Facebook' | 'Instagram' | 'TikTok'; extra?: object | null; body: string; subject?: string | null; ours: string; theirs: string; user?: string | null; auto?: string | null; when?: Date | null; reply?: string | null; files?: NewFile[]; mail_id?: string | null; vars?: object | null; bulk?: boolean; flow_id?: string | null; step?: string | null; run_id?: string | null; campaign_id?: string | null; variant?: string | null; quiet?: boolean }) {
   const id = (await q.one('insert into messages (agency_id, account_id, contact_id, channel, is_out, status, subject, body, ours, theirs, user_id, auto, send_at, reply_to, mail_id, vars, bulk, flow_id, step, run_id, campaign_id, variant, extra) values ($1, $2, $3, $4, true, $5, $6, $7, $8, $9, $10, $11, coalesce($12, now()), $13, $14, $15, $16, $17, $18, $19, $20, $21, $22) returning id', [at.agency, at.account, m.contact, m.channel, m.when ? 'Scheduled' : 'Waiting', m.subject || null, m.body, m.ours, m.theirs, m.user || null, m.auto || null, m.when || null, m.reply || null, m.mail_id || null, m.vars || null, !!m.bulk, m.flow_id || null, m.step || null, m.run_id || null, m.campaign_id || null, m.variant || null, m.extra || null]))!.id as string;
   await addFiles(q, at, id, m.files || []); if (!m.when && !m.quiet) await touch(q, at, m.contact, { channel: m.channel, text: m.body || m.files?.[0]?.name || '', out: true }); if (!m.when && m.user) await byHand(q, m.contact, id); return id;
 }
@@ -63,7 +63,7 @@ export const fileLink = (at: At, id: string) => `${urlFor(baseHost)}/hooks/file/
 
 /* Sending, by the worker */
 /** The connection that a channel outside of texts and email goes through. */
-const NETWORK: Record<string, 'whatsapp' | 'meta' | undefined> = { WhatsApp: 'whatsapp', Facebook: 'meta', Instagram: 'meta' };
+const NETWORK: Record<string, 'whatsapp' | 'meta' | 'tiktok' | undefined> = { WhatsApp: 'whatsapp', Facebook: 'meta', Instagram: 'meta', TikTok: 'tiktok' };
 const WAIT = [1, 5, 15, 60], UNSURE = 'The connection broke while this was being sent. It may have arrived. Check before you send it again.';
 class Stop extends Error {}
 /** When the agency pays for texts and calls, they come out of the wallet of the client. */

@@ -6,7 +6,10 @@ import { tx, type Q, type Scope } from './db.ts';
 import { good, out, OutError, type Out } from './out.ts';
 
 export type At = { agency: string; account?: string | null };
-type Provider = { name: string; auth: string; token: string; more?: Record<string, string>; site: string; /** what the client ID is called there */ idName?: string; /** the keys go in the header */ basic?: boolean; /** PKCE */ proof?: boolean; /** scopes are parted by commas */ commas?: boolean; /** where a short token becomes a long one */ long?: (token: string, k: { id: string; secret: string }) => string };
+type Provider = { name: string; auth: string; token: string; more?: Record<string, string>; site: string; /** what the client ID is called there */ idName?: string; /** the keys go in the header */ basic?: boolean; /** PKCE */ proof?: boolean; /** scopes are parted by commas */ commas?: boolean; /** where a short token becomes a long one */ long?: (token: string, k: { id: string; secret: string }) => string;
+  /** this provider wants JSON with its own names, and answers with { code, data } */ ask?: (k: { id: string; secret: string }, form: Record<string, string>) => { url: string; json: object };
+  /** the header in which the login goes, when it is not Authorization */ head?: string;
+  /** uses the keys that were entered for this other provider */ same?: string };
 /** Where people sign in. {tenant} and such are filled in from what was entered with the keys. */
 export const PROVIDERS: Record<string, Provider> = {
   google: { name: 'Google', auth: 'https://accounts.google.com/o/oauth2/v2/auth', token: 'https://oauth2.googleapis.com/token', more: { access_type: 'offline', prompt: 'consent' }, site: 'https://console.cloud.google.com/apis/credentials' },
@@ -17,6 +20,9 @@ export const PROVIDERS: Record<string, Provider> = {
   tiktok: { name: 'TikTok', auth: 'https://www.tiktok.com/v2/auth/authorize/', token: 'https://open.tiktokapis.com/v2/oauth/token/', site: 'https://developers.tiktok.com/apps', idName: 'client_key', commas: true },
   x: { name: 'X', auth: 'https://x.com/i/oauth2/authorize', token: 'https://api.x.com/2/oauth2/token', site: 'https://developer.x.com', basic: true, proof: true },
   pinterest: { name: 'Pinterest', auth: 'https://www.pinterest.com/oauth/', token: 'https://api.pinterest.com/v5/oauth/token', site: 'https://developers.pinterest.com/apps', basic: true, commas: true },
+  tiktokbiz: { name: 'TikTok for Business', auth: 'https://www.tiktok.com/v2/auth/authorize', token: 'https://business-api.tiktok.com/open_api/v1.3/tt_user/oauth2/token/', site: 'https://business-api.tiktok.com/portal', idName: 'client_key', commas: true, head: 'Access-Token',
+    ask: (k, f) => f.refresh_token ? { url: 'https://business-api.tiktok.com/open_api/v1.3/tt_user/oauth2/refresh_token/', json: { client_id: k.id, client_secret: k.secret, grant_type: 'refresh_token', refresh_token: f.refresh_token } } : { url: 'https://business-api.tiktok.com/open_api/v1.3/tt_user/oauth2/token/', json: { client_id: k.id, client_secret: k.secret, grant_type: 'authorization_code', auth_code: f.code, redirect_uri: f.redirect_uri } } },
+  tiktokads: { name: 'TikTok for Business', same: 'tiktokbiz', auth: 'https://business-api.tiktok.com/portal/auth', token: 'https://business-api.tiktok.com/open_api/v1.3/oauth2/access_token/', site: 'https://business-api.tiktok.com/portal', idName: 'app_id', head: 'Access-Token', ask: (k, f) => ({ url: 'https://business-api.tiktok.com/open_api/v1.3/oauth2/access_token/', json: { app_id: k.id, secret: k.secret, auth_code: f.code } }) },
   slack: { name: 'Slack', auth: 'https://slack.com/oauth/v2/authorize', token: 'https://slack.com/api/oauth.v2.access', site: 'https://api.slack.com/apps' },
 };
 export type Service = {
@@ -52,12 +58,15 @@ export const back = () => urlFor(baseHost) + '/oauth/back';
 export const signIn = (provider: string, client: string, scope: string, state: string, more: Record<string, string> = {}) => { const p = PROVIDERS[provider]!; return `${p.auth}?` + new URLSearchParams({ [p.idName || 'client_id']: client, redirect_uri: back(), response_type: 'code', ...(scope ? { scope: p.commas ? scope.replaceAll(' ', ',') : scope } : {}), ...more, ...p.more, state, ...(p.proof ? { code_challenge_method: 'S256', code_challenge: createHash('sha256').update(proofOf(state)).digest('base64url') } : {}) }) };
 /** The keys of the program at a provider: the agency's own, else those of the platform, else those of the server. */
 export async function appKeys(q: Q, provider: string): Promise<{ id: string; secret: string; extra: any } | null> {
-  const k = await q.one('select * from app_keys where provider = $1 order by agency_id is null limit 1', [provider]); if (k) return { id: k.client_id, secret: open(k.secret_enc, 'app:' + k.id), extra: k.extra };
+  const k = await q.one('select * from app_keys where provider = $1 order by agency_id is null limit 1', [PROVIDERS[provider]?.same || provider]); if (k) return { id: k.client_id, secret: open(k.secret_enc, 'app:' + k.id), extra: k.extra };
   return provider === 'google' && config.google.id ? { ...config.google, extra: {} } : null;
 }
-const life = (t: any) => ({ access: t.access_token || t.authed_user?.access_token, ...(t.refresh_token ? { refresh: t.refresh_token } : {}), until: Date.now() + (Number(t.expires_in) || 3600 * 24 * 50) * 1000 - 60_000 });
+const life = (t: any) => ({ ...(t.open_id && t.refresh_token_expires_in ? { open: String(t.open_id) } : {}), ...(Array.isArray(t.advertiser_ids) ? { ids: t.advertiser_ids.map(String) } : {}), access: t.access_token || t.authed_user?.access_token, ...(t.refresh_token ? { refresh: t.refresh_token } : {}), until: Date.now() + (Number(t.expires_in) || 3600 * 24 * 50) * 1000 - 60_000 });
 /** Asks the token address of a provider the way this provider wants it. */
-const askToken = (p: Provider, k: { id: string; secret: string }, form: Record<string, string>) => out(p.token, { form: { ...form, ...(p.basic ? {} : { [p.idName || 'client_id']: k.id, client_secret: k.secret }) }, headers: { accept: 'application/json', ...(p.basic ? { authorization: 'Basic ' + Buffer.from(`${k.id}:${k.secret}`).toString('base64') } : {}) } });
+export async function askToken(p: Provider, k: { id: string; secret: string }, form: Record<string, string>): Promise<Out> {
+  if (p.ask) { const a = p.ask(k, form), r = await out(a.url, { json: a.json }); return r.ok && r.json?.code === 0 ? { ...r, json: r.json.data } : { ...r, ok: false } }
+  return await out(p.token, { form: { ...form, ...(p.basic ? {} : { [p.idName || 'client_id']: k.id, client_secret: k.secret }) }, headers: { accept: 'application/json', ...(p.basic ? { authorization: 'Basic ' + Buffer.from(`${k.id}:${k.secret}`).toString('base64') } : {}) } });
+}
 /** PKCE: made from the state, so nothing has to be stored in between. */
 export const proofOf = (state: string) => createHmac('sha256', config.masterKey).update('proof:' + state).digest('base64url');
 export async function exchange(q: Q, provider: string, code: string, state = '') { const k = await appKeys(q, provider), p = PROVIDERS[provider]!; if (!k) throw new OutError('The keys for this provider are missing'); const t = good(await askToken(p, k, { grant_type: 'authorization_code', code, redirect_uri: back(), ...(p.proof ? { code_verifier: proofOf(state) } : {}) }), 'The sign-in was not accepted'); if (p.long && t?.access_token) { const l = await out(p.long(t.access_token, k)); if (l.ok && l.json?.access_token) { delete t.expires_in; Object.assign(t, l.json) } } if (!t?.access_token && !t?.authed_user) throw new OutError('The sign-in was not accepted'); return life(t) }
@@ -72,7 +81,7 @@ export function use(at: At, row: Row | null, secret: any, conf: any = row?.confi
       if (!a.ok || !a.json?.access_token) return null; const n = { ...now, ...life(a.json) }; await q.all('update connections set secret_enc = $2 where id = $1', [r.id, seal(JSON.stringify(n), 'connection:' + r.id)]); return n;
     }); if (!t) throw new OutError('The sign-in is not valid any more. Connect it again.', 401); Object.assign(secret, t);
   };
-  return { row, secret, config: conf, call: async (url, o = {}) => { await fresh(); return await out(url, { ...o, headers: { ...(prov ? { authorization: 'Bearer ' + secret.access } : {}), ...o.headers } }) } };
+  return { row, secret, config: conf, call: async (url, o = {}) => { await fresh(); return await out(url, { ...o, headers: { ...(prov ? PROVIDERS[prov]!.head ? { [PROVIDERS[prov]!.head!]: secret.access } : { authorization: 'Bearer ' + secret.access } : {}), ...o.headers } }) } };
 }
 /** The connection of this kind, ready to use, or null when there is none. */
 export async function connection(at: At, kind: string, o: { user?: string | null; id?: string } = {}): Promise<Use | null> {
