@@ -15,17 +15,17 @@ const NEVER = [
   /\/team-chat(\/|$)/, /\/law\/(private|sso|emergency|proof|lists|requests)(\/|$)/, /^\/api\/agency\/(compliance|law)\//,
   /\/calls\/(pass|other|ring)(\/|$)/, /\/wa-(calls|live)(\/|$)/, /\/live-(link|recordings)(\/|$)/, /\/money\/terminal(\/|$)/, /\/wphost\/:id\/(login|files?|text|backups)(\/|$)/,
 ];
-/** Closed for every change: who may get in, where data and money go, what other programs may do, and what costs money. */
+/** Closed for every change: who may get in, where data and money go, what other programs may do, links that work longer than the visit, which news the person gets, and what costs money. */
 const LOOK = [
   /^\/api\/agency(\/|$)/, /\/team(\/|$)/, /\/law(\/|$)/, /\/(connections|channels|providers|whatsapp|mcp|ai\/key|ai\/companies|sites|domains|wphost|calendar-sync|moving|books|net|gbp|tiktok-inbox|data-rules|forward|mail-rules)(\/|$)/,
   /\/report\/(hooks|keys|slack|apps|labs|limits)(\/|$)/, /\/money\/(providers|settings|billing|wallet|plans|subscriptions|gifts|terminal|transactions)(\/|$)/, /\/(refund|payout|deposit|partners-pay|partner-program|commissions|billing|wallet|pay)(\/|$)/, /\/partners\/:id\/link$/, /\/ads(-|\/|$)/,
-  /\/calls$/, /\/live-meetings(\/|$)/, /\/video-link$/, /\/mobile(\/|$)/, /\/line\/ports(\/|$)/, /\/channels\/phones\//, /\/web\/(export|wordpress)(\/|$)/, /\/bulk\/:id\/do$/, /\/contacts\/import$/, /\/support$/, /^\/api\/me\//, /\/calls\//, /\/(approvals|purchases|suppliers|partners)(\/|$)/, /\/(approve|decide|sign|forget)$/, /\/(letters|company-facts|caller-check|buy-domain|brand-watch)(\/|$)/,
+  /\/calls$/, /\/live-meetings(\/|$)/, /\/video-link$/, /\/mobile(\/|$)/, /\/line\/ports(\/|$)/, /\/channels\/phones\//, /\/web\/(export|wordpress)(\/|$)/, /\/bulk\/:id\/do$/, /\/contacts\/import$/, /\/support$/, /^\/api\/me\//, /\/calls\//, /\/(approvals|purchases|suppliers|partners)(\/|$)/, /\/(approve|decide|sign|forget)$/, /\/report\/(own|notify)(\/|$)/, /\/report\/audits\/:id\/share$/, /\/portal\/look$/, /\/events\/:id\/cancel$/, /\/(letters|company-facts|caller-check|buy-domain|brand-watch)(\/|$)/,
 ];
 /** Actions that stand in the address itself, or in what was sent. */
 const DOES = /^(refund|payout|login|password|invite|reset|paid|pay|charge|stop|cancel|keep|link|code)$/;
 export function closedAt(method: string, url: string, params: any = {}, body: any = {}): boolean {
   const read = method === 'GET' || method === 'HEAD' || method === 'OPTIONS'; if (NEVER.some(x => x.test(url))) return true; if (!read && LOOK.some(x => x.test(url))) return true;
-  if (!read && [params?.do, params?.what].some(x => x !== undefined && DOES.test(String(x)))) return true; if (!read && url === IN + '/bulk' && body?.kind === 'export') return true; return MORE.some(f => f(method === 'HEAD' ? 'GET' : method, url));
+  if (!read && [params?.do, params?.what].some(x => x !== undefined && DOES.test(String(x)))) return true; if (!read && url === IN + '/bulk' && body?.kind === 'export') return true; if (!read && url === IN + '/food-orders/:id/state' && body?.state === 'Cancelled') return true; /* money goes back */ return MORE.some(f => f(method === 'HEAD' ? 'GET' : method, url));
 }
 export const closed = (r: FastifyRequest) => closedAt(r.method, r.routeOptions?.url || '', r.params, r.body);
 

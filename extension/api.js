@@ -3,7 +3,7 @@ import { CONFIG } from './config.js';
 import { BOOK } from './words.js';
 
 export const X = globalThis.browser ?? globalThis.chrome;
-export const load = async () => ({ base: CONFIG.base, news: true, ...(await X.storage.local.get(null)) });
+export const load = async () => ({ news: true, base: '', ...(await X.storage.local.get(null)), ...(CONFIG.base ? { base: CONFIG.base } : {}) });
 export const save = o => X.storage.local.set(o);
 /** Forgets the login. The address stays. */
 export const forget = async () => { await X.storage.local.remove(['key', 'acc', 'since', 'start']); await X.action.setBadgeText({ text: '' }) };
