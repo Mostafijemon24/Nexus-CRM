@@ -1,5 +1,6 @@
 // The choices of an account, and what they mean for every message, call and AI answer. Used by the server and by the background program.
 import { waGate } from '../meta-wa/gate.ts';
+import { textCheck } from '../law/tele.ts';
 import type { Q } from '../db.ts';
 import type { Place } from '../registry.ts';
 
@@ -20,10 +21,11 @@ export const saveSet = (q: Q, at: Place, part: keyof Set_, v: unknown) => q.all(
 export const once = async (q: Q, at: Place, key: string) => !!(await q.one('insert into rp_once (agency_id, account_id, key) values ($1, $2, $3) on conflict do nothing returning id', [at.agency, at.account, key.slice(0, 200)]));
 
 /** What may not go out right now. stop: never. wait: at this time. more: is added to the text. */
-export async function gate(q: Q, m: { contact_id: string; channel: string; bulk?: boolean; campaign_id?: string | null; flow_id?: string | null; user_id?: string | null; body?: string | null; id: string; account_id: string; ours?: string | null }): Promise<{ stop?: string; wait?: Date; more?: string }> {
+export async function gate(q: Q, m: { contact_id: string; channel: string; bulk?: boolean; campaign_id?: string | null; flow_id?: string | null; user_id?: string | null; body?: string | null; id: string; account_id: string; ours?: string | null }): Promise<{ stop?: string; wait?: Date; why?: string; more?: string }> {
   const sms = m.channel === 'SMS', net = !sms && m.channel !== 'Email'; const wa = m.channel === 'WhatsApp'; if (wa && (await q.one(`select rp_over($1, 'whatsapp') as x`, [m.account_id]))!.x) return { stop: 'The limit for WhatsApp messages of this month is reached' }; if (!net && (await q.one('select rp_over($1, $2) as x', [m.account_id, sms ? 'sms' : 'email']))!.x) return { stop: sms ? 'The limit for text messages of this month is reached' : 'The limit for emails of this month is reached' };
   if (wa) { const x = await waGate(q, m); if (x) return x }
-  if (!m.campaign_id && !m.flow_id && !m.bulk) return {};
+  const law = await textCheck(q, m); if (law.stop || law.wait) return law;
+  if (!m.campaign_id && !m.flow_id && !m.bulk) return law;
   const s = await setOf(q), news = !!m.campaign_id || !!(m.flow_id && (await q.one('select kind from workflows where id = $1', [m.flow_id]))?.kind === 'emails');
   if (news) {
     const w = await q.one('select * from rp_wishes where contact_id = $1', [m.contact_id]);
@@ -32,7 +34,7 @@ export async function gate(q: Q, m: { contact_id: string; channel: string; bulk?
     if (!sms && !net && s.rules.optin && await q.one(`select 1 from contacts c where c.id = $1 and c.created_at >= $2::timestamptz and not exists (select 1 from rp_consents x where x.contact_id = c.id and x.what = 'Email' and x.given and x.how = 'Confirmed by email')`, [m.contact_id, s.rules.optin_since || new Date(0)])) return { stop: 'This person has not confirmed the email address yet' };
   }
   const z = s.rules.quiet; if (z.on && !m.user_id) { const o = await q.one<{ t: Date; now: Date }>('select open_until(now(), 0, $1::jsonb, a.timezone) as t, now() as now from accounts a where a.id = $2', [JSON.stringify(openHours(z)), m.account_id]); if (o && +o.t > +o.now) return { wait: o.t } }
-  return sms && m.campaign_id && s.rules.line && !/\bstop\b/i.test(m.body || '') ? { more: '\n' + s.rules.line } : {};
+  return sms && m.campaign_id && s.rules.line && !/\bstop\b/i.test(m.body || '') && !/\bstop\b/i.test(law.more || '') ? { more: (law.more || '') + '\n' + s.rules.line } : law;
 }
 /** The hours in which messages may go out, for each day of the week. */
 export const openHours = (z: { from: string; to: string; sunday: boolean }) => Object.fromEntries([1, 2, 3, 4, 5, 6, 7].filter(d => !(z.sunday && d === 7)).map(d => [d, z.from > z.to ? [[z.to, z.from]] : [['00:00', z.from], [z.to, '23:59']].filter(([a, b]) => a! < b!)]));

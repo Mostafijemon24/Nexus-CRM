@@ -44,7 +44,7 @@ const scr=(id,o)=>SCREENS[id]=o;
 
 /* Server */
 class ApiError extends Error{constructor(m,status,field){super(m);this.status=status;this.field=field}}
-const api=async(method,url,body)=>{let r;try{r=await fetch(url,{method,headers:{'x-nexus':'1',...(body===undefined?{}:{'content-type':'application/json'})},body:body===undefined?undefined:JSON.stringify(body)})}catch{const k=await mboLost(method,url);if(k)return k;throw new ApiError(method==='GET'&&store.get('mbou')?'There is no internet, and this phone has not opened this page before. It loads when you are online again.':'No connection to the server. Check your internet and try again.',0)}
+const api=async(method,url,body)=>{let r;try{r=await fetch(url,{method,headers:{'x-nexus':'1',...(Date.now()-RP.last>6e4?{'x-idle':'1'}:{}),...(body===undefined?{}:{'content-type':'application/json'})},body:body===undefined?undefined:JSON.stringify(body)})}catch{const k=await mboLost(method,url);if(k)return k;throw new ApiError(method==='GET'&&store.get('mbou')?'There is no internet, and this phone has not opened this page before. It loads when you are online again.':'No connection to the server. Check your internet and try again.',0)}
 let j={};try{j=await r.json()}catch{}if(r.ok){mboGot(method==='GET'?url:'',j);return j}if(r.status===401&&ST.boot?.me&&(j.error==='Please log in'||!j.error)){location.reload();await new Promise(()=>{})}throw new ApiError(j.error||'Something went wrong on the server. Try again.',r.status,j.field)};
 const get=u=>api('GET',u),A=(p='')=>`/api/accounts/${ST.acc.id}${p}`;
 const qs=o=>{const s=new URLSearchParams(Object.entries(o).filter(([,v])=>v!==''&&v!=null&&v!==false)).toString();return s?'?'+s:''};

@@ -1,4 +1,5 @@
 // Brings news to phones: takes what waits, looks at the choices of the person and at the quiet hours, and sends it to every device.
+import { hipaaOf } from '../law/hipaa.ts';
 import { tx, type Q } from '../db.ts';
 import { sha } from '../crypto.ts';
 import { agencyHost, type Agency } from '../http.ts';
@@ -20,7 +21,7 @@ export const clientAppId = (id: string, account: string) => `${id}.c${account.re
 
 /** Sends to one device. keys are looked up once for each round. */
 async function toDevice(d: Device, n: News, keys: (kind: 'fcm' | 'apns') => Promise<any>): Promise<Sent> {
-  const w = (s: string) => t(d.lang, s), title = d.hide ? n.name : w(n.title), body = d.hide ? w('You have something new. Open the app to read it.') : n.body.slice(0, 300), ttl = n.ttl ?? 86_400, urgent = !!n.urgent;
+  const w = (s: string) => t(d.lang, s), title = d.hide ? n.name : w(n.title), body = d.hide ? w('You have something new. Open the app to read it.') : n.body.slice(0, 300) || (d.base === undefined ? '' : w('You have something new. Open the app to read it.')), ttl = n.ttl ?? 86_400, urgent = !!n.urgent;
   const url = d.base !== undefined ? `${d.base}/${n.go}` : `/?acc=${n.acc || ''}#${n.go}`;
   if (d.kind === 'web') return await sendWeb(d, { t: title, b: body, u: url, g: n.tag || undefined, n: n.badge, x: urgent || undefined, l: d.lang }, { ttl, urgent });
   const k = await keys(d.kind); if (!k) return { ok: false, why: 'The keys for the app from the store are missing' }; const m: Note = { title, body, go: url, tag: n.tag, ttl, urgent, badge: n.badge, ...(n.who && d.can_ring ? { ring: d.hide ? { name: n.name, number: '' } : { name: n.who.name, number: n.who.phone || '' } } : {}) };
@@ -73,6 +74,7 @@ export const wants = async (q: Q, a: At, users: string[]) => { const zone = (awa
 export async function ringing(a: At, users: string[], who: { name: string; phone?: string | null; call: string; /** a call that Twilio does not bring to the phone app itself */ other?: boolean }) {
   if (!users.length) return 0; let n = 0; const has = await tx(AUTH, q => q.all('select distinct user_id from mb_devices where user_id = any($1::uuid[]) and agency_id = $2 and is_on', [users, a.agency])); if (!has.length) return 0;
   const ok = await tx({ scope: 'account', ...a }, q => wants(q, a, has.map(h => h.user_id)));
+  if (await tx({ scope: 'account', ...a }, q => hipaaOf(q, a.account))) who = { ...who, name: '', phone: null };
   await Promise.all(ok.map(async u => { const { l, name, own } = await tx(AUTH, async q => ({ l: await devicesOf(q, u, a.agency), name: await nameOf(q, a.agency), own: who.other ? [] : (await q.all('select session_id from nt_rings where user_id = $1 and account_id = $2 and ok_at is not null', [u, a.account])).map(x => x.session_id) }));
     // A phone with its own line at Twilio rings by itself.
     n += (await spread('mb_devices', l.filter(d => !own.includes(d.session_id) || d.kind === 'web'), a.agency, { who, name, title: 'Incoming call', body: [who.name, who.phone].filter((x, i, y) => x && y.indexOf(x) === i).join(', '), go: 'calls', acc: a.account, tag: 'call:' + who.call, ttl: 30, urgent: true })).ok })); return n;
