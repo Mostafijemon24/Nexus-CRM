@@ -9542,7 +9542,7 @@ I18N.ar={
 "Open My profile":"فتح ملفي الشخصي",
 "Open OAuth and Permissions and paste the return address below into Redirect URLs.":"افتح OAuth and Permissions والصق عنوان الرجوع أدناه في Redirect URLs.",
 "Open OAuth consent screen, choose External, and enter your name, logo and domain.":"افتح OAuth consent screen واختر External وأدخل اسمك وشعارك ونطاقك.",
-"Open Tools, Move website there and press Start. Keep the page open until it is done.":"افتح Tools ثم Move website there واضغط Start. أبقِ الصفحة مفتوحة حتى ينتهي.",
+"Open Tools, Move website there and press Start. Keep the page open until it is done.":"افتح Tools ثم Move website هناك واضغط Start. أبقِ الصفحة مفتوحة حتى ينتهي.",
 "Open WhatsApp":"فتح WhatsApp",
 "Open a form":"فتح نموذج",
 "Open a payment link":"فتح رابط دفع",

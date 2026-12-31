@@ -9542,7 +9542,7 @@ I18N.es={
 "Open My profile":"Abrir Mi perfil",
 "Open OAuth and Permissions and paste the return address below into Redirect URLs.":"Abre OAuth and Permissions y pega la dirección de retorno de abajo en Redirect URLs.",
 "Open OAuth consent screen, choose External, and enter your name, logo and domain.":"Abre OAuth consent screen, elige External e ingresa tu nombre, logo y dominio.",
-"Open Tools, Move website there and press Start. Keep the page open until it is done.":"Abre Herramientas, Move website there y pulsa Start. Mantén la página abierta hasta que termine.",
+"Open Tools, Move website there and press Start. Keep the page open until it is done.":"Allí, abre Herramientas, Move website y pulsa Start. Mantén la página abierta hasta que termine.",
 "Open WhatsApp":"Abrir WhatsApp",
 "Open a form":"Abrir un formulario",
 "Open a payment link":"Abrir un enlace de pago",
