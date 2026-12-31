@@ -6,6 +6,7 @@ import { tx, type Q, type Scope } from '../db.ts';
 import { homeOf, type At } from '../fill.ts';
 import { fail } from '../http.ts';
 import { notify } from '../notify.ts';
+import { lessonOver } from './lesson.ts';
 import { gone, R, say, videoOf, type Video } from './livekit.ts';
 
 export const S = (at: At): Scope => ({ scope: 'account', ...at }), SYS = { scope: 'system' } as const;
@@ -76,7 +77,7 @@ export const emit = (q: Q, at: At, kind: string, contact: string | null, m: any,
 export async function close(q: Q, at: At, i: string) {
   const m = await q.one('select * from vr_meetings where id = $1 for update', [i]); if (!m || !m.opened_at) return; await q.all(`update vr_people set ${ADD}, state = 'Left' where meeting_id = $1 and run = $3 and state in ('In', 'Allowed', 'Waiting')`, [i, new Date(), m.run]);
   for (const p of await q.all(`select contact_id, sum(seconds)::int as s from vr_people where meeting_id = $1 and run = $2 and contact_id is not null and joined_at is not null and role <> 'Host' group by 1`, [i, m.run])) await emit(q, at, 'vr_ended', p.contact_id, m, { minutes: Math.round(p.s / 60), hook: { video_minutes: String(Math.max(1, Math.round(p.s / 60))) } });
-  await q.all(m.keep ? 'update vr_meetings set run = run + 1, opened_at = null, live_at = null, quiet_at = null, locked = false, offer = null, server = null where id = $1' : 'update vr_meetings set ended_at = now(), quiet_at = null, locked = false where id = $1', [i]); if (m.keep) await q.all('delete from vr_polls where meeting_id = $1', [i]);
+  await lessonOver(q, at, m); await q.all(m.keep ? 'update vr_meetings set run = run + 1, opened_at = null, live_at = null, quiet_at = null, locked = false, offer = null, server = null where id = $1' : 'update vr_meetings set ended_at = now(), quiet_at = null, locked = false where id = $1', [i]); if (m.keep) await q.all('delete from vr_polls where meeting_id = $1', [i]);
 }
 /** Ends a meeting for everybody: first here, then in the video server. */
 export async function endAll(at: At, m: { id: string; server: string | null }) { await tx(S(at), q => close(q, at, m.id)); const v = m.server ? await videoOf(at, m.server) : null; if (v) await R(v, 'DeleteRoom', { room: m.id }).catch(e => { if (!gone(e)) console.error('video room:', (e as Error).message) }) }

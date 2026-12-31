@@ -14,7 +14,7 @@ export type Site = { kind: 'platform' } | { kind: 'agency'; agency: Agency } | {
 export type Me = { id: string; email: string; name: string; is_platform: boolean; lang: string; session: string; step: string };
 export type AccountAccess = { agency: Agency; account: { id: string; name: string; timezone: string; profile: any }; admin: boolean; onlyMine: boolean; me: Me };
 
-export const RESERVED = new Set(['www', 'app', 'api', 'admin', 'mail', 'smtp', 'imap', 'ftp', 'status', 'static', 'cdn', 'assets', 'support', 'help', 'login', 'account', 'billing', 'platform', 'ns1', 'ns2', 'dev', 'test', 'video']);
+export const RESERVED = new Set(['www', 'app', 'api', 'admin', 'mail', 'smtp', 'imap', 'ftp', 'status', 'static', 'cdn', 'assets', 'support', 'help', 'login', 'account', 'billing', 'platform', 'ns1', 'ns2', 'dev', 'test', 'video', 'turn']);
 export const hostOf = (r: FastifyRequest) => String(r.headers.host || '').toLowerCase().replace(/:\d+$/, '').replace(/\.$/, '');
 
 const AG = 'id, name, slug, custom_domain, domain_ok, brand, status';

@@ -1,4 +1,4 @@
-// Copies of the big files that lie on the disk of this server and not in the database: videos, sound, papers of courses.
+// Copies of the big files that lie on the disk of this server and not in the database: videos, sound, papers of courses, recordings of meetings.
 // A file never changes after it was saved, so each one is locked and sent once to every connected place of its account and agency. A copy of the
 // account then only needs its name. What is missing on the disk after a restore, or on a new server, is fetched again from there.
 import { existsSync } from 'node:fs';
@@ -11,9 +11,9 @@ import { keyOf, openPlace, placesFor, type Who } from './engine.ts';
 import { gunzipTo, unlock, writeFile } from './file.ts';
 
 /** Which columns name a file, and in which folder of the data directory it lies. */
-const NAMES = [{ t: 'media_files', c: 'disk', dir: 'media' }, { t: 'course_files', c: 'place', dir: 'courses' }] as const;
-const ALL = NAMES.map(x => `select agency_id, account_id, '${x.dir}' as dir, ${x.c}::uuid as file, max(size)::bigint as size from ${x.t} where ${x.c} is not null group by 1, 2, 4`).join(' union all ');
-const sys = <T>(f: (q: Q) => Promise<T>) => tx({ scope: 'system' }, f), pathOf = (x: { dir: string; file: string }) => join(resolve(config.dataDir), x.dir, x.file), why = (e: unknown) => ((e as any)?.cause?.code ? 'The other side did not answer' : (e as Error).message || 'Unknown problem').slice(0, 300);
+const NAMES: { t: string; c: string; dir: string; size?: string; /** The ending of the file. Those lie in the folder of the video server. */ end?: string }[] = [{ t: 'media_files', c: 'disk', dir: 'media' }, { t: 'course_files', c: 'place', dir: 'courses' }, { t: 'vr_recordings', c: 'file', dir: 'video', end: '.mp4' }, { t: 'vr_recordings', c: 'sound', dir: 'video-sound', size: 'sound_size', end: '.mp3' }];
+const ALL = NAMES.map(x => `select agency_id, account_id, '${x.dir}' as dir, left(${x.c}::text, 36)::uuid as file, max(${x.size || 'size'})::bigint as size from ${x.t} where ${x.c} is not null${x.size ? ` and ${x.size} > 0` : ''} group by 1, 2, 4`).join(' union all ');
+const sys = <T>(f: (q: Q) => Promise<T>) => tx({ scope: 'system' }, f), pathOf = (x: { dir: string; file: string }) => { const end = NAMES.find(n => n.dir === x.dir)?.end; return end ? join(resolve(config.video.dir), x.file + end) : join(resolve(config.dataDir), x.dir, x.file) }, why = (e: unknown) => ((e as any)?.cause?.code ? 'The other side did not answer' : (e as Error).message || 'Unknown problem').slice(0, 300);
 type Copy = { id: string; agency_id: string; account_id: string; dir: string; file: string; size: number; key_enc: string; stored: { place: string; ref: string }[] };
 const whoOf = (x: Copy): Who => ({ level: 'account', agency: x.agency_id, account: x.account_id });
 
@@ -29,7 +29,7 @@ export async function sendFiles(only?: string) {
     const from = pathOf(x); if (!existsSync(from)) continue; const tmp = from + '.lock';
     try {
       const f = await writeFile(tmp, keyOf(x.key_enc, whoOf(x)), { level: 'account', name: x.file, at: new Date().toISOString(), type: 'file' }, createReadStream(from));
-      for (const p of to) try { const ref = await openPlace(p).put(`nexus-backups/files/${x.account_id}/${x.file}.nxb`, tmp, f.size); n++; await sys(q => q.all(`update file_copies set stored = stored || jsonb_build_array(jsonb_build_object('place', $2::text, 'ref', $3::text)), error = null where id = $1`, [x.id, p.id, ref])) }
+      for (const p of to) try { const ref = await openPlace(p).put(`nexus-backups/files/${x.account_id}/${x.file}${x.dir === 'video-sound' ? '-sound' : ''}.nxb`, tmp, f.size); n++; await sys(q => q.all(`update file_copies set stored = stored || jsonb_build_array(jsonb_build_object('place', $2::text, 'ref', $3::text)), error = null where id = $1`, [x.id, p.id, ref])) }
       catch (e) { down.add(p.id); await sys(async q => { await q.all('update file_copies set error = $2 where id = $1', [x.id, why(e)]); await q.all('update backup_places set error = $2 where id = $1', [p.id, why(e)]) }) }
     } catch (e) { await sys(q => q.all('update file_copies set error = $2 where id = $1', [x.id, why(e)])) } finally { await rm(tmp, { force: true }) }
   }
