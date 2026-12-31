@@ -6,9 +6,17 @@
 
 ## ১. নতুন ক্যাম্পেইন (Ad manager → New campaign)
 
-- **Google Performance Max:** আগের Google Ads সংযোগ আর developer token থাকলেই হবে।
-- **LinkedIn:** LinkedIn অ্যাপে "Advertising API" অনুমোদন লাগবে। বিজ্ঞাপন অ্যাকাউন্টটি একটি LinkedIn পেজের হতে হবে।
+- **Google Performance Max ও Google Display:** আগের Google Ads সংযোগ আর developer token থাকলেই হবে।
+- **LinkedIn:** LinkedIn অ্যাপে "Advertising API" অনুমোদন লাগবে। বিজ্ঞাপন অ্যাকাউন্টটি একটি LinkedIn পেজের হতে হবে। ছবি, ভিডিও (MP4) আর ডকুমেন্ট (PDF) দেওয়া যায়।
 - **TikTok:** business-api.tiktok.com/portal এ একটি অ্যাপ বানান। তার app ID ও secret এখানে দিন: Agency settings → Provider keys।
+- **Microsoft Advertising (Bing):**
+  1. Azure বা Entra পোর্টালে App registrations খুলে নতুন অ্যাপ বানান। "Accounts in any organizational directory and personal Microsoft accounts" বাছুন।
+  2. ওপরের redirect address টি **Web** ঠিকানা হিসেবে বসান। Certificates & secrets থেকে একটি client secret বানান।
+  3. client ID ও secret দিন: Agency settings → Provider keys → Microsoft। Outlook এর জন্য আগের অ্যাপ থাকলে সেটিই চলবে।
+  4. Microsoft Advertising এর developer portal থেকে developer token নিন। "Microsoft Advertising developer token" এ বসান। সব ক্লায়েন্টের জন্য একটিই যথেষ্ট।
+  5. অ্যাকাউন্টে "Microsoft Advertising" সংযোগ দিয়ে বিজ্ঞাপন অ্যাকাউন্ট বাছুন।
+
+ছবি, স্টুডিওতে বানানো ভিডিও আর PDF এখন মিডিয়া লাইব্রেরি থেকে সরাসরি বাছা যায়।
 
 সব ক্যাম্পেইন বন্ধ (paused) অবস্থায় তৈরি হয়। Start চেপে টাকার অঙ্ক নিশ্চিত না করা পর্যন্ত কোনো খরচ হয় না।
 
@@ -19,6 +27,7 @@
    - Google: Google Cloud এ "Data Manager API" চালু করুন, তারপর "Google results and audiences" সংযোগ দিন।
    - Meta: Meta ads সংযোগই যথেষ্ট। Events Manager এ আগে একটি dataset বানান।
    - LinkedIn: অ্যাপে "Conversions API" অনুমোদন লাগবে।
+   - Microsoft: বিজ্ঞাপন অ্যাকাউন্টের সেটিংসে Microsoft Click ID এর auto-tagging চালু করুন। নতুন goal বানানোর দুই ঘণ্টা পর থেকে ফলাফল যায়।
    - TikTok: TikTok ads সংযোগই যথেষ্ট। Events Manager এ আগে একটি pixel বানান।
 3. "Add a result" চাপুন। যেমন: ডিল জেতা, বুকিং, বা পেমেন্ট।
 

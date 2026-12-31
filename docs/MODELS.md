@@ -38,5 +38,6 @@ It works with Ollama, LM Studio, vLLM and every server that speaks like OpenAI.
 
 - **Films by AI** need a key of Google Gemini or Runway. The price stands on the screen before you start. OpenAI has closed its video service, so it is not offered.
 - **Videos from your own pictures, words and music** need no AI company. They need the program ffmpeg, which is part of the server image. After an update from an older version run `docker compose up -d --build` once.
+- **Cut and join films** (creator studio) shortens films from the media library, puts up to ten in a row and lays a title and a logo on top. It needs only ffmpeg. The finished film may have up to five minutes.
 - **A voice** needs a key of ElevenLabs (**Settings, AI and channel providers**).
 - Putting a video together uses the processor of your server for a minute or more. They are made one after the other.

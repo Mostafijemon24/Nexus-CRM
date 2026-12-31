@@ -1,6 +1,6 @@
 /* Small ends of many screens. First: the question before something is booked on a closed day or for somebody who is away. */
 const enAsk=l=>new Promise(yes=>{const d=document.createElement('dialog');d.className='enask';d.setAttribute('aria-labelledby','enaskh');let ok=false;
-d.innerHTML=`<h2 id="enaskh">Book anyway?</h2>${l.map(n=>`<p>${ic('triangle-alert')}<span><span>${esc(n.text)}</span>${n.more?` <b data-no-tr>${esc(n.more)}</b>`:''}</span></p>`).join('')}<div class="mf">${btn('Choose another time')}${btn('Book anyway',{v:'pri'})}</div>`;
+d.innerHTML=`<h2 id="enaskh">Book anyway?</h2>${l.map(n=>`<p>${ic('triangle-alert')}<span><span>${esc(n.text)}</span>${n.more?` <b data-no-tr>${esc(String(n.more).replace(/\d{4}-\d\d-\d\d(?!T)/g,d=>new Date(d+"T12:00:00Z").toLocaleDateString(loc(),{day:"numeric",month:"short",year:"numeric",timeZone:"UTC"})))}</b>`:''}</span></p>`).join('')}<div class="mf">${btn('Choose another time')}${btn('Book anyway',{v:'pri'})}</div>`;
 d.addEventListener('keydown',e=>e.stopPropagation());d.addEventListener('close',()=>{d.remove();yes(ok)});const[a,b]=d.querySelectorAll('button');a.onclick=()=>d.close();b.onclick=()=>{ok=true;d.close()};document.body.append(d);d.showModal();b.focus()});
 
 /* What was typed into a long form and not saved is kept in this window until it is saved or thrown away. The profile screens have their own way (profile.js). */

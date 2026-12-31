@@ -81,9 +81,18 @@ Everything on the new website is replaced, after a backup. Look at the website u
 
 The website goes offline at once. For 7 days you can bring it back. Then files, database and backups are deleted, also in your backup places.
 
+## What a website costs your clients
+
+If you resell, you can set a price for each website and month under **Agency, Reselling**. A client can have another price in **Agency, Accounts, Plan**.
+
+- The price is in US dollars and is taken from the wallet of the client. It is not a part of the plan at Stripe.
+- On the first day nothing is taken. The first month counts only the days that are left.
+- Work copies are free. When a website is deleted, nothing is given back for that month.
+- When the wallet is empty, no new website can be made. The websites that exist keep running, and the wallet goes below zero.
+
 ## Good to know
 
-- **Not answering.** Each website is checked every 5 minutes. After two failed checks in a row there is a notice, and another one when it is back. The check comes from the server of the websites itself. If that whole server or its internet is down, the CRM shows the server as not connected.
+- **Not answering.** Each website is checked every 5 minutes. After two failed checks in a row there is a notice, and another one when it is back. The server of the websites checks them, and the CRM also opens each one over the internet like a visitor. The page of the website shows both. When the CRM runs on the same machine as the websites, this second look does not prove that the internet can reach the machine. If the whole server is down, the CRM shows it as not connected.
 - **Space.** It is measured every 10 minutes. When a website is over its limit, its files can only be read until something is deleted. In the 10 minutes between, a website can go over its limit.
 - **An account that is paused** has its websites stopped too. They come back with the account.
 - **Files.** There is a file manager in the CRM instead of SFTP. The core of WordPress and `wp-config.php` cannot be changed there.
