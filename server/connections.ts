@@ -6,7 +6,7 @@ import { tx, type Q, type Scope } from './db.ts';
 import { good, out, OutError, type Out } from './out.ts';
 
 export type At = { agency: string; account?: string | null };
-type Provider = { name: string; auth: string; token: string; more?: Record<string, string>; site: string; /** what the client ID is called there */ idName?: string; /** the keys go in the header */ basic?: boolean; /** PKCE */ proof?: boolean; /** scopes are parted by commas */ commas?: boolean; /** where a short token becomes a long one */ long?: (token: string, k: { id: string; secret: string }) => string };
+type Provider = { name: string; auth: string; token: string; more?: Record<string, string>; site: string; /** what the client ID is called there */ idName?: string; /** the keys go in the header */ basic?: boolean; /** PKCE */ proof?: boolean; /** scopes are parted by commas */ commas?: boolean; /** where a short token becomes a long one */ long?: (token: string, k: { id: string; secret: string }) => string; /** what else is entered with the keys: [name, label, how, help, choices]. A secret one is kept encrypted. */ extra?: [string, string, 'secret' | 'select', string, [string, string][]?][]; /** where this provider sends its news, once the keys are here */ hook?: (key: string) => string };
 /** Where people sign in. {tenant} and such are filled in from what was entered with the keys. */
 export const PROVIDERS: Record<string, Provider> = {
   google: { name: 'Google', auth: 'https://accounts.google.com/o/oauth2/v2/auth', token: 'https://oauth2.googleapis.com/token', more: { access_type: 'offline', prompt: 'consent' }, site: 'https://console.cloud.google.com/apis/credentials' },
@@ -18,6 +18,9 @@ export const PROVIDERS: Record<string, Provider> = {
   x: { name: 'X', auth: 'https://x.com/i/oauth2/authorize', token: 'https://api.x.com/2/oauth2/token', site: 'https://developer.x.com', basic: true, proof: true },
   pinterest: { name: 'Pinterest', auth: 'https://www.pinterest.com/oauth/', token: 'https://api.pinterest.com/v5/oauth/token', site: 'https://developers.pinterest.com/apps', basic: true, commas: true },
   slack: { name: 'Slack', auth: 'https://slack.com/oauth/v2/authorize', token: 'https://slack.com/api/oauth.v2.access', site: 'https://api.slack.com/apps' },
+  quickbooks: { name: 'QuickBooks', auth: 'https://appcenter.intuit.com/connect/oauth2', token: 'https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer', site: 'https://developer.intuit.com', basic: true, extra: [['env', 'Which keys are these?', 'select', 'Development keys only work with a test company.', [['production', 'Production keys'], ['sandbox', 'Development keys']]], ['verifier', 'Verifier token', 'secret', 'On the page Webhooks. Without it, changes arrive every 15 minutes.']], hook: k => '/hooks/books/quickbooks/' + k },
+  xero: { name: 'Xero', auth: 'https://login.xero.com/identity/connect/authorize', token: 'https://identity.xero.com/connect/token', site: 'https://developer.xero.com/app/manage', basic: true, extra: [['hook', 'Webhooks key', 'secret', 'On the page Webhooks. Without it, changes arrive every 15 minutes.']], hook: k => '/hooks/books/xero/' + k },
+  shopify: { name: 'Shopify', auth: '', token: '', site: 'https://dev.shopify.com/dashboard', hook: k => '/hooks/books/shopify/' + k }, // Every shop has its own sign-in address: server/books/shopify.ts
 };
 export type Service = {
   name: string; about: string; icon?: string;
@@ -36,6 +39,10 @@ export type Service = {
   /** Not in the list of services: it has a screen of its own. */
   hidden?: boolean;
   /** Keeps the login itself instead of a row in connections. */
+  /** What to keep from the address people came back with, and from what was entered with the keys. */
+  conf?: (back: URLSearchParams, extra: any) => object;
+  /** Gets the login itself, where the sign-in differs from shop to shop. */
+  login?: (at: At, back: URLSearchParams, state: any) => Promise<any>;
   done?: (at: At, login: { access: string; refresh?: string; until: number }, by: string, state: any) => Promise<{ label?: string }>;
 };
 export const SERVICES: Record<string, Service> = {};

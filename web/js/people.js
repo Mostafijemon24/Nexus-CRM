@@ -18,7 +18,7 @@ CHANGE.pphow=t=>{$('#pbpart').hidden=t.value!=='part';$('#pblater').hidden=t.val
 
 /** The bar above the contact list: for the rows that are ticked, or for everybody the filter finds. */
 const ppCBar=()=>{const m=ST.acc.only,b=(k,l,x='')=>btn(l,{v:'s '+x,i:PPB[k][1],act:'ppcb:'+k}),every=D.rows.every(r=>ST.sel.has(r.id))&&D.total>D.rows.length;return(every&&!ST.ppall?btn('Select all',{v:'s',act:'ppcall'}):'')+b('sms','SMS')+b('email','Email')+b('whatsapp','WhatsApp')+b('tag','Add tag')+b('untag','Remove tag')+b('consent','Consent')+(m?'':b('flow','Automation')+b('assign','Owner'))+(can('opps')?b('deal','Deal'):'')+(ST.sel.size===2&&!m?btn('Merge',{v:'s',i:'merge',act:'ppcm2'}):'')+(isAdmin()?b('export','Export'):'')+(can('sequences')&&!ST.ppall?btn('Add to sequence',{v:'s',i:'list-checks',act:'slenrol'}):'')+b('delete','Delete','danger')};
-Object.assign(ACT,{ppcall:()=>{ST.ppall=true;reTable()},ppcb:k=>{const c=cq();return ST.ppall?ppBulk(k,{filter:{q:c.q,tag:c.tag,owner:c.owner,score:c.score}},D.total):ppBulk(k,{ids:[...ST.sel]},ST.sel.size)},ppcm2:()=>ACT.ppmerge2(...ST.sel)});
+Object.assign(ACT,{ppcall:()=>{ST.ppall=true;reTable()},ppcb:k=>{const c=cq();return ST.ppall?ppBulk(k,{filter:{q:c.q,tag:c.tag,owner:c.owner,score:c.score,reach:c.reach,shop:c.shop}},D.total):ppBulk(k,{ids:[...ST.sel]},ST.sel.size)},ppcm2:()=>ACT.ppmerge2(...ST.sel)});
 CHANGE.ppcsc=t=>{cq().score=t.value>0?t.value:'';cq().page=1;ST.ppall=false;return reC()};
 
 /* Companies */
