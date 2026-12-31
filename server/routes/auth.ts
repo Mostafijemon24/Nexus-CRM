@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { gate } from '../agencies/guard.ts';
 import QR from 'qrcode';
 import { config, urlFor } from '../config.ts';
 import { tx, type Q } from '../db.ts';
@@ -64,7 +65,7 @@ export default async function (app: FastifyInstance) {
 
   app.post('/api/auth/login', async (r, p) => {
     const s = await site(r), b = r.body as any, mail = String(b?.email || '').toLowerCase().trim().slice(0, 254), pw = String(b?.password || '').slice(0, 200);
-    await limit('login-ip:' + r.ip, 40, 15); await limit('login:' + mail + ':' + r.ip, 8, 15); await limit('login-all:' + mail, 60, 60);
+    await gate(r, 'login', mail); await limit('login-ip:' + r.ip, 40, 15); await limit('login:' + mail + ':' + r.ip, 8, 15); await limit('login-all:' + mail, 60, 60);
     return await tx({ scope: 'auth' }, async q => {
       const u = await check(q, mail, pw); if (!u) return fail(401, 'The email or password is not right');
       if (s.kind === 'agency' && !(await q.one('select 1 from memberships where user_id = $1 and agency_id = $2', [u.id, s.agency.id]))) return fail(401, 'The email or password is not right');

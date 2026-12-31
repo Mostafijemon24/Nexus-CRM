@@ -1,5 +1,6 @@
 // Conversations: who a message belongs to, what comes in, and sending what is waiting. Used by the server and the worker.
 
+import { held, refuse } from './agencies/guard.ts';
 import { tx, type Q } from './db.ts';
 import { open, sign } from './crypto.ts';
 import { api, hookUrl, spellings, TwilioError, type Login } from './twilio.ts';
@@ -66,10 +67,11 @@ export const EMPTY = 'The wallet is empty. Add money to it first.';
 export const canCall = async (q: Q, account: string, c: { config: any }) => c.config.payer !== 'agency' || !!(await q.one('select wallet_open($1) as ok', [account]))!.ok;
 async function sendOne(m: any) {
   const at = { agency: m.agency_id, account: m.account_id }, acc = { scope: 'account', ...at } as const;
-  const x = await tx(acc, async q => ({ open: m.channel !== 'SMS' || (await q.one('select wallet_open($1) as ok', [at.account]))!.ok, c: await channel(q, m.channel === 'SMS' ? 'twilio' : 'email'), k: await q.one('select no_sms, no_email, deleted_at from contacts where id = $1', [m.contact_id]), files: await q.all('select id, name, type, data from files where message_id = $1 order by created_at, id', [m.id]), home: m.bulk ? await homeOf(q, at) : null, html: m.mail_id ? (await q.one('select html from mail_bodies where id = $1', [m.mail_id]))?.html as string : null }));
+  const x = await tx(acc, async q => ({ no: await refuse(q, m), open: m.channel !== 'SMS' || (await q.one('select wallet_open($1) as ok', [at.account]))!.ok, c: await channel(q, m.channel === 'SMS' ? 'twilio' : 'email'), k: await q.one('select no_sms, no_email, deleted_at from contacts where id = $1', [m.contact_id]), files: await q.all('select id, name, type, data from files where message_id = $1 order by created_at, id', [m.id]), home: m.bulk ? await homeOf(q, at) : null, html: m.mail_id ? (await q.one('select html from mail_bodies where id = $1', [m.mail_id]))?.html as string : null }));
   let out: { provider: string; segments?: number } | null = null, error: string | null = null, code: string | null = null, again = false;
   try {
     if (!x.c) throw new Stop(m.channel === 'SMS' ? 'Text messages are not connected any more' : 'Email is not connected any more');
+    if (x.no) throw new Stop(x.no);
     if (!x.open && x.c.config.payer === 'agency') throw new Stop(EMPTY);
     if (!x.k || x.k.deleted_at) throw new Stop('This contact was deleted'); if (m.channel === 'SMS' ? x.k.no_sms : x.k.no_email) throw new Stop(m.channel === 'SMS' ? 'This person has opted out of text messages' : 'This person does not want email');
     if (m.channel === 'SMS') { const l: Login = { sid: x.c.config.sid, token: secret(x.c).token }, r = await api(l, 'POST', '/Messages.json', { To: m.theirs, From: m.ours, StatusCallback: hookUrl(x.c.hook, 'status', { m: m.id }), ...(m.body ? { Body: m.body } : {}), ...(x.files.length ? { MediaUrl: x.files.map(f => fileLink(at, f.id)) } : {}) }); out = { provider: r.sid, segments: Number(r.num_segments) || 1 } }
@@ -94,7 +96,8 @@ export async function sendWaiting(bulk = false) {
   const jobs = await tx(SYS, async q => {
     // The server stopped in the middle of these. Nobody knows whether they went out, so a person decides.
     await q.all(`update messages set status = 'Failed', error = $1 where status = 'Sending' and at < now() - interval '10 minutes'`, [UNSURE]);
-    return await q.all(`with j as (select id, status from messages where status in ('Scheduled', 'Waiting') and send_at <= now() and bulk = $1 order by send_at, id limit 40 for update skip locked) update messages m set status = 'Sending', tries = tries + 1, at = now() from j where m.id = j.id returning m.*, j.status as was`, [bulk]);
+    const no = await held(q, bulk);
+    return await q.all(`with j as (select id, status from messages where status in ('Scheduled', 'Waiting') and send_at <= now() and bulk = $1 and not (agency_id || channel = any($2::text[]) or account_id || channel = any($2) or (channel = 'Email' and agency_id || '@' || split_part(coalesce(ours, ''), '@', 2) = any($2))) order by send_at, id limit 40 for update skip locked) update messages m set status = 'Sending', tries = tries + 1, at = now() from j where m.id = j.id returning m.*, j.status as was`, [bulk, no]);
   });
   const by = new Map<string, any[]>(); for (const j of jobs.sort((a, b) => +a.send_at - +b.send_at)) by.set(j.account_id, [...by.get(j.account_id) || [], j]);
   await Promise.all([...by.values()].map(async l => { for (const m of l) await sendOne(m).catch(e => console.error('message:', e.message)) })); return jobs.length;
