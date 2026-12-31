@@ -10,5 +10,11 @@ https:// {
 	encode
 	@private path /internal/*
 	respond @private 404
+	# Hosted WordPress websites: the service for them puts an empty file with the name of each address there.
+	@website file {
+		root /wpgate/hosts
+		try_files {host}
+	}
+	reverse_proxy @website wh-gate:8080
 	reverse_proxy app:3000
 }
