@@ -29,7 +29,7 @@ export async function connect(p: Place, kind: 'Stripe' | 'PayPal', b: any) {
   if (kind === 'Stripe') {
     const key = String(b?.key || '').trim(); if (!/^(sk|rk)_(test|live)_[A-Za-z0-9_]{8,}$/.test(key)) fail(400, 'Paste the secret key of Stripe. It begins with sk_live_ or sk_test_.', 'key');
     await stripe(key, 'GET', '/balance').catch(e => fail(400, e.message, 'key')); conf = { live: key.includes('_live_'), end: key.slice(-4) }; secret = { key };
-    try { const w = await stripe(key, 'POST', '/webhook_endpoints', { url: `${urlFor(baseHost)}/hooks/pay/${hook}`, enabled_events: EVENTS, api_version: '2026-12-16.endive', description: 'CRM' }); secret.hook = w.secret; conf.hook = w.id }
+    try { const w = await stripe(key, 'POST', '/webhook_endpoints', { url: `${urlFor(baseHost)}/hooks/pay/${hook}`, enabled_events: EVENTS, api_version: '2026-12-16.endive', description: 'CRM' }); secret.hook = w.secret; conf.hook = w.id; conf.events = EVENTS.length }
     catch (e: any) { warn = `Stripe cannot report news to this address, so payments show up a few minutes later. ${e.message}`.slice(0, 300) }
   } else {
     const l = { id: String(b?.id || '').trim(), secret: String(b?.secret || '').trim(), live: b?.live !== false }; if (l.id.length < 10 || l.secret.length < 10) fail(400, 'Fill in the client ID and the secret of PayPal', 'id'); await pass(l, true).catch(e => fail(400, e.message, 'secret'));
@@ -77,6 +77,8 @@ async function taxRate(p: Place, d: Desk, key: string, t: { name: string; rate: 
   const r = await stripe(key, 'POST', '/tax_rates', { display_name: t.name.slice(0, 50), percentage: t.rate, inclusive: t.included }); (d.config.rates ||= {})[k] = r.id; await tx(scopeOf(p), q => q.all(`update pay_logins set config = jsonb_set(config, '{rates}', coalesce(config->'rates', '{}') || jsonb_build_object($2::text, $3::text)) where id = $1`, [d.id, k, r.id])); return r.id as string;
 }
 
+/** What the receipt of a card payment in person should show, beside the amount. */
+export function receiptOf(m: any) { const c = m?.card_present || m?.interac_present, r = c?.receipt; return c ? { kind: m.type as string, app: r?.application_preferred_name || null, aid: r?.dedicated_file_name || null, auth: r?.authorization_code || null } : null }
 /** Each kind of payment says here what happens when it worked. It runs once, in one transaction, however often the provider reports it. */
 export const DONE: Record<string, (q: Q, t: Try, p: Paid) => Promise<void>> = {};
 /** After the transaction: emails and other things that are not part of it. */
@@ -87,7 +89,12 @@ const later = (t: Try) => { const m = (Date.now() - +t.created_at) / 60000; retu
 export async function settle(p: Place, id: string): Promise<{ done: boolean; back: string | null; what: string | null }> {
   const t = await tx(scopeOf(p), q => q.one<Try>('select * from pay_tries where id = $1', [id])); if (!t) return { done: false, back: null, what: null }; const end = (done: boolean) => ({ done, back: t.data.back || null, what: t.what }); if (t.status === 'Done') return end(true); if (!t.provider_id) return end(false);
   const d = await deskOf(p, t.provider); if (!d) return end(false); let paid: Paid | null = null, bad: string | null = null;
-  if (d.kind === 'Stripe') {
+  if (d.kind === 'Stripe' && t.provider_id.startsWith('pi_')) {
+    // A card that was held to a phone or a reader: there is no payment page, only the payment itself.
+    const key = secretOf(d).key; let s = await stripe(key, 'GET', '/payment_intents/' + t.provider_id, { expand: ['latest_charge'] }); if (/^requires_(payment_method|confirmation|action)$/.test(s.status) && Date.now() - +t.created_at > 30 * 60_000) { if (t.data.reader) await stripe(key, 'POST', `/terminal/readers/${t.data.reader}/cancel_action`).catch(() => {}); s = await stripe(key, 'POST', `/payment_intents/${t.provider_id}/cancel`).catch(() => s) }
+    const m = s.latest_charge?.payment_method_details, c = m?.card_present || m?.interac_present;
+    if (s.status === 'succeeded') { paid = { provider: 'Stripe', id: s.id, method: c?.brand ? `${cap(c.brand)} ${c.last4 || ''}`.trim() : 'Card', amount: fromStripe(s.amount_received ?? s.amount, t.currency), tax: 0, live: !!s.livemode, customer: null, card: null, sub: null }; const r = receiptOf(m); if (r) await tx(scopeOf(p), q => q.all(`update pay_tries set data = data || jsonb_build_object('receipt', $2::jsonb) where id = $1`, [t.id, r])) } else if (s.status === 'canceled') bad = 'The payment page was closed';
+  } else if (d.kind === 'Stripe') {
     const s = await stripe(secretOf(d).key, 'GET', '/checkout/sessions/' + t.provider_id, { expand: ['payment_intent.latest_charge', 'subscription'] });
     if (s.status === 'complete' && s.payment_status !== 'unpaid') {
       const pi = s.payment_intent, m = pi?.latest_charge?.payment_method_details, card = m?.card; const total = fromStripe(s.amount_total ?? 0, t.currency);

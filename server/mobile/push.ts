@@ -13,8 +13,8 @@ export type At = { agency: string; account: string };
 const SYS = { scope: 'system' } as const, AUTH = { scope: 'auth' } as const, clock = (z: string) => new Intl.DateTimeFormat('en-GB', { timeZone: z, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date());
 export const KINDS = { message: 'Answers to your messages', visit: 'Your visits', invoice: 'New invoices', course: 'Your courses' } as const;
 
-type Device = { id: string; agency_id: string | null; account_id?: string; kind: 'web' | 'fcm' | 'apns'; address: string; p256dh: string; auth: string; topic: string | null; hide: boolean; lang: string; base?: string };
-export type News = { /** what stands above it when the person hides the content */ name: string; title: string; body: string; /** for the app of the team: the screen. For customers: the page. */ go: string; acc?: string; tag?: string | null; ttl?: number; urgent?: boolean; badge?: number };
+type Device = { id: string; agency_id: string | null; account_id?: string; kind: 'web' | 'fcm' | 'apns'; address: string; p256dh: string; auth: string; topic: string | null; hide: boolean; lang: string; base?: string; can_ring?: boolean; session_id?: string };
+export type News = { /** what stands above it when the person hides the content */ name: string; title: string; body: string; /** for the app of the team: the screen. For customers: the page. */ go: string; acc?: string; tag?: string | null; ttl?: number; urgent?: boolean; badge?: number; /** who calls */ who?: { name: string; phone?: string | null } };
 /** The app ID of the client app of one sub-account. It comes from the one of the agency, so nobody has to think of it. */
 export const clientAppId = (id: string, account: string) => `${id}.c${account.replace(/-/g, '').slice(0, 10)}`;
 
@@ -23,7 +23,7 @@ async function toDevice(d: Device, n: News, keys: (kind: 'fcm' | 'apns') => Prom
   const w = (s: string) => t(d.lang, s), title = d.hide ? n.name : w(n.title), body = d.hide ? w('You have something new. Open the app to read it.') : n.body.slice(0, 300), ttl = n.ttl ?? 86_400, urgent = !!n.urgent;
   const url = d.base !== undefined ? `${d.base}/${n.go}` : `/?acc=${n.acc || ''}#${n.go}`;
   if (d.kind === 'web') return await sendWeb(d, { t: title, b: body, u: url, g: n.tag || undefined, n: n.badge, x: urgent || undefined, l: d.lang }, { ttl, urgent });
-  const k = await keys(d.kind); if (!k) return { ok: false, why: 'The keys for the app from the store are missing' }; const m: Note = { title, body, go: url, tag: n.tag, ttl, urgent, badge: n.badge };
+  const k = await keys(d.kind); if (!k) return { ok: false, why: 'The keys for the app from the store are missing' }; const m: Note = { title, body, go: url, tag: n.tag, ttl, urgent, badge: n.badge, ...(n.who && d.can_ring ? { ring: d.hide ? { name: n.name, number: '' } : { name: n.who.name, number: n.who.phone || '' } } : {}) };
   return d.kind === 'fcm' ? await sendFcm(k, d.address, m) : await sendApns(k, d.topic || '', d.address, m);
 }
 const keyBox = (agency: string) => { const m = new Map<string, Promise<any>>(); return (k: 'fcm' | 'apns') => { let p = m.get(k); if (!p) m.set(k, p = keysOf(agency, k)); return p } };
@@ -67,11 +67,15 @@ export async function push() {
     } catch (e) { console.error('push:', (e as Error).message) }
   }
 }
+/** Who of them wants to hear of a call at this hour. */
+export const wants = async (q: Q, a: At, users: string[]) => { const zone = (await q.one('select timezone from accounts where id = $1', [a.account]))!.timezone, l: string[] = []; for (const u of users) { const p = await q.one(`select push from notice_prefs where user_id = $1 and kind = 'call.ringing'`, [u]), my = (await q.one('select doc from rp_mine where user_id = $1', [u]))?.doc || {}; if (p?.push !== false && !quietNow({ quiet: !!my.quiet, from: my.from || '20:00', to: my.to || '08:00' }, clock(zone))) l.push(u) } return l };
 /** Somebody is calling right now. This does not wait for the background program, and it also comes in quiet hours only when the person wants it. */
-export async function ringing(a: At, users: string[], who: { name: string; phone?: string | null; call: string }) {
+export async function ringing(a: At, users: string[], who: { name: string; phone?: string | null; call: string; /** a call that Twilio does not bring to the phone app itself */ other?: boolean }) {
   if (!users.length) return 0; let n = 0; const has = await tx(AUTH, q => q.all('select distinct user_id from mb_devices where user_id = any($1::uuid[]) and agency_id = $2 and is_on', [users, a.agency])); if (!has.length) return 0;
-  const ok = await tx({ scope: 'account', ...a }, async q => { const zone = (await q.one('select timezone from accounts where id = $1', [a.account]))!.timezone, l: string[] = []; for (const { user_id: u } of has) { const p = await q.one(`select push from notice_prefs where user_id = $1 and kind = 'call.ringing'`, [u]), my = (await q.one('select doc from rp_mine where user_id = $1', [u]))?.doc || {}; if (p?.push !== false && !quietNow({ quiet: !!my.quiet, from: my.from || '20:00', to: my.to || '08:00' }, clock(zone))) l.push(u) } return l });
-  await Promise.all(ok.map(async u => { const { l, name } = await tx(AUTH, async q => ({ l: await devicesOf(q, u, a.agency), name: await nameOf(q, a.agency) })); n += (await spread('mb_devices', l, a.agency, { name, title: 'Incoming call', body: [who.name, who.phone].filter((x, i, y) => x && y.indexOf(x) === i).join(', '), go: 'calls', acc: a.account, tag: 'call:' + who.call, ttl: 30, urgent: true })).ok })); return n;
+  const ok = await tx({ scope: 'account', ...a }, q => wants(q, a, has.map(h => h.user_id)));
+  await Promise.all(ok.map(async u => { const { l, name, own } = await tx(AUTH, async q => ({ l: await devicesOf(q, u, a.agency), name: await nameOf(q, a.agency), own: who.other ? [] : (await q.all('select session_id from nt_rings where user_id = $1 and account_id = $2 and ok_at is not null', [u, a.account])).map(x => x.session_id) }));
+    // A phone with its own line at Twilio rings by itself.
+    n += (await spread('mb_devices', l.filter(d => !own.includes(d.session_id) || d.kind === 'web'), a.agency, { who, name, title: 'Incoming call', body: [who.name, who.phone].filter((x, i, y) => x && y.indexOf(x) === i).join(', '), go: 'calls', acc: a.account, tag: 'call:' + who.call, ttl: 30, urgent: true })).ok })); return n;
 }
 /** The same without waiting: the caller must hear it ring at once. */
 export const ringPhones = (...a: Parameters<typeof ringing>) => void ringing(...a).catch(e => console.error('push:', e.message));

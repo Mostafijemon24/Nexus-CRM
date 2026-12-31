@@ -200,7 +200,7 @@ export async function refund(at: At, id: string, o: { amount?: number | null; re
   });
   try {
     let pid: string | null = null;
-    if (x.d?.kind === 'Stripe') { const key = secretOf(x.d).key, pi = await intentOf(key, x.p.provider_id); if (!pi) throw new PayError('Stripe does not know this payment', 404); pid = (await stripe(key, 'POST', '/refunds', { payment_intent: pi, amount: toStripe(x.n, x.p.currency), metadata: { refund: x.r } }, x.r)).id }
+    if (x.d?.kind === 'Stripe') { const key = secretOf(x.d).key, pi = await intentOf(key, x.p.provider_id); if (!pi) throw new PayError('Stripe does not know this payment', 404); if (/^Interac\b/.test(x.p.method || '')) throw new PayError('Money from an Interac card can go back only while the card is held to the reader. Open the payment under Transactions and choose Give back on the reader.', 409); pid = (await stripe(key, 'POST', '/refunds', { payment_intent: pi, amount: toStripe(x.n, x.p.currency), metadata: { refund: x.r } }, x.r)).id }
     if (x.d?.kind === 'PayPal') { const r = await paypal(paypalOf(x.d), 'POST', `/v2/payments/captures/${x.p.provider_id}/refund`, { amount: amountOf(x.n, x.p.currency) }, x.r); if (['FAILED', 'CANCELLED'].includes(r.status)) throw new PayError('PayPal could not give the money back', 422); pid = r.id }
     await tx(acc(at), async q => { await q.all(`update refunds set status = 'Done', provider_id = $2 where id = $1`, [x.r, pid]); if (x.p.provider === 'Gift card') await q.all(`update gift_cards set balance = least(value, balance + $2) where id = (select gift_id from orders where id = $1)`, [x.p.order_id, x.n]) });
   } catch (e: any) {
