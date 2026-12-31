@@ -27,10 +27,10 @@ import chat from './routes/chat.ts';
 import money from './routes/money.ts';
 import billing from './routes/billing.ts';
 import pay from './routes/pay.ts';
-import open, { clientSite, isOpen } from './routes/public.ts';
+import open, { clientSite, isOpen, OPEN } from './routes/public.ts';
 import connections from './routes/connections.ts';
 import './mods/index.ts';
-import { FRAMES, ROUTES } from './registry.ts';
+import { EARLY, FRAMES, ROUTES } from './registry.ts';
 
 const WEB = fileURLToPath(new URL('../web/', import.meta.url));
 const CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://eventgw.twilio.com wss://voice-js.roaming.twilio.com https://media.twiliocdn.com https://sdk.twilio.com; media-src 'self' mediastream: blob: https://media.twiliocdn.com https://sdk.twilio.com; form-action 'self'; base-uri 'none'; frame-src 'self' https://www.youtube-nocookie.com https://player.vimeo.com; manifest-src 'self'; worker-src 'self'; frame-ancestors 'none'";
@@ -44,7 +44,7 @@ export async function build() {
     // Clients put the booking page inside their own website. Nothing else of the CRM may be shown inside another site.
     if (/^\/book\/[^/]+$/.test(r.url.split('?')[0]!) || FRAMES.some(f => f.test(r.url.split('?')[0]!))) p.header('content-security-policy', CSP.replace("frame-ancestors 'none'", 'frame-ancestors *')).removeHeader('x-frame-options');
     // A client's own web address shows that client's pages. The CRM itself is not reachable there.
-    const host = hostOf(r); if (host !== baseHost && !host.endsWith('.' + baseHost) && !/^\/(internal|hooks|healthz)/.test(r.url)) { const s = (r as any).site = await findSite(host); if (s?.kind === 'pages' && !isOpen(r.url.split('?')[0]!)) return await clientSite(r, p, s) }
+    const host = hostOf(r); if (host !== baseHost && !host.endsWith('.' + baseHost) && !/^\/(internal|hooks|healthz)/.test(r.url)) { const s = (r as any).site = await findSite(host); const path = r.url.split('?')[0]!; if (s?.kind === 'pages' && !OPEN.test(path)) { if (!isOpen(path)) return await clientSite(r, p, s); if (s.account) for (const f of EARLY) if (await f(r, p, { agency: s.agency.id, account: s.account }, decodeURIComponent(path))) return p } }
     // A page at the address that an agency had before leads to the new one.
     if (r.method === 'GET' && host.endsWith('.' + baseHost) && /text\/html/.test(String(r.headers.accept))) { const s = (r as any).site = await findSite(host) || undefined; if (s?.kind === 'agency' && `${s.agency.slug}.${baseHost}` !== host) return p.redirect(urlFor(agencyHost(s.agency)) + r.url) }
     if (!r.url.startsWith('/api/')) return; p.header('cache-control', 'no-store');

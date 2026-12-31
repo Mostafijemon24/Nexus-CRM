@@ -8,6 +8,7 @@ import { ask, type Block } from './client.ts';
 import { person } from './jobs.ts';
 import { knowledge, search } from './know.ts';
 import { NAMES } from './agent.ts';
+import { voiceOf } from '../sites/brands.ts';
 
 const obj = (p: Record<string, object>) => ({ type: 'object', properties: p, required: Object.keys(p), additionalProperties: false }), S = (description = '') => ({ type: 'string', ...(description ? { description } : {}) }), B = (description = '') => ({ type: 'boolean', ...(description ? { description } : {}) }), L = (items: object, description = '') => ({ type: 'array', items, ...(description ? { description } : {}) }), E = (...e: string[]) => ({ type: 'string', enum: e });
 export type Pic = { type: string; data: string } | null;
@@ -15,7 +16,7 @@ type Who = { user: string; lang: string };
 const HONEST = 'Never invent facts about the business: no opinions of customers, numbers, prices, names of people, phone numbers or addresses that you were not given. Where something like that is needed, write a clear example that says it must be replaced, for example "Your price here".';
 /** What is known about the business, so that texts fit. */
 export async function business(q: Q, at: At, about: string) {
-  const h = await homeOf(q, at), k = await knowledge(q, { all: true }), p = h.profile; return { h, text: [`Name: ${h.name}`, p.industry && `Trade: ${p.industry}`, p.phone && `Phone: ${p.phone}`, p.email && `Email: ${p.email}`, p.address && `Address: ${p.address}`, p.website && `Website: ${p.website}`, k.text === '' ? '' : `What the business has written down:\n${k.text ?? (await search(q, k.ids, about, 8)).map(x => `### ${x.title}\n${x.body}`).join('\n\n')}`].filter(Boolean).join('\n') };
+  const h = await homeOf(q, at), k = await knowledge(q, { all: true }), voice = await voiceOf(q), p = h.profile; return { h, text: [`Name: ${h.name}`, p.industry && `Trade: ${p.industry}`, p.phone && `Phone: ${p.phone}`, p.email && `Email: ${p.email}`, p.address && `Address: ${p.address}`, p.website && `Website: ${p.website}`, voice && `How the business sounds:\n${voice}`, k.text === '' ? '' : `What the business has written down:\n${k.text ?? (await search(q, k.ids, about, 8)).map(x => `### ${x.title}\n${x.body}`).join('\n\n')}`].filter(Boolean).join('\n') };
 }
 export type Biz = Awaited<ReturnType<typeof business>>;
 const words = (b: Biz, w: Who, text: string) => `<business>\n${b.text}\n</business>\n\nWrite in the language of the request; when it is not clear, in ${NAMES[b.h.lang] || 'English'}.\n\nThe request:\n${text}`, content = (text: string, pic: Pic) => [...(pic ? [{ type: 'image', source: { type: 'base64', media_type: pic.type, data: pic.data } }] : []), { type: 'text', text }] as any;
