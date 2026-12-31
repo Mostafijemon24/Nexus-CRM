@@ -1,5 +1,5 @@
 // WhatsApp, Messenger and Instagram in campaigns and automations.
-const MFNET={WhatsApp:'WhatsApp',Facebook:'Messenger',Instagram:'Instagram'},mfCh=c=>({SMS:'Text message',Chat:'Website chat',TikTok:'TikTok',...MFNET})[c]||c||'Any channel';
+const MFNET={WhatsApp:'WhatsApp',Facebook:'Messenger',Instagram:'Instagram'},mfCh=c=>({SMS:'Text message',Chat:'Website chat',TikTok:'TikTok',...MFNET})[c]||esc(c||'Any channel');
 const mfC=()=>D.net||D.wa||{},mfTpls=()=>mfC().templates||[],mfTpl=i=>mfTpls().find(t=>t.id===i),mfTplName=i=>{const t=mfTpl(i);return t?u(t.name):i?'<span>No longer there</span>':'<span>No template chosen</span>'};
 /** Says so when a channel is not connected. The step is left out until it is. */
 const mfNo=k=>{const w=k==='WhatsApp',on=D.net?D.net[{WhatsApp:'wa',Facebook:'fb',Instagram:'ig'}[k]]:D.wa?.on;return on===false?note(`<p>${w?'WhatsApp is not connected yet, so nothing can be sent.':k==='Facebook'?'Messenger is not connected yet, so nothing can be sent.':'Instagram is not connected yet, so nothing can be sent.'}</p>${isAdmin()?btn(w?'Connect WhatsApp':'Connect Facebook and Instagram',{v:'s',go:w?'set-whatsapp':'set-social'}):''}`,'warn'):''};

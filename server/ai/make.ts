@@ -4,7 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { type Q } from '../db.ts';
 import { homeOf, type At } from '../fill.ts';
 import { actions, CLOCK, STARTS, type Doc } from '../flows.ts';
-import { isId } from '../http.ts';
+import { isId, own } from '../http.ts';
 import { ask, type Block } from './client.ts';
 import { person } from './jobs.ts';
 import { knowledge, search } from './know.ts';
@@ -51,7 +51,7 @@ export async function flow(q: <T>(f: (q: Q) => Promise<T>) => Promise<T>, at: At
     used.add(x.id); const o: any = { id: uid(), t: x.kind, ...read(x.settings) }; if (o.t === 'if') { o.rows = [{ f: o.field || '', op: o.op || 'is', v: o.value || '' }]; delete o.field; delete o.op; delete o.value } if (o.t === 'owner') o.who = (o.who || []).slice(0, 5); if (o.t === 'task') { o.who = o.who?.[0] || ''; if (o.days === undefined) o.days = 0 } if (o.t === 'wait') { o.k ||= 'time'; o.n ||= 1; o.u ||= 'days'; if (o.k === 'date') { o.field ||= 'appointment'; o.side ||= 'before' } }
     if (['if', 'split', 'ai_if', 'wa_window'].includes(o.t) || (o.t === 'wait' && o.k === 'event')) { o.yes = below(x.id, 'yes', deep + 1); o.no = below(x.id, 'no', deep + 1) } return o;
   });
-  const draft: Doc = { trig: (j.starts || []).slice(0, 8).filter((s: any) => STARTS[s.kind] || CLOCK.has(s.kind)).map((s: any) => ({ id: uid(), t: s.kind, ...read(s.settings) })), nodes: below('', 'main').filter(n => actions().includes(n.t)), set: {} } as any;
+  const draft: Doc = { trig: (j.starts || []).slice(0, 8).filter((s: any) => own(STARTS, s.kind) || CLOCK.has(s.kind)).map((s: any) => ({ id: uid(), t: s.kind, ...read(s.settings) })), nodes: below('', 'main').filter(n => actions().includes(n.t)), set: {} } as any;
   return { name: String(j.name).slice(0, 120), about: String(j.about).slice(0, 600), open: (j.open || []).slice(0, 10).map((x: any) => String(x).slice(0, 300)), draft, cost: a.cost };
 }
 

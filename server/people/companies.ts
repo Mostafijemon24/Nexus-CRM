@@ -3,7 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import { csvCell } from '../csv.ts';
 import { at, crud, type Acc } from '../crud.ts';
 import { tx, type Q } from '../db.ts';
-import { account, audit, email, fail, id, isId, maybe, text } from '../http.ts';
+import { account, audit, email, fail, id, isId, maybe, own, text } from '../http.ts';
 import { personOf, PEOPLE } from '../routes/deals.ts';
 
 /** A person who only sees their own contacts sees the companies they look after and those of their contacts. */
@@ -30,7 +30,7 @@ export default async function (app: FastifyInstance) {
     for (const s of String(z.q || '').toLowerCase().slice(0, 100).split(/\s+/).filter(Boolean).slice(0, 5)) add(`lower(concat_ws(' ', x.name, x.industry, x.city, x.website, x.email)) like ?`, `%${s.replace(/[\\%_]/g, '\\$&')}%`);
     if (z.industry) add('x.industry = ?', String(z.industry)); if (isId(z.owner)) add('x.owner_id = ?', z.owner);
     return await tx(c.scope, async q => ({
-      rows: await q.all(`select x.*, u.name as owner, (select count(*)::int from contacts k where k.company_id = x.id and k.deleted_at is null and ($1::uuid is null or k.owner_id = $1)) as people, ${VALUE('and ($1::uuid is null or d.owner_id = $1)')} as value from companies x left join users u on u.id = x.owner_id where ${w.join(' and ')} order by ${sorts[z.sort] || sorts.name}, x.id limit 50 offset ${off}`, v),
+      rows: await q.all(`select x.*, u.name as owner, (select count(*)::int from contacts k where k.company_id = x.id and k.deleted_at is null and ($1::uuid is null or k.owner_id = $1)) as people, ${VALUE('and ($1::uuid is null or d.owner_id = $1)')} as value from companies x left join users u on u.id = x.owner_id where ${w.join(' and ')} order by ${own(sorts, z.sort) || sorts.name}, x.id limit 50 offset ${off}`, v),
       total: (await q.one(`select count(*)::int n from companies x where ${w.join(' and ')}`, v))!.n,
       ...(off ? {} : { people: await q.all(PEOPLE), industries: (await q.all('select distinct industry i from companies where industry is not null order by 1 limit 200')).map(x => x.i), loose: (await q.one(`select count(distinct lower(btrim(company)))::int n from contacts where company_id is null and company is not null and deleted_at is null and ($1::uuid is null or owner_id = $1)`, [mine(c)]))!.n }),
     }));

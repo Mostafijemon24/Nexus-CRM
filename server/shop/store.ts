@@ -4,7 +4,7 @@ import { config } from '../config.ts';
 import { tx, type Q } from '../db.ts';
 import { draw } from '../draw.ts';
 import { homeOf, type At, type Home } from '../fill.ts';
-import { fail, Fail, isId, limit, maybe, text } from '../http.ts';
+import { fail, Fail, isId, limit, maybe, own, text } from '../http.ts';
 import { desks, waysFor } from '../pay/desk.ts';
 import { conf, currencyOf, day, isSub, makeOrder, payOrder, quote, type Item } from '../pay/money.ts';
 import { sumRows, sumsHtml } from '../pay/pages.ts';
@@ -58,7 +58,7 @@ const priceOf = (v: View, p: any) => `<span class="so-price">${p.low !== p.high 
 const card = (v: View, p: any) => `<li><a href="${v.root}/p/${esc(p.key)}">${p.pictures[0] ? `<img src="${esc(p.pictures[0])}" alt="" loading="lazy">` : nopic(p.name)}<b>${esc(p.name)}</b>${v.x.row.reviews && p.reviews ? `<span class="so-r">${stars(v.w, p.rating)} <small>${p.reviews}</small></span>` : ''}${priceOf(v, p)}${p.there ? '' : `<span class="st no">${esc(v.w('Sold out'))}</span>`}</a></li>`;
 
 async function list(v: View, r: FastifyRequest, col: any | null) {
-  const z = r.query as any, s = String(z.q || '').trim().slice(0, 80), sort = SORT[z.sort] ? z.sort : 'new', n = Math.min(200, Math.max(1, Number(z.page) || 1)), N = 24, there = z.there === '1', { q, w } = v, max = draw.mread(z.max, v.c);
+  const z = r.query as any, s = String(z.q || '').trim().slice(0, 80), sort = own(SORT, z.sort) ? z.sort : 'new', n = Math.min(200, Math.max(1, Number(z.page) || 1)), N = 24, there = z.there === '1', { q, w } = v, max = draw.mread(z.max, v.c);
   const a: unknown[] = args(v.x.row, v.c), c = [IN], add = (sql: string, x: unknown) => { a.push(x); c.push(sql.replaceAll('?', '$' + a.length)) }; if (col) add('exists (select 1 from sh_in_collection i where i.product_id = p.id and i.collection_id = ?)', col.id);
   for (const x of s.toLowerCase().split(/\s+/).filter(Boolean).slice(0, 5)) add(`lower(p.name || ' ' || coalesce(p.about, '') || ' ' || coalesce(p.sku, '')) like ?`, `%${x.replace(/[\\%_]/g, '\\$&')}%`); if (max) add('coalesce(v.low, p.price) <= ?', max); if (there) c.push('case when v.n > 0 then v.left_ else p.stock is null or p.stock > 0 end');
   const W = c.join(' and '), total = (await q.one(`select count(*)::int as n from ${FROM} where ${W}`, a))!.n as number, rows = await q.all(`select ${CARD} from ${FROM} where ${W} order by ${SORT[sort]} limit ${N} offset ${(n - 1) * N}`, a);

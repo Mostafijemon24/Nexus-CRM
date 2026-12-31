@@ -16,8 +16,10 @@ type Acc = Awaited<ReturnType<typeof account>>;
 const at = (c: Acc) => ({ agency: c.agency.id, account: c.account.id });
 /** Whoever may see all contacts of an account may also build for it. */
 export const maker = async (r: FastifyRequest) => { const c = await account(r); return c.onlyMine ? fail(403, 'You do not have access to this') : c };
+/** The names of blocks and steps become attributes in the editors, so they hold no signs that end one. */
+const oddId = (v: any) => { const l = [v]; while (l.length) { const x = l.pop(); for (const k in x) { const y = x[k]; if (y && typeof y === 'object') l.push(y); else if (k === 'id' && typeof y === 'string' && /[<>"'`&\s]/.test(y)) return true } } return false };
 /** Keeps drafts honest about their size and shape. What is in them is checked again each time it is drawn. */
-export const doc = (v: any, parts: string[], max = 3e6) => { if (!v || typeof v !== 'object' || Array.isArray(v) || JSON.stringify(v).length > max) return fail(400, 'This is too large to save. Put fewer pictures in it.'); for (const k of parts) if (!Array.isArray(v[k])) fail(400, 'This request is not complete'); return v };
+export const doc = (v: any, parts: string[], max = 3e6) => { if (!v || typeof v !== 'object' || Array.isArray(v) || JSON.stringify(v).length > max) return fail(400, 'This is too large to save. Put fewer pictures in it.'); for (const k of parts) if (!Array.isArray(v[k])) fail(400, 'This request is not complete'); if (oddId(v)) fail(400, 'This request is not complete'); return v };
 export const slugOf = (s: unknown) => { const x = String(s || '').trim().toLowerCase(); return /^[a-z0-9]([a-z0-9-]{1,58}[a-z0-9])$/.test(x) ? x : fail(400, 'Use 3 to 60 letters, numbers or hyphens for the address', 'slug') };
 const fresh = (name: string) => `${name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'page'}-${token().replace(/[^a-z0-9]/gi, '').slice(0, 5).toLowerCase()}`;
 /** Saves only when nobody else saved in between, so two people never overwrite each other without knowing. */

@@ -70,6 +70,10 @@ export async function agency(r: FastifyRequest, staffToo = false) {
 }
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 export const isId = (s: unknown): s is string => typeof s === 'string' && UUID.test(s);
+/** JSON that is packed thousands of times breaks whatever walks through it. Nothing of ours is nearly this deep. */
+export const tooDeep = (v: unknown, max = 200) => { let l = [v]; for (let n = 0; l.length; n++) { if (n > max) return true; const next: unknown[] = []; for (const x of l) if (x && typeof x === 'object') for (const y of Object.values(x)) if (y && typeof y === 'object') next.push(y); l = next } return false };
+/** A word from a request as a key of one of our lists. Words that every object knows, like constructor, are not in it. */
+export const own = <T>(o: Record<string, T>, k: unknown): T | undefined => Object.hasOwn(o, String(k)) ? o[String(k)] : undefined;
 export const id = (s: unknown) => isId(s) ? s : fail(404, 'Not found');
 
 export async function account(r: FastifyRequest, need: 'any' | 'admin' = 'any') {

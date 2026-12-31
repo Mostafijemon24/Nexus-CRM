@@ -131,7 +131,7 @@ export async function sendWaiting(bulk = false) {
 export const closeCalls = () => tx(SYS, q => q.all(`update messages set status = case when status = 'In progress' then 'Answered' when is_out then 'No answer' else 'Missed' end where channel = 'Call' and ((status = 'Ringing' and at < now() - interval '15 minutes') or (status = 'In progress' and at < now() - interval '6 hours'))`));
 
 /** STOP and START, as phone companies ask for. Only when it is the whole message. */
-export const stopWord = (s: string) => { const w = s.trim().toUpperCase().replace(/[.!]+$/, ''); return ['STOP', 'STOPALL', 'UNSUBSCRIBE', 'CANCEL', 'END', 'QUIT', 'REVOKE', 'OPTOUT'].includes(w) ? 'stop' : ['START', 'UNSTOP'].includes(w) ? 'start' : null };
+export const stopWord = (s: string) => { if (s.length > 200) return null; const w = s.trim().toUpperCase().replace(/[.!]+$/, ''); return ['STOP', 'STOPALL', 'UNSUBSCRIBE', 'CANCEL', 'END', 'QUIT', 'REVOKE', 'OPTOUT'].includes(w) ? 'stop' : ['START', 'UNSTOP'].includes(w) ? 'start' : null };
 
 /** The same, with the words that this account added. */
-export const ownStop = async (q: Q, s: string) => stopWord(s) || ((await setOf(q)).rules.stop.some(w => w.toLowerCase() === s.trim().toLowerCase().replace(/[.!]+$/, '')) ? 'stop' : null);
+export const ownStop = async (q: Q, s: string) => stopWord(s) || ((await setOf(q)).rules.stop.some(w => s.length < 200 && w.toLowerCase() === s.trim().toLowerCase().replace(/[.!]+$/, '')) ? 'stop' : null);

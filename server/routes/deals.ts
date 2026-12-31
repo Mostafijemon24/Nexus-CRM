@@ -1,7 +1,7 @@
 // Pipelines with their stages, deals on the board and in a list, forecast.
 import type { FastifyInstance } from 'fastify';
 import { tx, type Q } from '../db.ts';
-import { account, audit, fail, id, isId, maybe, oneOf, text } from '../http.ts';
+import { account, audit, fail, id, isId, maybe, oneOf, text, own } from '../http.ts';
 import { csvCell } from '../csv.ts';
 import { t } from '../words.ts';
 import { gate } from '../selling/gate.ts';
@@ -69,7 +69,7 @@ export default async function (app: FastifyInstance) {
         // The first 100 of each stage. The list shows the rest.
         const rows = await q.all(`select * from (select ${SHOW}, row_number() over (partition by d.stage_id order by d.position, d.created_at desc) as row, (select count(*)::int from tasks t where t.deal_id = d.id and t.done_at is null) as tasks ${FROM} where ${f.w()}) x where row <= 100 order by row`, f.v); return { ...base, sums, rows };
       }
-      if (['Open', 'Won', 'Lost'].includes(z.status)) f.add('d.status = ?', z.status); const page = Math.min(Math.max(parseInt(z.page) || 1, 1), 2000), sort = ({ value: 'd.value desc', name: 'lower(d.name)', close: 'd.close_on nulls last' } as any)[z.sort] || 'd.created_at desc';
+      if (['Open', 'Won', 'Lost'].includes(z.status)) f.add('d.status = ?', z.status); const page = Math.min(Math.max(parseInt(z.page) || 1, 1), 2000), sort = own({ value: 'd.value desc', name: 'lower(d.name)', close: 'd.close_on nulls last' }, z.sort) || 'd.created_at desc';
       return { ...base, ...await q.one(`select count(*)::int as total, coalesce(sum(d.value), 0)::float8 as value ${FROM} where ${f.w()}`, f.v), page, rows: await q.all(`select ${SHOW}, s.name as stage, p.name as pipeline ${FROM} join stages s on s.id = d.stage_id join pipelines p on p.id = d.pipeline_id where ${f.w()} order by ${sort}, d.id limit 50 offset ${(page - 1) * 50}`, f.v) };
     });
   });

@@ -108,7 +108,7 @@ export const bookingToken = (at: At, id: string) => sign({ k: 'booking', g: at.a
 export const readToken = (s: string): { g: string; c: string; a: string } | null => { try { const x = unsign(s); return x?.k === 'booking' ? x : null } catch { return null } };
 
 /* iCalendar */
-const esc = (s: string) => s.replace(/[\\;,]/g, '\\$&').replace(/\r?\n/g, '\\n'), stamp = (d: Date) => d.toISOString().replace(/[-:]|\.\d+/g, '');
+const esc = (s: string) => s.replace(/[\\;,]/g, '\\$&').replace(/\r\n?|\n/g, '\\n'), stamp = (d: Date) => d.toISOString().replace(/[-:]|\.\d+/g, '');
 const fold = (s: string) => { const o: string[] = []; let l = ''; for (const c of s) { if (Buffer.byteLength(l + c) > 73) { o.push(l); l = ' ' } l += c } return [...o, l].join('\r\n') };
 export type IcsEvent = { id: string; title: string; starts: Date; ends: Date; place?: string | null; about?: string | null; url?: string; cancelled?: boolean };
 export const ics = (name: string, list: IcsEvent[]) => ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//CRM//Calendar//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'X-WR-CALNAME:' + esc(name), ...list.flatMap(e => ['BEGIN:VEVENT', 'UID:' + e.id + '@' + config.baseDomain.split(':')[0], 'DTSTAMP:' + stamp(new Date()), 'DTSTART:' + stamp(e.starts), 'DTEND:' + stamp(e.ends), 'SUMMARY:' + esc(e.title), ...(e.place ? ['LOCATION:' + esc(e.place)] : []), ...(e.about ? ['DESCRIPTION:' + esc(e.about)] : []), ...(e.url ? ['URL:' + e.url] : []), 'STATUS:' + (e.cancelled ? 'CANCELLED' : 'CONFIRMED'), 'END:VEVENT']), 'END:VCALENDAR'].map(fold).join('\r\n') + '\r\n';

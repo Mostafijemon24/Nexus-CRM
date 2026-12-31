@@ -1,5 +1,6 @@
 // Calendars of iCloud and of every other server that speaks CalDAV (RFC 4791, with RFC 5397 to find them and RFC 6578 to ask only for what is new).
 // The address of a server is typed in, so everything goes through call(), which refuses addresses inside our own network. The password only travels over https.
+import { within } from '../within.ts';
 import { call } from '../campaigns.ts';
 import { config } from '../config.ts';
 import { service, type Use } from '../connections.ts';
@@ -10,7 +11,8 @@ import { line, readIcs, timesOf } from './ics.ts';
 /* ---- XML with namespaces, as small as WebDAV needs it. No DTD, no entities from outside. ---- */
 export type X = { n: string; kids: X[]; text: string; a: Record<string, string> };
 const plain = (s: string) => s.replace(/&(?:#x([\da-f]+)|#(\d+)|(lt|gt|amp|quot|apos));/gi, (m, h, d, w) => { if (w) return ({ lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" } as any)[w.toLowerCase()]; const c = parseInt(h || d, h ? 16 : 10); return c > 0 && c < 0x110000 ? String.fromCodePoint(c) : m });
-export function readXml(s: string): X {
+export const readXml = (s: string): X => within(() => tree(s));
+function tree(s: string): X {
   const root: X = { n: '', kids: [], text: '', a: {} }, open: { x: X; ns: Record<string, string>; tag: string }[] = [{ x: root, ns: { xml: 'xml' }, tag: '' }], re = /<!\[CDATA\[([\s\S]*?)\]\]>|<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<!DOCTYPE[^>]*>|<\/([^\s>]+)\s*>|<([^\s/>]+)((?:\s+[^\s=>]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>|([^<]+)/g; let m;
   while ((m = re.exec(s))) {
     const top = open.at(-1)!; if (m[1] !== undefined) top.x.text += m[1]; else if (m[6] !== undefined) top.x.text += plain(m[6]); else if (m[2]) { if (open.length > 1 && top.tag === m[2]) open.pop(); else throw new OutError('The calendar server sent an answer that is not readable') }

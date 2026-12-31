@@ -65,6 +65,8 @@ export type Answer = { text: string; json: any; blocks: Block[]; stop: string; c
 
 /** A company that did not answer a moment ago is not asked first again for a minute, when there is a second choice. */
 const down = new Map<string, number>(), spot = (r: Route) => `${r.company}:${r.row.id}`;
+/** What somebody outside wrote goes to the AI between tags that say so. It must not be able to end them itself. */
+export const bare = (s: unknown) => String(s ?? '').replace(/<(?=\s*\/?\s*(knowledge|ticket|review|business|conversation|message|contact|person|results)\b)/gi, '‹');
 export async function ask(at: At, a: Ask): Promise<Answer> {
   let l = await tx({ scope: 'account', ...at }, async q => routes(await setup(q), a.feature, a.model)); if (a.only) l = l.filter(r => r.model === a.model).slice(0, 1); if (!l.length) throw new AiError('none', 'No AI key is connected yet');
   if (l[1] && (down.get(spot(l[0]!)) || 0) > Date.now()) l = [l[1]!, l[0]!]; let first: unknown;

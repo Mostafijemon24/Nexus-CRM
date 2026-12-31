@@ -11,7 +11,7 @@ import { sayAll } from './login/core.ts';
 import { danger } from './login/proof.ts';
 import login from './login/routes.ts';
 import { notice } from './pages.ts';
-import { agencyHost, Fail, findSite, hostOf, site } from './http.ts';
+import { agencyHost, Fail, fail, findSite, hostOf, site, tooDeep } from './http.ts';
 import auth from './routes/auth.ts';
 import people from './routes/people.ts';
 import tenants from './routes/tenants.ts';
@@ -67,8 +67,10 @@ export async function build() {
     // The API for other programs takes a key and never looks at cookies, so it needs no such check.
     // Other subdomains count as the "same site" for cookies, so every change must come from exactly this address.
     if (r.method !== 'GET' && r.method !== 'HEAD' && !r.url.startsWith('/api/v1/')) { let from = ''; try { from = new URL(String(r.headers.origin)).host } catch {} if (from !== String(r.headers.host).toLowerCase() || r.headers['x-nexus'] !== '1') throw new Fail(403, 'This request was blocked') }
+    const z = r.query as any; if (Number(z?.offset) > 1e6) z.offset = '1000000';
     await site(r);
   });
+  app.addHook('preValidation', async r => { if (r.body && typeof r.body === 'object' && !Buffer.isBuffer(r.body) && tooDeep(r.body)) fail(400, 'This request is not complete') });
   app.addHook('onResponse', answered); app.addHook('onSend', seen); app.addHook('preHandler', danger); app.addHook('onSend', sayAll);
   app.setErrorHandler((e: any, r, p) => {
     if (e instanceof Fail) { if ((e as any).shield && !r.headers['x-nexus'] && /text\/html/.test(String(r.headers.accept))) return html(p, notice('en', 'One moment, please', e.message), e.status); if ((e as any).after) p.header('retry-after', String((e as any).after)); return p.status(e.status).send({ error: e.message, field: e.field, anyway: (e as any).anyway, shield: (e as any).shield, code: (e as any).code, ways: (e as any).ways }) }

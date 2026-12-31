@@ -1,9 +1,10 @@
 // Time of the team: a clock and entries by hand, weeks that an admin approves, and the way to an invoice.
+import { csvCell } from '../csv.ts';
 import type { FastifyInstance } from 'fastify';
 import type { Acc } from '../crud.ts';
 import { tx, type Q } from '../db.ts';
 import { homeOf, type At } from '../fill.ts';
-import { account, fail, id, isId, maybe } from '../http.ts';
+import { account, fail, id, isId, maybe, own as known } from '../http.ts';
 import { notify } from '../notify.ts';
 import { currencyOf, FIND_TAX, saveInvoice } from '../pay/money.ts';
 import { contactOf, PEOPLE } from '../routes/deals.ts';
@@ -20,7 +21,7 @@ export const SECS = `(case when x.running then least(86400, extract(epoch from n
 export const RATE = `coalesce(x.rate, p.rate, w.rate, $R)`;
 const JOIN = `from time_entries x left join projects p on p.id = x.project_id left join time_people w on w.user_id = x.user_id left join tasks t on t.id = x.task_id left join field_jobs j on j.id = x.job_id left join contacts k on k.id = coalesce(x.contact_id, p.contact_id, j.contact_id) left join users u on u.id = x.user_id left join invoices i on i.id = x.invoice_id`;
 const FREE = `(x.invoice_id is null or i.status = 'Void')`;
-const csv = (l: unknown[][]) => '\ufeff' + l.map(r => r.map(v => { let s = String(v ?? ''); if (/^[=+\-@\t]/.test(s) && !/^-?\d+(\.\d+)?$/.test(s)) s = "'" + s; return /[",\n;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s }).join(',')).join('\r\n');
+const csv = (l: unknown[][]) => '\ufeff' + l.map(r => r.map(csvCell).join(',')).join('\r\n');
 /** Nobody changes a week that was approved. */
 async function open(q: Q, user: string | null, d: string) { await q.all('select pg_advisory_xact_lock(hashtext($1))', [`week:${user}:${monday(d)}`]); if (await q.one(`select 1 from time_weeks where user_id = $1 and week = $2 and status = 'Approved'`, [user, monday(d)])) fail(409, 'This week is approved and can no longer be changed') }
 export async function where(q: Q, c: Acc, b: any) {
@@ -55,7 +56,7 @@ export async function timeRoutes(app: FastifyInstance) {
   app.put(T + '/:id', async r => { const c = await account(r); await tx(c.scope, async q => { const x = await own(q, c, id((r.params as any).id)); if (x.running) fail(409, 'Stop the clock first'); const v = await read(q, c, r.body); await open(q, x.user_id, v.day); await q.all('update time_entries set day = $2, seconds = $3, note = $4, billable = $5, rate = $6, project_id = $7, task_id = $8, job_id = $9, contact_id = $10, invoice_id = null where id = $1', [x.id, v.day, v.secs, v.note, v.billable, v.rate, v.project, v.task, v.job, v.contact]) }); return {} });
   app.delete(T + '/:id', async r => { const c = await account(r); await tx(c.scope, async q => { const x = await own(q, c, id((r.params as any).id)); await q.all('delete from time_entries where id = $1', [x.id]) }); return {} });
   /** Approve, send back or open again. For one person or several. */
-  app.post(T + '/week', async r => { const c = await account(r, 'admin'), b = r.body as any, w = monday(day(b.week, 'week')), l = (Array.isArray(b.users) ? b.users : [b.user]).filter(isId).slice(0, 200), to = ({ approve: 'Approved', back: 'Sent back', open: 'Pending' } as Record<string, string>)[b.do] || fail(400, 'Choose what to do'); if (!l.length) fail(400, 'Choose somebody from the team'); return await tx(c.scope, async q => { let n = 0; for (const u of l) {
+  app.post(T + '/week', async r => { const c = await account(r, 'admin'), b = r.body as any, w = monday(day(b.week, 'week')), l = (Array.isArray(b.users) ? b.users : [b.user]).filter(isId).slice(0, 200), to = known({ approve: 'Approved', back: 'Sent back', open: 'Pending' }, b.do) || fail(400, 'Choose what to do'); if (!l.length) fail(400, 'Choose somebody from the team'); return await tx(c.scope, async q => { let n = 0; for (const u of l) {
     await q.all('select pg_advisory_xact_lock(hashtext($1))', [`week:${u}:${w}`]); if (to === 'Approved' && await q.one('select 1 from time_entries where user_id = $1 and running and day between $2 and $2::date + 6', [u, w])) { if (l.length === 1) fail(409, 'The clock of this person is still running'); continue } if (!await q.one('select 1 from time_entries where user_id = $1 and day between $2 and $2::date + 6', [u, w])) { if (l.length === 1) fail(409, 'There are no hours in this week'); continue }
     await q.all('insert into time_weeks (agency_id, account_id, user_id, week, status, note, by_name) values ($1, $2, $3, $4, $5, $6, $7) on conflict (account_id, user_id, week) do update set status = excluded.status, note = excluded.note, by_name = excluded.by_name, at = now()', [c.agency.id, c.account.id, u, w, to, maybe(b.note, 'note', 500), c.me.name]); n++; if (to !== 'Pending') await notify(q, at(c), { kind: 'time.week', title: to === 'Approved' ? 'Your timesheet was approved' : 'Your timesheet came back to you', text: [w, b.note].filter(Boolean).join(': '), go: 'timesheets', to: [u], but: c.me.id }) } await log(q, r, c, `Timesheets: ${to}`, `${w} (${n})`); return { n } }) });
   app.put(T + '/people/:id', async r => { const c = await account(r, 'admin'), b = r.body as any, u = id((r.params as any).id), n = Number(b.hours); if (!(n >= 0 && n <= 168)) fail(400, 'Enter a number', 'hours'); await tx(c.scope, async q => { if (!await q.one('select 1 from memberships where user_id = $1', [u])) fail(404, 'Not found'); await q.all('insert into time_people (agency_id, account_id, user_id, hours, rate) values ($1, $2, $3, $4, $5) on conflict (account_id, user_id) do update set hours = excluded.hours, rate = excluded.rate', [c.agency.id, c.account.id, u, n, b.rate === null || b.rate === undefined || b.rate === '' ? null : whole(b.rate, 0, 1e12, 0)]) }); return {} });

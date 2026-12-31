@@ -2,7 +2,7 @@
 // Everything is stored first and worked off a moment later, so Meta gets its answer at once and nothing is lost when the server stops.
 import { agentOn, heard } from '../ai/chat.ts';
 import { tx, type Q } from '../db.ts';
-import { out } from '../out.ts';
+import { fetchFrom } from '../campaigns.ts';
 import { answerWord } from '../rules.ts';
 import { ownStop, receive, stepBack, touch, type At, type Channel, type NewFile } from '../talk.ts';
 import { e164, spellings } from '../twilio.ts';
@@ -68,12 +68,12 @@ async function before(scope: any, n: News): Promise<Got> {
   if (ASK[n.what]) return ASK[n.what]!(scope, n); const g: Got = { files: [], lost: [] };
   if (n.what === 'wa' || n.what === 'wa_echo' || n.what === 'wa_oldfile') {
     const m = n.body.m, k = ['image', 'video', 'audio', 'document', 'sticker'].find(t => m[t]?.id), x = k && m[k]; if (!x) return g; const { token } = await tx(scope, q => waToken(q)), a = await graph(token, String(x.id)).catch(e => { if (e.again) throw e; return null });
-    if (!a?.url || Number(a.file_size) > MOST) { g.lost.push(a ? 'too big' : k!); return g } const r = await out(a.url, { headers: { authorization: 'Bearer ' + token }, ms: 90_000 }); if (!r.ok) throw metaError({ message: 'The file could not be fetched', is_transient: true }, r.status);
+    if (!a?.url || Number(a.file_size) > MOST) { g.lost.push(a ? 'too big' : k!); return g } const r = await fetchFrom(a.url, { headers: { authorization: 'Bearer ' + token }, ms: 90_000, max: MOST }).catch(e => { if (/too large/.test(e.message)) return null; throw metaError({ message: 'The file could not be fetched', is_transient: true }, 0) }); if (!r) { g.lost.push('too big'); return g } if (!r.ok) throw metaError({ message: 'The file could not be fetched', is_transient: true }, r.status);
     const type = String(x.mime_type || a.mime_type || 'application/octet-stream').split(';')[0]!; g.files.push({ name: x.filename || `${k}.${EXT[type] || type.split('/')[1] || 'bin'}`, type, data: r.data });
   }
   if (n.what === 'dm') {
     const { net, sender, message: m } = n.body as { net: Net; sender: any; message: any }, echo = m?.is_echo, theirs = String((echo ? n.body.recipient : sender)?.id || ''); let i = 0;
-    for (const a of m?.attachments || []) { const u = a.payload?.url, kind = String(a.type); if (!u || !/^https:/.test(u) || !['image', 'video', 'audio', 'file', 'sticker', 'story_mention', 'ig_reel', 'reel'].includes(kind) || g.files.length >= 10) continue; const r = await out(u, { ms: 60_000 }).catch(() => null), type = String(r?.headers.get('content-type') || '').split(';')[0] || 'application/octet-stream'; if (!r?.ok || r.data.length > MOST || type === 'text/html') { g.lost.push(kind); continue } g.files.push({ name: `${kind === 'file' ? decodeURIComponent(new URL(u).pathname.split('/').pop() || 'file').slice(-80) : `${kind}-${++i}.${EXT[type] || type.split('/')[1] || 'bin'}`}`, type, data: r.data }) }
+    for (const a of m?.attachments || []) { const u = a.payload?.url, kind = String(a.type); if (!u || !/^https:/.test(u) || !['image', 'video', 'audio', 'file', 'sticker', 'story_mention', 'ig_reel', 'reel'].includes(kind) || g.files.length >= 10) continue; const r = await fetchFrom(u, { ms: 60_000, max: MOST }).catch(() => null), type = r?.type || 'application/octet-stream'; if (!r?.ok || type === 'text/html') { g.lost.push(kind); continue } g.files.push({ name: `${kind === 'file' ? decodeURIComponent(new URL(u).pathname.split('/').pop() || 'file').slice(-80) : `${kind}-${++i}.${EXT[type] || type.split('/')[1] || 'bin'}`}`, type, data: r.data }) }
     if (theirs && !await tx(scope, q => q.one('select 1 from net_people where channel = $1 and theirs = $2 and name is not null', [net, theirs]))) { const p = await tx(scope, q => pageToken(q, net, n.ours)).catch(() => null), a = p && await graph(p.token, `${theirs}?fields=${net === 'Facebook' ? 'first_name,last_name' : 'name,username'}`).catch(() => null); if (a) { g.name = a.name || [a.first_name, a.last_name].filter(Boolean).join(' ') || null; g.username = a.username || null } }
   }
   if (n.what === 'lead' || n.what === 'comment') g.more = await (n.what === 'lead' ? leadCame : commented).ask?.(scope, n); return g;

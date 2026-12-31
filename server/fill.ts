@@ -14,7 +14,7 @@ import { who } from './people/who.ts';
 export type At = { agency: string; account: string };
 export type Values = Record<string, string>;
 const RTL = new Set(['ar', 'ur']), LOCALE: Record<string, string> = { en: 'en-GB', bn: 'bn-BD-u-nu-latn', ar: 'ar-u-nu-latn', ur: 'ur-u-nu-latn', hi: 'hi-u-nu-latn' };
-export const locale = (l: string) => LOCALE[l] || l, rtl = (l: string) => RTL.has(l);
+export const locale = (l: string) => Object.hasOwn(LOCALE, l) ? LOCALE[l]! : /^[a-z]{2,3}(-[\w-]+)?$/i.test(l) ? l : 'en-GB', rtl = (l: string) => RTL.has(l);
 export type Home = { base: string; name: string; timezone: string; profile: any; lang: string; calendars: { id: string; slug: string; name: string }[]; forms: Record<string, string>; links: { id: string; slug: string }[]; /** custom values and tracked links of the account */ own?: Values; tracked?: { code: string; key: string }[]; /** Where a chat on WhatsApp, Messenger or Instagram opens. */ chats?: { wa: string; fb: string; ig: string }; /** Logo, colours and fonts: the default brand board. */ look?: { c: string; hf: string; ff: string; logo: string; dark?: string; mark?: string } | null };
 /** What texts of one account have in common. Load it once when many are written. */
 export async function homeOf(q: Q, at: At): Promise<Home> {
@@ -42,12 +42,13 @@ export async function values(q: Q, at: At, contact: string, data: any = {}, home
   if (data.text) v.message = String(data.text); if (data.ai) v.ai = String(data.ai); return v;
 }
 const TOKEN = /\{\{\s*([\w.]+(?::[\w-]+)?)\s*(?:\|([^{}]*))?\}\}/g;
-export const merge = (s: string, v: Values) => String(s || '').replace(TOKEN, (_m, k, or) => v[k] || (or || '').trim());
+const at = (v: Values, k: string) => Object.hasOwn(v, k) ? v[k] || '' : '';
+export const merge = (s: string, v: Values) => String(s || '').replace(TOKEN, (_m, k, or) => at(v, k) || (or || '').trim());
 /** Parts of an email with a condition stand between two marks. The answers were worked out for this person when the message was made (mailOf, when). Without an answer the part stays out. */
 const PART = /<!--(px_[a-z0-9]+):([\w-]*)-->((?:(?!<!--px_)[\s\S])*?)<!--\/\1-->/g;
 const shown = (s: string, v: Values) => { for (let n = 0; n < 12 && s.includes('<!--px_'); n++) s = s.replace(PART, (_m, k, _c, x) => v[k] === '1' ? x : ''); return s };
 /** The same inside a finished page: values are escaped, and an address must be a real one. */
-export const mergeHtml = (s: string, v: Values) => shown(s, v).replace(/href="\{\{\s*([\w.]+(?::[\w-]+)?)\s*(?:\|[^{}"]*)?\}\}"/g, (_m, k) => `href="${/^(https?:|mailto:|tel:)/i.test(v[k] || '') ? esc(v[k]) : '#'}"`).replace(TOKEN, (_m, k, or) => esc(v[k] || (or || '').trim()));
+export const mergeHtml = (s: string, v: Values) => shown(s, v).replace(/href="\{\{\s*([\w.]+(?::[\w-]+)?)\s*(?:\|[^{}"]*)?\}\}"/g, (_m, k) => `href="${/^(https?:|mailto:|tel:)/i.test(at(v, k)) ? esc(at(v, k)).replace(/\{/g, '%7B') : '#'}"`).replace(TOKEN, (_m, k, or) => esc(at(v, k) || (or || '').trim()));
 /** Custom values and tracked links inside a page or form that everybody sees. Other names in braces stay as they are. */
 export function fillOwn<T>(x: T, h: Home): T {
   if (typeof x === 'string') return (x.includes('{{') ? x.replace(TOKEN, (m, k) => k.startsWith('link:') ? h.tracked?.some(l => 'link:' + l.code === k) ? `${h.base}/l/${k.slice(5)}` : m : h.own && k in h.own ? x.includes('<') ? esc(h.own[k]) : h.own[k]! : m) : x) as T;

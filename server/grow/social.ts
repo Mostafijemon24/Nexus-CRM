@@ -4,7 +4,7 @@ import { sha } from '../crypto.ts';
 import { parseCsv } from '../csv.ts';
 import { tx, type Q } from '../db.ts';
 import { homeOf } from '../fill.ts';
-import { account, audit, Fail, fail, id, isId, limit, maybe, oneOf, text } from '../http.ts';
+import { account, audit, Fail, fail, id, isId, limit, maybe, oneOf, own, text } from '../http.ts';
 import { notify } from '../notify.ts';
 import { OutError } from '../out.ts';
 import { ask, ready } from '../ai/client.ts';
@@ -105,7 +105,7 @@ const S = (description: string) => ({ type: 'string', description });
 export default async function (app: FastifyInstance) {
   const get = (q: Q, i: string) => q.one(`select ${SEE} from ${FROM} where p.id = $1 and p.deleted_at is null`, [i]);
   app.get(B, async r => { const c = await team(r), z = r.query as any; return await tx(c.scope, async q => {
-    const w = ['p.deleted_at is null'], v: unknown[] = [], add = (s: string, x: unknown) => { v.push(x); w.push(s.replace('?', '$' + v.length)) }; if (z.status) add('p.status = ?', z.status); if (NETS[z.network]) add('? = any(p.networks)', z.network); if (z.q) add('p.text ilike ?', `%${String(z.q).slice(0, 100).replace(/[\\%_]/g, '\\$&')}%`);
+    const w = ['p.deleted_at is null'], v: unknown[] = [], add = (s: string, x: unknown) => { v.push(x); w.push(s.replace('?', '$' + v.length)) }; if (z.status) add('p.status = ?', z.status); if (own(NETS, z.network)) add('? = any(p.networks)', z.network); if (z.q) add('p.text ilike ?', `%${String(z.q).slice(0, 100).replace(/[\\%_]/g, '\\$&')}%`);
     const month = /^\d{4}-\d\d$/.test(z.month) ? z.month + '-01' : null, off = Math.max(0, Math.floor(Number(z.offset)) || 0); if (month) { v.push(month); w.push(`(p.at at time zone a.timezone)::date between $${v.length}::date - 7 and $${v.length}::date + 38`) }
     const rows = await q.all(`select ${SEE} from ${FROM} where ${w.join(' and ')} order by ${month ? 'p.at' : 'p.at desc nulls first, p.created_at desc'} limit ${month ? 500 : 50} offset ${off}`, v), total = (await q.one(`select count(*)::int n from ${FROM} where ${w.join(' and ')}`, v))!.n;
     const s = (await q.one(`select (select count(*)::int from social_posts where status = 'Scheduled' and deleted_at is null) as scheduled, (select count(*)::int from social_posts where status = 'Needs approval' and deleted_at is null) as asking, (select count(*)::int from social_targets t where t.status = 'Published' and t.published_at >= date_trunc('month', now() at time zone $1) at time zone $1) as published, (select sum(coalesce((stats->>'reach')::bigint, (stats->>'views')::bigint)) from social_targets where status = 'Published' and published_at > now() - interval '30 days') as reach, (select count(*)::int from social_comments where not done) as comments`, [c.account.timezone]))!;

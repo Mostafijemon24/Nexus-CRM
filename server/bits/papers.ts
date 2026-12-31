@@ -3,7 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import { tx, type Q } from '../db.ts';
 import type { At } from '../fill.ts';
 import { certPage } from '../members/certs.ts';
-import { account, fail, id, limit } from '../http.ts';
+import { account, fail, id, limit, own } from '../http.ts';
 import { invoice } from '../pay/money.ts';
 import { invoicePage, lookOf, orderPage, paperPage } from '../pay/pages.ts';
 import { signersOf } from '../pay/papers.ts';
@@ -27,7 +27,7 @@ export const pdfs: Module['pdfs'] = {
 /** The team gets the same files. It does not count as seen by the customer. */
 export async function paperRoutes(app: FastifyInstance) {
   app.get('/api/accounts/:acc/money/pdf/:kind/:id', async (r, p) => {
-    const c = await account(r), z = r.params as any, T = ({ invoice: 'invoices', document: 'documents', order: 'orders' } as Record<string, string>)[z.kind]; if (!T) return fail(404, 'Not found'); if (!pdfOn()) return fail(409, 'PDF files are not set up on this server'); await limit('pdf:' + c.me.id, 60, 10);
+    const c = await account(r), z = r.params as any, T = own({ invoice: 'invoices', document: 'documents', order: 'orders' }, z.kind); if (!T) return fail(404, 'Not found'); if (!pdfOn()) return fail(409, 'PDF files are not set up on this server'); await limit('pdf:' + c.me.id, 60, 10);
     const at = { agency: c.agency.id, account: c.account.id }, s = await tx(c.scope, async q => await q.one(`select 1 from ${T} x where x.id = $1 and ($2::uuid is null or exists (select 1 from contacts k where k.id = x.contact_id and k.owner_id = $2))`, [id(z.id), c.onlyMine ? c.me.id : null]) ? await pdfs![z.kind]!(q, at, z.id) : null); if (!s) return fail(404, 'Not found');
     try { return await pdfReply(p, s) } catch (e) { if (e instanceof PdfError) return fail(503, e.message); throw e }
   });

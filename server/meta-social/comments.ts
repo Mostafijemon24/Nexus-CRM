@@ -5,9 +5,9 @@ import { business, reply } from '../ai/make.ts';
 import { crud, j } from '../crud.ts';
 import { tx, type Q } from '../db.ts';
 import { merge, values } from '../fill.ts';
-import { account, audit, fail, id, isId, limit, maybe, oneOf, text } from '../http.ts';
+import { account, audit, fail, id, isId, limit, maybe, oneOf, own, text } from '../http.ts';
 import { notify } from '../notify.ts';
-import { out } from '../out.ts';
+import { fetchFrom } from '../campaigns.ts';
 import { fits } from '../flows.ts';
 import { PEOPLE } from '../routes/deals.ts';
 import { channel, clean, secret, type At } from '../talk.ts';
@@ -173,7 +173,7 @@ export default async function (app: FastifyInstance) {
   const B = '/api/accounts/:acc/comments', mine = (c: any) => c.onlyMine ? c.me.id : null, mayPages = async (q: Q) => pagesOf(await channel(q, 'meta')).filter(p => p.on).map(p => ({ id: p.id, name: p.name, ig: p.ig, ig_name: p.ig_name, comments: p.comments !== false }));
   const count = async (q: Q, c: any) => (await q.one(`select count(*)::int as open from post_comments x where ${MINE} and not (x.done or x.is_out or x.gone or x.hidden)`, [mine(c)]))!.open as number;
   app.get(B, async r => {
-    const c = await account(r), z = r.query as any, v: unknown[] = [mine(c)], w = [MINE, 'not x.is_out', TABS[z.tab] || TABS.open!], add = (s: string, x: unknown) => { v.push(x); w.push(s.replaceAll('?', '$' + v.length)) };
+    const c = await account(r), z = r.query as any, v: unknown[] = [mine(c)], w = [MINE, 'not x.is_out', own(TABS, z.tab) || TABS.open!], add = (s: string, x: unknown) => { v.push(x); w.push(s.replaceAll('?', '$' + v.length)) };
     if (['Facebook', 'Instagram'].includes(z.net)) add('x.channel = ?', z.net); if (z.page) add('x.ours = ?', String(z.page).slice(0, 60)); if (z.post) add('x.post = ?', String(z.post).slice(0, 120)); if (z.own === 'me') add('x.owner_id = ?', c.me.id); if (String(z.q || '').trim()) add(`lower(x.name || ' ' || x.text) like ?`, `%${String(z.q).toLowerCase().trim().slice(0, 100).replace(/[\\%_]/g, '\\$&')}%`);
     if (z.before && isId(z.id) && !isNaN(Date.parse(z.before))) { v.push(z.before, z.id); w.push(`(date_trunc('milliseconds', x.at), x.id) < ($${v.length - 1}::timestamptz, $${v.length}::uuid)`) }
     return await tx(c.scope, async q => { const rows = await q.all(`select ${COL}, p.text as post_text, p.url as post_url, p.ad_name, p.id as post_id, p.pic is not null as post_pic ${FROM} left join net_posts p on p.ext_id = x.post where ${w.join(' and ')} order by date_trunc('milliseconds', x.at) desc, x.id desc limit 41`, v); return { rows: rows.slice(0, 40), more: rows.length > 40, open: await count(q, c), ...(z.before ? {} : { on: !!await channel(q, 'meta'), pages: await mayPages(q), people: await q.all(PEOPLE), posts: await q.all(`select p.ext_id, p.channel, left(p.text, 80) as text, p.ad is not null as ad, p.at from net_posts p where exists (select 1 from post_comments x where x.post = p.ext_id and not x.is_out) order by coalesce(p.at, p.seen_at) desc limit 50`), rules: (await q.one('select count(*) filter (where is_on)::int as n from comment_rules'))!.n }) } });
@@ -208,7 +208,7 @@ export default async function (app: FastifyInstance) {
   app.post(B + '/load', async r => { const c = await account(r), at = here(c); await limit('comments:' + at.account, 6, 10); let n = 0; const ch = await tx(c.scope, q => channel(q, 'meta')); if (!ch) return fail(409, 'Connect Facebook first'); for (const p of pagesOf(ch).filter(p => uses(p, 'comments')).slice(0, 10)) n += await pull(at, p.id); const now = (await tx(c.scope, q => channel(q, 'meta')))!, e = pagesOf(now).map(p => now.state['ce:' + p.id]).find(Boolean); return { n, error: e || null } });
   /** Pictures of Meta have addresses that change after some time. They are fetched here, so that the browser never talks to Meta. */
   app.get('/api/accounts/:acc/net-pic/:id', async (r, p) => {
-    const c = await account(r), x = await tx(c.scope, async q => { const o = await q.one('select * from net_posts where id = $1', [id((r.params as any).id)]); return o ? { o, t: await pageToken(q, o.channel, o.ours).catch(() => null) } : null }); if (!x?.o.pic) return fail(404, 'Not found'); const meta = (u: string) => /\.(fbcdn\.net|cdninstagram\.com)$/.test(new URL(u).hostname), load = async (u: string) => { if (!meta(u)) return null; const a = await out(u, { ms: 15_000 }).catch(() => null), type = String(a?.headers.get('content-type') || '').split(';')[0]!; return a?.ok && /^image\/(jpeg|png|webp|gif)$/.test(type) && a.data.length < 8e6 ? { data: a.data, type } : null };
+    const c = await account(r), x = await tx(c.scope, async q => { const o = await q.one('select * from net_posts where id = $1', [id((r.params as any).id)]); return o ? { o, t: await pageToken(q, o.channel, o.ours).catch(() => null) } : null }); if (!x?.o.pic) return fail(404, 'Not found'); const meta = (u: string) => /\.(fbcdn\.net|cdninstagram\.com)$/.test(new URL(u).hostname), load = async (u: string) => { if (!meta(u)) return null; const a = await fetchFrom(u, { max: 8e6 }).catch(() => null), type = a?.type || ''; return a?.ok && /^image\/(jpeg|png|webp|gif)$/.test(type) ? { data: a.data, type } : null };
     let f = await load(x.o.pic); if (!f && x.t) { const n = await getPost(x.t.token, x.o.channel, x.o.ext_id); if (n?.pic) { await tx(c.scope, q => q.all('update net_posts set pic = $2 where id = $1', [x.o.id, n.pic])); f = await load(n.pic) } } if (!f) return fail(404, 'Not found'); return p.header('cache-control', 'private, max-age=86400').header('x-content-type-options', 'nosniff').type(f.type).send(f.data);
   });
   const list = (v: unknown, max: number, len: number) => (Array.isArray(v) ? v : String(v || '').split(/[\n,]/)).map(x => clean(x, len * 2).replace(/\s+/g, ' ').trim().slice(0, len)).filter(Boolean).filter((x, i, a) => a.indexOf(x) === i).slice(0, max);

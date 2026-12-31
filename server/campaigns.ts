@@ -2,6 +2,7 @@
 import { barred, hipaaOf } from './law/hipaa.ts';
 import { request as https } from 'node:https';
 import { request as http } from 'node:http';
+import { isIP } from 'node:net';
 import { config } from './config.ts';
 import { tx, type Q } from './db.ts';
 import { audience } from './flows.ts';
@@ -53,12 +54,28 @@ export async function campaigns() {
 /* ---- Deliveries ---- */
 const AGAIN = [1, 5, 30, 120, 480];
 /** Calls an address that somebody typed in. Addresses inside our own network are refused, and it goes exactly to the address that was checked. */
-export async function call(url: string, o: { method: string; headers?: Record<string, string>; body?: string; ms?: number; max?: number; /** For pictures: text then holds one character for each byte. */ bytes?: boolean; /** Our own network is allowed. Only when the owner of the platform said so. */ inside?: boolean }): Promise<{ status: number; text: string; location: string; headers: Record<string, string | string[] | undefined> }> {
-  const u = new URL(url); if (!/^https?:$/.test(u.protocol) || u.username) throw new Error('This is not a web address'); const host = u.hostname.replace(/^\[|\]$/g, ''), ip = await outside(host, o.inside ?? config.test).catch(e => { throw new Error(String(e.message).replace(/mail server/g, 'address')) });
+type Raw = { status: number; data: Buffer; location: string; headers: Record<string, string | string[] | undefined> };
+/** One request to an address that was checked, and to no other: a name that leads somewhere else a moment later does not help. cut: the end of a long answer is left off. Otherwise a long answer is refused. */
+async function dial(url: string, o: { method: string; headers?: Record<string, string>; body?: string; ms: number; max: number; inside: boolean; cut?: boolean }): Promise<Raw> {
+  const u = new URL(url); if (!/^https?:$/.test(u.protocol) || u.username) throw new Error('This is not a web address'); const host = u.hostname.replace(/^\[|\]$/g, ''), ip = await outside(host, o.inside).catch(e => { throw new Error(String(e.message).replace(/mail server/g, 'address')) });
   return await new Promise((ok, no) => {
-    const r = (u.protocol === 'https:' ? https : http)({ host: ip, servername: /^[\d.:]+$/.test(host) ? undefined : host, port: u.port || (u.protocol === 'https:' ? 443 : 80), path: u.pathname + u.search, method: o.method, headers: { 'user-agent': 'Nexus-CRM', ...o.headers, host: u.host, ...(o.body !== undefined ? { 'content-length': Buffer.byteLength(o.body) } : {}) }, timeout: o.ms || 15000 }, s => { let t = ''; s.setEncoding(o.bytes ? 'latin1' : 'utf8'); s.on('data', d => { if (t.length < (o.max || 4000)) t += d; else s.destroy() }); s.on('close', () => ok({ status: s.statusCode || 0, text: t, location: String(s.headers.location || ''), headers: s.headers })); s.on('error', no) });
-    const timer = setTimeout(() => r.destroy(new Error('It took too long to answer')), o.ms || 15000); r.on('timeout', () => r.destroy(new Error('It took too long to answer'))); r.on('error', no); r.on('close', () => clearTimeout(timer)); r.end(o.body);
+    const r = (u.protocol === 'https:' ? https : http)({ host: ip, servername: /^[\d.:]+$/.test(host) ? undefined : host, port: u.port || (u.protocol === 'https:' ? 443 : 80), path: u.pathname + u.search, method: o.method, headers: { 'user-agent': 'Nexus-CRM', ...o.headers, host: u.host, ...(o.body !== undefined ? { 'content-length': Buffer.byteLength(o.body) } : {}) }, timeout: o.ms }, s => { const l: Buffer[] = []; let n = 0; s.on('data', (d: Buffer) => { if (n < o.max || !o.cut) { l.push(d); n += d.length } else s.destroy(); if (n > o.max && !o.cut) { no(new Error('This file is too large')); s.destroy() } }); s.on('close', () => o.cut || s.complete ? ok({ status: s.statusCode || 0, data: Buffer.concat(l), location: String(s.headers.location || ''), headers: s.headers }) : no(new Error('The other side stopped before the end'))); s.on('error', no) });
+    const timer = setTimeout(() => r.destroy(new Error('It took too long to answer')), o.ms); r.on('timeout', () => r.destroy(new Error('It took too long to answer'))); r.on('error', no); r.on('close', () => clearTimeout(timer)); r.end(o.body);
   });
+}
+export async function call(url: string, o: { method: string; headers?: Record<string, string>; body?: string; ms?: number; max?: number; /** For pictures: text then holds one character for each byte. */ bytes?: boolean; /** Our own network is allowed. Only when the owner of the platform said so. */ inside?: boolean }): Promise<{ status: number; text: string; location: string; headers: Record<string, string | string[] | undefined> }> {
+  const r = await dial(url, { ...o, ms: o.ms || 15_000, max: o.max || 4000, inside: o.inside ?? config.test, cut: true }); return { status: r.status, text: r.data.toString(o.bytes ? 'latin1' : 'utf8'), location: r.location, headers: r.headers };
+}
+/** A file at an address that came from outside, for example in the news of a phone company. Only https, every address on the way is checked, and keys are never carried to another place. */
+export async function fetchFrom(url: string, o: { headers?: Record<string, string>; ms?: number; max: number }): Promise<{ status: number; ok: boolean; data: Buffer; type: string; headers: Raw['headers'] }> {
+  let at = new URL(url), headers = o.headers || {}; const end = Date.now() + (o.ms || 15_000);
+  for (let i = 0; i < 5; i++) {
+    if (at.protocol !== 'https:' || at.username) throw new Error('This is not a web address'); const host = at.hostname.replace(/^\[|\]$/g, ''); if (config.test) { if (!config.outApi) throw new Error('There is no connection to other services in tests'); if (isIP(host)) await outside(host, false) }
+    const r = await dial(config.test ? `${config.outApi}/${at.host}${at.pathname}${at.search}` : at.href, { method: 'GET', headers, ms: Math.max(1, end - Date.now()), max: o.max, inside: config.test });
+    if (![301, 302, 303, 307, 308].includes(r.status) || !r.location) return { status: r.status, ok: r.status > 199 && r.status < 300, data: r.data, type: String(r.headers['content-type'] || '').split(';')[0]!.trim().toLowerCase(), headers: r.headers };
+    const to = new URL(r.location, at); if (to.origin !== at.origin) headers = Object.fromEntries(Object.entries(headers).filter(([k]) => k.toLowerCase() === 'range')); at = to;
+  }
+  throw new Error('This address leads round in circles');
 }
 const FORBIDDEN = /^(host|content-length|transfer-encoding|connection|upgrade|expect|te|trailer)$/i;
 async function one(d: any) {

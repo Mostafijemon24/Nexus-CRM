@@ -9,7 +9,7 @@ import { Fail, isId } from '../http.ts';
 import { queue, type At } from '../talk.ts';
 import { e164 } from '../twilio.ts';
 import { LANGS, moment } from '../words.ts';
-import { AiError, ask, type Msg, type Tool } from './client.ts';
+import { AiError, ask, type Msg, type Tool, bare } from './client.ts';
 import { isModel } from '../models/pick.ts';
 import { knowledge, search } from './know.ts';
 import { pick } from '../line/pools.ts';
@@ -79,7 +79,7 @@ export async function situation(q: Q, c: Ctx, lines: Line[], o: { follow?: boole
   const k = c.contact ? await q.one('select name, email, phone, company, custom from contacts where id = $1', [c.contact]) : null, real = k && !/@|^\+?\d/.test(k.name) && !['Website visitor', 'Hidden number'].includes(k.name) ? k.name : '';
   const about = c.known && k ? [real && `Name: ${real}`, k.email && `Email: ${k.email}`, k.phone && `Phone: ${k.phone}`, k.company && `Company: ${k.company}`, ...c.fields.filter(f => k.custom[f.key] !== undefined).map(f => `${f.label}: ${k.custom[f.key]}`)].filter(Boolean) : Object.entries(c.talk?.data?.said || {}).map(([a, b]) => `${a}: ${b}`), steps = c.talk ? await q.all('select what, detail from ai_steps where talk_id = $1 order by at desc limit 15', [c.talk.id]) : [];
   return [`Now: ${day(c.home.timezone)} (${c.home.timezone}), date ${dayIn(new Date(), c.home.timezone)}`, `The customer:\n${about.length ? about.join('\n') : 'Nothing is known yet.'}`, steps.length || c.did.length ? `Already done:\n${[...steps.reverse().map(s => `- ${s.what}${s.detail ? ': ' + s.detail : ''}`), ...c.did.map(x => '- ' + x)].join('\n')}` : '', o.subject ? `Subject of the email: ${o.subject}` : '',
-    `<conversation>\n${lines.map(l => `${l.r === 'them' ? 'Customer' : l.who || 'You'}: ${l.x.replace(/<\/?conversation>/gi, '')}`).join('\n')}\n</conversation>`,
+    `<conversation>\n${lines.map(l => `${l.r === 'them' ? 'Customer' : l.who || 'You'}: ${bare(l.x)}`).join('\n')}\n</conversation>`,
     o.follow ? 'The customer has not answered your last message. Write one short, friendly message that brings the topic up again without pressure, or use no_reply when there is nothing left to ask.' : o.extra || (c.kind === 'voice' ? 'Say what you say next.' : 'Write your next message to the customer. Your answer is sent exactly as you write it.')].filter(Boolean).join('\n\n');
 }
 

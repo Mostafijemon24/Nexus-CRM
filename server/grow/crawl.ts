@@ -1,4 +1,5 @@
 // Looks at a website like a search engine does, and says what to change. Only pages that robots.txt allows, a few at a time.
+import { within } from '../within.ts';
 import { call } from '../campaigns.ts';
 
 const AGENT = 'Nexus-CRM website check', PAGES = 20;
@@ -29,7 +30,8 @@ const T: Record<string, [Issue['level'], string, string]> = {
 const WEIGHT = { high: 10, medium: 5, low: 2 };
 const text = (s: string) => s.replace(/<[^>]*>/g, ' ').replace(/&nbsp;|&#160;/g, ' ').replace(/&amp;/g, '&').replace(/&quot;|&#34;/g, '"').replace(/&#0?39;|&rsquo;|&apos;/g, "'").replace(/\s+/g, ' ').trim();
 const attr = (tag: string, n: string) => { const m = new RegExp(`\\b${n}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i').exec(tag); return m ? (m[1] ?? m[2] ?? m[3] ?? '').trim() : null };
-export function readPage(url: string, status: number, ms: number, h: string): Page {
+export const readPage = (url: string, status: number, ms: number, h: string): Page => within(() => look(url, status, ms, h), 1000);
+function look(url: string, status: number, ms: number, h: string): Page {
   const body = h.replace(/<!--[\s\S]*?-->/g, ''), plain = body.replace(/<(script|style|noscript|svg|template)\b[\s\S]*?<\/\1>/gi, ' '), tags = (n: string) => plain.match(new RegExp(`<${n}\\b[^>]*>`, 'gi')) || [], metas = tags('meta'), meta = (n: string) => { const m = metas.find(t => (attr(t, 'name') || attr(t, 'property') || '').toLowerCase() === n); return m ? attr(m, 'content') || '' : '' }, imgs = tags('img'), schema: string[] = [];
   for (const m of body.matchAll(/<script\b[^>]*application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi)) try { const walk = (x: any, d = 0) => { if (!x || typeof x !== 'object' || d > 6) return; if (Array.isArray(x)) return x.forEach(y => walk(y, d + 1)); if (x['@type']) schema.push(...[].concat(x['@type']).map(String)); Object.values(x).forEach(y => walk(y, d + 1)) }; walk(JSON.parse(m[1]!)) } catch { /* broken data does not count */ }
   const links: string[] = []; for (const a of tags('a')) { const r = attr(a, 'href'); if (!r || /^(#|mailto:|tel:|javascript:|data:)/i.test(r)) continue; try { const u = new URL(r.replace(/&amp;/g, '&'), url); u.hash = ''; links.push(u.href) } catch { /* not an address */ } }
@@ -40,9 +42,15 @@ type Rules = { bots: string[]; no: string[]; yes: string[] }[];
 export function readRobots(s: string): { rules: Rules; maps: string[] } {
   const rules: Rules = [], maps: string[] = []; let g: Rules[number] | null = null, open = false; for (const line of s.split(/\r?\n/)) { const m = /^\s*([a-z-]+)\s*:\s*(.*?)\s*(#.*)?$/i.exec(line); if (!m) continue; const k = m[1]!.toLowerCase(), v = m[2]!; if (k === 'sitemap') maps.push(v); else if (k === 'user-agent') { if (!open) { g = { bots: [], no: [], yes: [] }; rules.push(g); open = true } g!.bots.push(v.toLowerCase()) } else { open = false; if (g && v) { if (k === 'disallow') g.no.push(v); if (k === 'allow') g.yes.push(v) } } } return { rules, maps };
 }
+/** A * stands for anything, a $ at the end for the end. Looks for one part after the other, so many stars cost nothing. */
+function fits(rule: string, path: string) {
+  const end = rule.endsWith('$'), l = (end ? rule.slice(0, -1) : rule).split('*'), last = l.length > 1 ? l.pop()! : null; if (!path.startsWith(l[0]!)) return false; let at = l[0]!.length;
+  if (last === null) return !end || at === path.length; for (const x of l.slice(1)) { const i = path.indexOf(x, at); if (i < 0) return false; at = i + x.length }
+  return end ? path.length - last.length >= at && path.endsWith(last) : path.indexOf(last, at) >= 0;
+}
 /** The longest rule wins, as the standard says. */
 export function mayRead(rules: Rules, bot: string, path: string) {
-  const own = rules.filter(g => g.bots.includes(bot)), l = own.length ? own : rules.filter(g => g.bots.includes('*')), hit = (p: string) => new RegExp('^' + p.replace(/[.+?^{}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\$$/, '$')).test(path) ? p.length : -1; const best = (k: 'no' | 'yes') => Math.max(-1, ...l.flatMap(g => g[k].map(hit))); return best('yes') >= best('no');
+  const own = rules.filter(g => g.bots.includes(bot)), l = own.length ? own : rules.filter(g => g.bots.includes('*')), hit = (p: string) => fits(p, path) ? p.length : -1; const best = (k: 'no' | 'yes') => Math.max(-1, ...l.flatMap(g => g[k].map(hit))); return best('yes') >= best('no');
 }
 /** One address, following up to five forwards. Never throws. */
 async function open(url: string, max = 600_000) { let at = url, first = Date.now(); for (let i = 0; i < 6; i++) { const t = Date.now(); try { const r = await call(at, { method: 'GET', headers: { 'user-agent': AGENT, accept: 'text/html,application/xhtml+xml,*/*;q=0.5' }, ms: 15_000, max }); if (r.status >= 300 && r.status < 400 && r.location) { at = new URL(r.location, at).href; continue } return { url: at, status: r.status, text: r.text, ms: Date.now() - t, all: Date.now() - first } } catch (e) { return { url: at, status: 0, text: '', ms: Date.now() - t, all: 0, error: (e as Error).message } } } return { url: at, status: 310, text: '', ms: 0, all: 0, error: 'The address forwards in a circle' } }

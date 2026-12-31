@@ -1,4 +1,5 @@
 // Reads the HTML of another page or email and turns it into parts of our own. Nothing of the HTML itself is kept: words, colours, sizes and pictures are read from it, and the design is written new.
+import { within } from '../within.ts';
 import { draw } from '../draw.ts';
 
 export type El = { t: string; a: Record<string, string>; k: (El | string)[]; up: El | null; css?: Css; m?: Css };
@@ -60,8 +61,11 @@ export function colour(v: string | undefined): string {
   m = /hsla?\(\s*([\d.]+)(?:deg)?[\s,]+([\d.]+)%[\s,]+([\d.]+)%/.exec(s); if (m) { const h = Number(m[1]) / 30, S = Number(m[2]) / 100, L = Number(m[3]) / 100, a = S * Math.min(L, 1 - L), f = (n: number) => { const k = (n + h) % 12; return Math.round(255 * (L - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))).toString(16).padStart(2, '0') }; return '#' + f(0) + f(8) + f(4) } return '';
 }
 export type Read = { title: string; about: string; lang: string; th: any; sections: any[]; /** Addresses of the pictures, as they stand in the page. In the design they are called in:0, in:1 and so on. */ pics: string[]; left: string[] };
-/** The whole way: HTML to sections. sheets: style sheets that were loaded beside it. at: the address of the page, for its links. */
+/** The whole way, with a time limit: HTML to sections. sheets: style sheets that were loaded beside it. at: the address of the page, for its links. */
 export function read(h: string, o: { kind: 'page' | 'email'; sheets?: string[]; at?: string; /** Links to pages that come along. */ link?: (u: string) => string } = { kind: 'page' }): Read {
+  return within(() => take(h, o), 5000);
+}
+function take(h: string, o: { kind: 'page' | 'email'; sheets?: string[]; at?: string; link?: (u: string) => string }): Read {
   const root = parse(h), left = new Set<string>(), pics: string[] = [], head = all(root, x => x.t === 'title')[0], meta = (n: string) => flat(all(root, x => x.t === 'meta' && (x.a.name || x.a.property || '').toLowerCase() === n)[0]?.a.content || ''), body = all(root, x => x.t === 'body')[0] || root; dress(root, [...(o.sheets || []), ...all(root, x => x.t === 'style').map(x => String(x.k[0] || ''))].reduce((r, s) => rulesOf(s, r), [] as Rule[])); let n = 0; const nid = () => 'i' + (++n).toString(36), mail = o.kind === 'email';
   const abs = (u: string) => { u = u.trim(); if (/^\{\{.*\}\}$/.test(u)) return draw.safeUrl(u); const own = o.link?.(u); if (own) return own; if (u[0] === '#') return draw.safeUrl(u); try { return draw.safeUrl(o.at ? new URL(u, o.at).href : u) } catch { return '' } }, pic = (u: string) => { u = (u || '').trim(); if (!u || /^data:image\/svg/i.test(u) || /\.svg(\?|#|$)/i.test(u)) { if (u) left.add('Drawings in SVG'); return '' } if (/^data:image\/gif/i.test(u) && u.length < 200) return ''; if (!/^data:/.test(u) && o.at) try { u = new URL(u, o.at).href } catch { return '' } let i = pics.indexOf(u); if (i < 0) { if (pics.length >= 120) return ''; i = pics.push(u) - 1 } return 'in:' + i };
   const srcOf = (x: El) => { const l = x.a.src && !/^data:image\/(gif|svg)/i.test(x.a.src) ? x.a.src : x.a['data-src'] || x.a['data-lazy-src'] || x.a['data-original'] || x.a.src || ''; const s = x.a.srcset || x.a['data-srcset']; return l || (s ? s.split(',').at(-1)!.trim().split(/\s+/)[0]! : '') };

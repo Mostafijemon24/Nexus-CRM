@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { bookingsOf, today } from './calendar.ts';
 import { counts, tasksOf } from './tasks.ts';
 import { tx, type Q } from '../db.ts';
-import { account, audit, email, fail, id, isId, maybe, text } from '../http.ts';
+import { account, audit, email, fail, id, isId, maybe, own, text } from '../http.ts';
 import { room } from '../pay/plans.ts';
 import { csvCell, parseCsv } from '../csv.ts';
 import { check, checkAll, rulesOf, tidy } from '../people/clean.ts';
@@ -50,7 +50,7 @@ export default async function (app: FastifyInstance) {
     const c = await account(r), p = r.query as any, f = filter(r, c.onlyMine ? c.me.id : null), page = Math.min(Math.max(parseInt(p.page) || 1, 1), 2000);
     return await tx(c.scope, async q => ({
       total: (await q.one(`select count(*)::int n from contacts c where ${f.w}`, f.v)).n, page,
-      rows: await q.all(`select c.id, c.name, c.email, c.phone, c.company, c.source, c.tags, c.score, c.created_at, c.deleted_at, u.name as owner from contacts c left join users u on u.id = c.owner_id where ${f.w} order by ${SORT[p.sort] || SORT.new} limit 50 offset ${(page - 1) * 50}`, f.v),
+      rows: await q.all(`select c.id, c.name, c.email, c.phone, c.company, c.source, c.tags, c.score, c.created_at, c.deleted_at, u.name as owner from contacts c left join users u on u.id = c.owner_id where ${f.w} order by ${own(SORT, p.sort) || SORT.new} limit 50 offset ${(page - 1) * 50}`, f.v),
       tags: (await q.all('select distinct unnest(tags) t from contacts where deleted_at is null order by 1 limit 200')).map(x => x.t),
       shops: !!await q.one('select 1 from bk_shops limit 1'), people: await q.all('select distinct u.id, u.name from users u join memberships m on m.user_id = u.id order by u.name'),
     }));
