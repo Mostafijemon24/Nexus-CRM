@@ -1,4 +1,5 @@
 // The choices of an account, and what they mean for every message, call and AI answer. Used by the server and by the background program.
+import { waGate } from '../meta-wa/gate.ts';
 import type { Q } from '../db.ts';
 import type { Place } from '../registry.ts';
 
@@ -19,8 +20,9 @@ export const saveSet = (q: Q, at: Place, part: keyof Set_, v: unknown) => q.all(
 export const once = async (q: Q, at: Place, key: string) => !!(await q.one('insert into rp_once (agency_id, account_id, key) values ($1, $2, $3) on conflict do nothing returning id', [at.agency, at.account, key.slice(0, 200)]));
 
 /** What may not go out right now. stop: never. wait: at this time. more: is added to the text. */
-export async function gate(q: Q, m: { contact_id: string; channel: string; bulk?: boolean; campaign_id?: string | null; flow_id?: string | null; user_id?: string | null; body?: string | null; id: string; account_id: string }): Promise<{ stop?: string; wait?: Date; more?: string }> {
+export async function gate(q: Q, m: { contact_id: string; channel: string; bulk?: boolean; campaign_id?: string | null; flow_id?: string | null; user_id?: string | null; body?: string | null; id: string; account_id: string; ours?: string | null }): Promise<{ stop?: string; wait?: Date; more?: string }> {
   const sms = m.channel === 'SMS', net = !sms && m.channel !== 'Email'; if (!net && (await q.one('select rp_over($1, $2) as x', [m.account_id, sms ? 'sms' : 'email']))!.x) return { stop: sms ? 'The limit for text messages of this month is reached' : 'The limit for emails of this month is reached' };
+  if (m.channel === 'WhatsApp') { const x = await waGate(q, m); if (x) return x }
   if (!m.campaign_id && !m.flow_id && !m.bulk) return {};
   const s = await setOf(q), news = !!m.campaign_id || !!(m.flow_id && (await q.one('select kind from workflows where id = $1', [m.flow_id]))?.kind === 'emails');
   if (news) {
