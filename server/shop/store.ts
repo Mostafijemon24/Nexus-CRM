@@ -156,7 +156,7 @@ export default async function store(app: FastifyInstance) {
     return await tx(x.scope, async q => {
       const o = await q.one(`select o.id, o.items, o.contact_id, k.name from orders o join sh_orders s on s.order_id = o.id left join contacts k on k.id = o.contact_id where o.code = $1 and s.store_id = $2 and o.status = 'Paid'`, [code, x.id]) || fail(404, 'Not found'), i = (o.items as Item[]).find(i => i.product && i.product === b?.product) || fail(400, 'Choose a product', 'product'), nm = String(o.name || '').trim().split(/\s+/);
       const done = await q.one('insert into sh_reviews (agency_id, account_id, product_id, order_id, contact_id, name, stars, body) values ($1, $2, $3, $4, $5, $6, $7, $8) on conflict (order_id, product_id) do nothing returning id', [x.at.agency, x.at.account, i.product, o.id, o.contact_id, nm.length > 1 ? `${nm[0]} ${nm.at(-1)![0]}.` : nm[0] || 'Customer', n, maybe(b?.body, 'body', 2000) || '']); if (!done) fail(409, 'You have already written about this product.');
-      await notify(q, x.at, { kind: 'sh_review', title: 'New product review', text: `${i.name}: ${n} / 5`, go: 'stores/reviews', contact: o.contact_id }); return { msg: say((await homeOf(q, x.at)).lang)('Thank you. We look at it and then show it in the shop.') };
+      await notify(q, x.at, { kind: 'sh_review', title: 'New product review', text: `${i.name}: ${n} / 5`, go: 'sh-reviews', contact: o.contact_id }); return { msg: say((await homeOf(q, x.at)).lang)('Thank you. We look at it and then show it in the shop.') };
     });
   });
 }
