@@ -8,6 +8,7 @@ import { tx, type Q } from '../db.ts';
 import { esc } from '../draw.ts';
 import { account, agency, agencyHost, audit, email, fail, hostOf, id, isId, limit, oneOf, site, text } from '../http.ts';
 import { notice } from '../pages.ts';
+import { alarm, vouched } from '../login/core.ts';
 import { makeUser, startSession } from '../routes/auth.ts';
 import { html, missing } from '../routes/public.ts';
 import { askUrl, discover, exchange, readToken, whoIs, type OidcConf } from './oidc.ts';
@@ -43,7 +44,7 @@ async function enter(q: Q, r: FastifyRequest, p: FastifyReply, x: Row, w: { sub:
   if (u && !await member(u.id)) throw new No('You do not have access any more. Ask the person who looks after the team.');
   if (!u) {
     if (!w.email) throw new No('The login provider did not confirm an email address of your company'); if (!(await domainsOf(q, x)).includes(w.email.split('@')[1]!)) throw new No('This email address does not belong to your company'); u = await q.one('select id, name from users where email = $1', [w.email]); const in_ = u && await member(u.id);
-    if (!in_) { if (!x.make) throw new No('You are not on the team yet. Ask for an invitation.'); u ??= await makeUser(q, w.name || w.email.split('@')[0]!, w.email, randomBytes(24).toString('base64url')); await q.all('insert into memberships (user_id, agency_id, account_id, role, only_assigned) values ($1, $2, $3, $4, $5) on conflict do nothing', [u.id, x.agency_id, x.account_id, x.role, x.account_id && x.role === 'user' ? x.only_assigned : false]); await audit(q, r, u as any, 'Joined the team by single sign-on', x.name, at) }
+    if (!in_) { if (!x.make) throw new No('You are not on the team yet. Ask for an invitation.'); if (u) await vouched(q, r, u.id); else { u = await makeUser(q, w.name || w.email.split('@')[0]!, w.email, randomBytes(24).toString('base64url')); await q.all('update users set proven_at = now() where id = $1', [u.id]) } if (x.role === 'admin') alarm(r, { agency: x.agency_id, account: x.account_id }, 'admin', w.email); await q.all('insert into memberships (user_id, agency_id, account_id, role, only_assigned) values ($1, $2, $3, $4, $5) on conflict do nothing', [u.id, x.agency_id, x.account_id, x.role, x.account_id && x.role === 'user' ? x.only_assigned : false]); await audit(q, r, u as any, 'Joined the team by single sign-on', x.name, at) }
     await q.all('insert into lw_idents (sso_id, sub, user_id) values ($1, $2, $3)', [x.id, w.sub, u!.id]);
   }
   await audit(q, r, u as any, 'Logged in', x.name, at); return await startSession(q, r, p, u!.id, { how: 'sso', strong: x.two, sso: x.id });

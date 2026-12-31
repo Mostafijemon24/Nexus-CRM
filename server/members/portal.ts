@@ -7,6 +7,7 @@ import { tx, type Q, type Scope } from '../db.ts';
 import { draw, esc } from '../draw.ts';
 import { homeOf, locale, type At } from '../fill.ts';
 import { email, Fail, fail, id, isId, limit, maybe, text } from '../http.ts';
+import { newPassword } from '../login/words.ts';
 import { notify } from '../notify.ts';
 import { PAGE_CSP, shell } from '../pages.ts';
 import { desks, waysFor } from '../pay/desk.ts';
@@ -224,7 +225,7 @@ ${PORTAL_SW}`);
     await notify(q, m.at, { kind: 'member_gone', title: 'Somebody deleted their account', text: m.name, go: 'contact/' + m.contact, contact: m.contact });
   }); await leave(r, p); return { again: true } });
   app.post(A + '/password', async r => {
-    const m = await ask(r, 'pw', 10), b = r.body as any, pw = String(b?.password || ''); if (pw.length < 10 || pw.length > 200) return fail(400, 'Use at least 10 letters or numbers', 'password'); const { checkPassword } = await import('../crypto.ts'), [c, old] = await tx(m.scope, async q => [await confOf(q), await q.one('select hash from member_passwords where member_id = $1', [m.member])] as const); if (c.portal.login !== 'both') return fail(409, 'Passwords are turned off here'); if (old && !await checkPassword(String(b.old || '').slice(0, 200), old.hash)) return fail(400, 'This is not your password until now', 'old');
+    const m = await ask(r, 'pw', 10), b = r.body as any, pw = String(b?.password || ''); await tx({ scope: 'auth' }, q => newPassword(q, pw, { name: m.name, email: m.email || '' })); const { checkPassword } = await import('../crypto.ts'), [c, old] = await tx(m.scope, async q => [await confOf(q), await q.one('select hash from member_passwords where member_id = $1', [m.member])] as const); if (c.portal.login !== 'both') return fail(409, 'Passwords are turned off here'); if (old && !await checkPassword(String(b.old || '').slice(0, 200), old.hash)) return fail(400, 'This is not your password until now', 'old');
     const hash = await hashPassword(pw); await tx(m.scope, async q => { await q.all('insert into member_passwords (member_id, agency_id, account_id, hash) values ($1, $2, $3, $4) on conflict (member_id) do update set hash = excluded.hash, set_at = now()', [m.member, m.at.agency, m.at.account, hash]); await q.all('delete from member_sessions where member_id = $1 and token_hash <> $2', [m.member, m.session]) }); return { again: true } });
 
   /* Buying. Works without a login: the email says whose it is, and the access opens when the money is there. */
