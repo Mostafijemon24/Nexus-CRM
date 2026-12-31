@@ -122,7 +122,8 @@ services:
     security_opt: ["no-new-privileges:true"]
     mem_limit: ${CADDY_MEMORY:-1g}
     pids_limit: 512
-    ports: ["80:80", "443:443", "443:443/udp"]
+    # Only IPv4. Without an IPv6 network of its own Docker hides the address of IPv6 visitors, and they would all count as one. Browsers take IPv4 by themselves.
+    ports: ["${WEB_IP:-0.0.0.0}:80:80", "${WEB_IP:-0.0.0.0}:443:443", "${WEB_IP:-0.0.0.0}:443:443/udp"]
     environment: { INTERNAL_KEY: "${INTERNAL_KEY}", VIDEO_DOMAIN: "${VIDEO_DOMAIN:-video.invalid}", VIDEO_TURN: "${VIDEO_TURN:-turn.invalid}", CADDY_MORE: "${CADDY_MORE:-/etc/caddy/more/none*.caddy}" }
     volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "./deploy/caddy:/etc/caddy/more:ro", "caddy:/data", "wpgate:/wpgate:ro"]
     depends_on: { app: { condition: service_healthy } }

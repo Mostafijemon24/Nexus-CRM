@@ -2,7 +2,7 @@
 
 You need a VPS with Ubuntu 24.04, at least 4 GB of memory (more for recording video meetings or hosting WordPress websites), and a domain. Nothing else may use ports 80 and 443 on that server.
 
-1. **DNS.** Where you bought the domain, add two A records that point to the IP address of the VPS. For `crm.yourcompany.com` they are named `crm` and `*.crm`. The second one gives every agency its own address.
+1. **DNS.** Where you bought the domain, add two A records that point to the IP address of the VPS. For `crm.yourcompany.com` they are named `crm` and `*.crm`. The second one gives every agency its own address. Add no AAAA records: the server answers on IPv4, so that every visitor can be told apart.
 2. **Docker.** Log in to the server and install it:
    ```bash
    curl -fsSL https://get.docker.com | sh

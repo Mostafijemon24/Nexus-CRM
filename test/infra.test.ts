@@ -124,3 +124,7 @@ test('scripts are right, secrets stay out of images and out of Git', () => {
   writeFileSync(E, first); eq(go('1').status, 1); eq(read(), first, 'after a failure the old key is back'); const r = go('0'); eq(r.status, 0, r.stderr); assert.match(read(), /^MASTER_KEY_OLD=old\+\/key=$/m); assert.match(read(), /^MASTER_KEY=[A-Za-z0-9+/]{43}=$/m); assert.ok(!r.stdout.includes('old+/key')); eq(go('0').status, 1, 'not twice'); eq(go('1', 'finish').status, 1); assert.match(read(), /old\+/); eq(go('0', 'finish').status, 0); assert.match(read(), /^MASTER_KEY_OLD=$/m);
   const lock = JSON.parse(file('package-lock.json')).packages; for (const [n, p] of Object.entries<any>(lock)) if (n && !p.link) { assert.match(p.resolved || '', /^https:\/\/registry\.npmjs\.org\//, n); assert.ok(p.integrity?.startsWith('sha512-'), n) }
 });
+test('the web entrance: every general setting stands there once, else Caddy does not start', () => {
+  const s = readFileSync(new URL('../Caddyfile', import.meta.url), 'utf8'), top = s.slice(0, s.indexOf('\n}\n')); assert.deepEqual(['servers {', 'on_demand_tls {', 'timeouts {'].map(x => top.split(x).length - 1), [1, 1, 1]);
+  const d = readFileSync(new URL('../Dockerfile', import.meta.url), 'utf8'); for (const x of ['db', 'server', 'web', 'mobile', 'desktop', 'extension', 'hoster', 'scripts']) assert.ok(d.includes(`COPY ${x} ./${x}`), x + ' is in the package');
+});
