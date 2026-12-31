@@ -75,7 +75,7 @@ Files above 8 MB, such as videos, stand beside the database. When a place is con
 
 ## Other services: social posts, ads, reviews, calendars
 
-The sign-in at Google, Microsoft, Meta, LinkedIn, TikTok, X, Pinterest, Threads and Slack needs keys of your own program there. Enter them once for everybody as platform owner under Outside services, or as an agency under Integrations. The page shows where to make each one. Redirect address for all of them: `https://crm.yourcompany.com/oauth/back`
+The sign-in at Google, Microsoft, Meta, LinkedIn, TikTok, X, Pinterest, Threads and Slack needs keys of your own program there. Enter them once for everybody as platform owner under Providers, or as an agency under Provider keys. The page shows where to make each one. Redirect address for all of them: `https://crm.yourcompany.com/oauth/back`
 
 Most of these companies review your program before people outside your own team can connect. That takes days or weeks, so apply early. Until then only the test users you name there can connect.
 
