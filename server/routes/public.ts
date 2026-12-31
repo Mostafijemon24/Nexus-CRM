@@ -123,7 +123,7 @@ export default async function (app: FastifyInstance) {
     let x; try { x = await find(r, 'forms', { slug: String((r.params as any).slug).toLowerCase() }) } catch (e) { if (e instanceof Fail) return missing(p); throw e }
     const z = r.query as any, jar = cookies(r), out = await tx(x.scope, async q => {
       const h = await homeOf(q, x.at), f = (await q.one('select id, slug, name, live, password from forms where id = $1', [x.id]))!, lang = f.live.lang || h.lang;
-      if (f.password && !openFor(jar[keyOf(f.id)], f.id)) return notice(lang, 'This form has a password', '', `<form method="post" action="/api/public/form/${f.slug}/open"><input type="hidden" name="in" value="${z.in === '1' ? 1 : ''}"><input type="password" name="password" required aria-label="${t(lang, 'Password')}" placeholder="${t(lang, 'Password')}"><button>${t(lang, 'Open')}</button></form>`);
+      if (f.password && !openFor(jar[keyOf(f.id)], f.id)) return notice(lang, 'This form has a password', '', `<form method="post" action="/unlock/form/${f.slug}"><input type="hidden" name="in" value="${z.in === '1' ? 1 : ''}"><input type="password" name="password" required aria-label="${t(lang, 'Password')}" placeholder="${t(lang, 'Password')}"><button>${t(lang, 'Open')}</button></form>`);
       const no = await shut(q, f.id, f.live, h) || (f.live.set?.once === 'device' && unsign(jar[doneKey(f.id)] || '')?.d === f.id ? t(lang, 'You have already sent this form.') : ''); if (no) return notice(lang, f.live.title || f.name, no);
       return await drawForm(q, x.at, h, f as any, z.in === '1', { lang: String(z.lang || ''), known: z.k ? await knownOf(q, x.at, f.live, z.k) : null, back: String(z.go || '') });
     }); return html(p, out);
