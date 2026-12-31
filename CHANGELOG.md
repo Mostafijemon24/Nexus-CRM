@@ -16,6 +16,9 @@ The newest version stands at the top. The screen Updates of the platform shows t
 - Campaigns at LinkedIn, TikTok and Microsoft, Performance Max and Display at Google, results sent back to the networks, directories.
 - Privacy requests, protection for health data, calling rules of the USA, passkeys and single sign-on.
 - PDF files made by the server, iCloud and other calendars, login with Google in the portal.
+- The public booking page loads 14 files in place of 145, and free times appear about 40 times faster.
+- Fixed: when a list calls three people at once, sometimes none of the phones rang on a busy server.
+- Odd or broken requests get a clear answer in place of an error of the server.
 
 **Before you update from 0.8:** read "Updating" in INSTALL.md. The update builds one more container (`pdf`).
 

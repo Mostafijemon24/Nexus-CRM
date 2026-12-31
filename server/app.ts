@@ -63,6 +63,8 @@ export async function build() {
     if (e instanceof Fail) return p.status(e.status).send({ error: e.message, field: e.field, anyway: (e as any).anyway });
     if (e.code === '23P01') return p.status(409).send({ error: 'This person already has a booking at this time' });
     if (e.code === '23505') return p.status(409).send({ error: 'This already exists' }); if (e.statusCode === 413) return p.status(413).send({ error: 'This file is too large' }); if (e.statusCode && e.statusCode < 500) return p.status(e.statusCode).send({ error: 'This request is not complete' });
+    // A value that the database cannot keep, such as a number of 40 digits or a character that is none. It is the fault of what was sent.
+    if (/^(22000|22003|22007|22008|22021|22P02|22P05)$/.test(e.code || '')) { r.log.warn(e); return p.status(400).send({ error: 'This request is not complete' }) }
     failed(r, e); r.log.error(e); if (config.test) console.error(e); return p.status(500).send({ error: 'Something went wrong on the server. Try again.' });
   });
   app.setNotFoundHandler((r, p) => p.status(404).send({ error: 'Not found' }));
@@ -71,6 +73,6 @@ export async function build() {
   app.get('/internal/domain', async (r, p) => { const q = r.query as any; if (!config.internalKey || !same(sha(String(q.key || '')), sha(config.internalKey))) return p.status(403).send(); const h = String(q.domain || '').toLowerCase(); if (h && [config.video.domain, config.video.turn].includes(h)) return p.status(200).send(); if (await findSite(h)) return p.status(200).send(); for (const f of HOSTS) if (await f(h)) return p.status(200).send(); return p.status(404).send() });
   for (const x of [auth, people, tenants, contacts, deals, tasks, calendar, backup, channels, inbox, calls, hooks, designs, flows, sends, ai, chat, money, billing, pay, open, connections, ...ROUTES]) await app.register(x);
   await app.register(files, { root: WEB, cacheControl: false, setHeaders: (res, path) => { res.header('cache-control', path.includes('/fonts/') ? 'public, max-age=31536000, immutable' : 'no-cache') } });
-  for (const u of ['/book/:slug', '/booking/:token']) app.get(u, async (r, p) => { await site(r); const to = await servicesAt(r); return to ? p.redirect(to) : p.sendFile('index.html') });
+  for (const u of ['/book/:slug', '/booking/:token']) app.get(u, async (r, p) => { await site(r); const to = await servicesAt(r); return to ? p.redirect(to) : p.sendFile('book.html') });
   return app;
 }

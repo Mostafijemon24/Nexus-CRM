@@ -2,7 +2,7 @@ import pg from 'pg';
 import { config } from './config.ts';
 
 pg.types.setTypeParser(20, Number); // bigint
-export const pool = new pg.Pool({ connectionString: config.appUrl, max: 20 });
+export const pool = new pg.Pool({ connectionString: config.appUrl, max: 20, options: '-c jit=off' }); // jit: PostgreSQL would compile each question first, which costs 0.4 seconds for work of 6 milliseconds
 pool.on('error', e => console.error('database connection lost:', e.message));
 
 export type Scope =

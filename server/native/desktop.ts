@@ -13,7 +13,7 @@ import { config } from '../config.ts';
 import { same, sha } from '../crypto.ts';
 import { tx, type Q } from '../db.ts';
 import { esc } from '../draw.ts';
-import { agency, audit, fail, id, isId, limit, me, oneOf, site, text, type Agency } from '../http.ts';
+import { agency, audit, Fail, fail, id, isId, limit, me, oneOf, site, text, type Agency } from '../http.ts';
 import { appId } from '../mods/mobile.ts';
 import { readPng } from '../mobile/pic.ts';
 import { notice } from '../pages.ts';
@@ -91,7 +91,7 @@ export async function desktopRoutes(app: FastifyInstance) {
 
   await app.register(async a => {
     // Parts of files come as they are.
-    a.removeAllContentTypeParsers(); a.addContentTypeParser('*', { bodyLimit: PART }, (_r, s, done) => done(null, s)); a.addContentTypeParser('application/json', { parseAs: 'string' }, (_r, s, done) => { try { done(null, JSON.parse(String(s) || '{}')) } catch { done(new Error('json')) } });
+    a.removeAllContentTypeParsers(); a.addContentTypeParser('*', { bodyLimit: PART }, (_r, s, done) => done(null, s)); a.addContentTypeParser('application/json', { parseAs: 'string' }, (_r, s, done) => { try { done(null, JSON.parse(String(s) || '{}')) } catch { done(new Fail(400, 'This is not JSON')) } });
     const byKey = async (r: FastifyRequest) => { await limit('desk-key:' + r.ip, 4000, 10); const s = await site(r), k = /^Bearer (([0-9a-f-]{36})\.[\w-]{32})$/.exec(String(r.headers.authorization || '')); if (s.kind !== 'agency' || !k || k[2] !== s.agency.id) return fail(401, 'This upload key is not right'); const o = await tx({ scope: 'agency', agency: s.agency.id }, deskOpt); if (!o.hash || !same(Buffer.from(o.hash, 'hex'), sha(k[1]!))) { await limit('desk-bad:' + r.ip, 20, 10); return fail(401, 'This upload key is not right') } return s.agency.id };
     const byLogin = async (r: FastifyRequest) => (await agency(r)).agency.id;
     for (const [B, who] of [['/desktop/send', byKey], [G + '/send', byLogin]] as const) {

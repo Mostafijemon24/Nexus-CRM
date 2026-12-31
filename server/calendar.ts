@@ -25,11 +25,12 @@ export async function slots(q: Q, c: Calendar, zone: string, from: string, to: s
       select user_id, appointment_id, busy from appointment_people where user_id = any($8::uuid[]) and active and appointment_id is distinct from $9::uuid and busy && tstzrange(($1::date - 2)::timestamptz, ($2::date + 3)::timestamptz)
       union all select user_id, null, busy from outside_events where user_id = any($8::uuid[]) and busy && tstzrange(($1::date - 2)::timestamptz, ($2::date + 3)::timestamptz) -- and their calendar at Google or Microsoft
       union all select p, null, tstzrange(now(), pf_gone(k.account_id, p)) from unnest($8::uuid[]) p, calendars k where k.id = $10 and pf_gone(k.account_id, p) is not null and pf_acts(k.account_id, 'away')), -- and who is away by their profile
+    days as materialized ( -- each day is checked once, not once for every time of the day
+      select d from generate_series($1::date::timestamp, $2::date::timestamp, interval '1 day') d where not (d::date = any($13::date[])) and not pf_shut((select account_id from calendars where id = $10), d::date, 'days')),
     s as (
       select distinct (d + (h->>0)::time + n * $5 * interval '1 minute') at time zone $3 as at
-      from generate_series($1::date::timestamp, $2::date::timestamp, interval '1 day') d, jsonb_array_elements($12::jsonb -> extract(isodow from d)::int::text) h,
-        generate_series(0, floor((extract(epoch from (h->>1)::time - (h->>0)::time) / 60 - $4::int) / $5::int)::int) n
-      where not (d::date = any($13::date[])) and not pf_shut((select account_id from calendars where id = $10), d::date, 'days'))
+      from days, jsonb_array_elements($12::jsonb -> extract(isodow from d)::int::text) h,
+        generate_series(0, floor((extract(epoch from (h->>1)::time - (h->>0)::time) / 60 - $4::int) / $5::int)::int) n)
     select s.at from s where s.at > now() + $14 * interval '1 minute' and s.at < now() + $15 * interval '1 day' and ($10::uuid is not null) and ($11::int > 0) and ${free} order by 1 limit 3000`,
   [from, to, zone, c.minutes, c.step, c.before_min, c.after_min, people, o.except || null, c.id, c.seats, JSON.stringify(c.hours), c.closed, o.rules ? c.notice_min : 0, o.rules ? c.ahead_days : 5000]);
   return rows.map(r => r.at);

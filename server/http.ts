@@ -87,7 +87,7 @@ export async function account(r: FastifyRequest, need: 'any' | 'admin' = 'any') 
 }
 
 export const audit = (q: Q, r: FastifyRequest | null, who: { id?: string; name: string } | null, action: string, item = '', at: { agency?: string; account?: string } = {}) =>
-  q.all('insert into audit_log (agency_id, account_id, user_id, who, action, item, ip) values ($1, $2, $3, $4, $5, $6, $7)', [at.agency || null, at.account || null, who?.id || null, who?.name || 'System', action, item.slice(0, 200), r?.ip || null]);
+  q.all('insert into audit_log (agency_id, account_id, user_id, who, action, item, ip) values ($1, $2, $3, $4, $5, $6, $7)', [at.agency || null, at.account || null, who?.id || null, who?.name || 'System', action, String(item ?? "").slice(0, 200), r?.ip || null]);
 
 /** Counts tries for a key and refuses when there were too many. */
 export async function limit(key: string, max: number, minutes: number) {

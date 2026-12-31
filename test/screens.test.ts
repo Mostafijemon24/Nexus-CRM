@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import { spawnSync } from 'node:child_process';
 
 // All screens share one list of actions. A name that is used twice silently breaks the older screen.
 test('no two screens use the same name for an action', () => {
@@ -15,4 +16,14 @@ test('no two screens use the same name for an action', () => {
   // objects are declared with literals: wrap them
   s=s.replace(/globalThis\.__o_(\w+)=\{\}/g,(m,n)=>`track('${n}')`);
   vm.runInContext(s, g); assert.ok(own.size > 200); assert.deepEqual(twice, []);
+});
+
+// The booking page has only a few of the files. A name that it lacks shows the customer an error in place of the free times.
+test('the public booking page has every name it uses', () => {
+  const fs=[...readFileSync('web/book.html','utf8').matchAll(/src="\/(js\/[^"]+)"/g)].map(m=>'web/'+m[1]);assert.ok(fs.length<16&&fs.includes('web/js/book.js'));
+  const out=spawnSync(process.execPath,['node_modules/typescript/bin/tsc','--ignoreConfig','--allowJs','--checkJs','--noEmit','--target','es2023','--lib','es2023,dom,dom.iterable',...fs],{encoding:'utf8'}).stdout;
+  const miss=[...new Set([...out.matchAll(/TS(?:2304|2552|2663): Cannot find name '([^']+)'/g)].map(m=>m[1]))].sort();
+  // These are only used by the menus and the screens of people who are logged in.
+  const crm='IB badge curC mboBan mboBye mboLeft mboNav mboTabs mfmt mtLine payBar pfAlso pfBack pfCal pfFaces pfHelpBtn pfHide pfMenu pfNice pfOwnZ pfStart pfZone pfZoneSel phoneSync pulse rpBell rpHidden rpLinks slAp slDeal slLink slWith'.split(' ');
+  assert.ok(miss.length>5,'the check itself works');assert.deepEqual(miss.filter(x=>!crm.includes(x)),[]);
 });
