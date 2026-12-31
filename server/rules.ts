@@ -33,15 +33,15 @@ export async function applyRules(q: Q, at: At, c: Channel, m: Mail): Promise<{ k
   } };
 }
 
-/** Somebody sent a word such as HOURS. The longest word that fits wins. */
+/** Somebody sent a word such as HOURS. The longest word that fits wins. True when there was an answer, so that no agent answers as well. */
 export async function answerWord(q: Q, at: At, m: { contact: string; text: string; ours: string; theirs: string }) {
-  const said = m.text.trim().toLowerCase(), bare = said.replace(/[^\p{L}\p{M}\p{N}\s]/gu, '').trim(); if (!bare) return;
-  const k = (await q.all('select * from keywords where is_on order by length(word) desc, created_at')).find(k => { const w = k.word.toLowerCase(); return k.whole ? bare === w : ` ${bare.replace(/\s+/g, ' ')} `.includes(` ${w} `) }); if (!k) return;
+  const said = m.text.trim().toLowerCase(), bare = said.replace(/[^\p{L}\p{M}\p{N}\s]/gu, '').trim(); if (!bare) return false;
+  const k = (await q.all('select * from keywords where is_on order by length(word) desc, created_at')).find(k => { const w = k.word.toLowerCase(); return k.whole ? bare === w : ` ${bare.replace(/\s+/g, ' ')} `.includes(` ${w} `) }); if (!k) return false;
   await q.all('update keywords set hits = hits + 1 where id = $1', [k.id]); const c = (await q.one('select no_sms from contacts where id = $1', [m.contact]))!;
   // Two machines could answer each other for ever.
   if (k.answer && !c.no_sms && (await q.one(`select count(*)::int n from messages where contact_id = $1 and auto = 'Keyword' and at > now() - interval '1 hour'`, [m.contact]))!.n < 10) await queue(q, at, { contact: m.contact, channel: 'SMS', body: merge(k.answer, await values(q, at, m.contact)).slice(0, 1600), ours: m.ours, theirs: m.theirs, auto: 'Keyword' });
   if (k.tag) await q.all('update contacts set tags = array(select distinct unnest(tags || $2::text[])), updated_at = now() where id = $1 and not tags @> $2::text[]', [m.contact, tagsOf(k.tag)]);
-  if (k.flow_id) { const w = await q.one('select id, version from workflows where id = $1 and is_on and deleted_at is null', [k.flow_id]); if (w) await start(q, at, w as any, m.contact, { data: { text: m.text.slice(0, 500) } }) }
+  if (k.flow_id) { const w = await q.one('select id, version from workflows where id = $1 and is_on and deleted_at is null', [k.flow_id]); if (w) await start(q, at, w as any, m.contact, { data: { text: m.text.slice(0, 500) } }) } return !!k.answer;
 }
 
 /** Tells the team when an answer is late. Once for each time somebody waits. */

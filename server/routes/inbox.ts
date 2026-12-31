@@ -2,7 +2,8 @@
 import type { FastifyInstance } from 'fastify';
 import { tx, type Q } from '../db.ts';
 import { account, fail, id, isId, oneOf, text } from '../http.ts';
-import { queue, type NewFile } from '../talk.ts';
+import { queue, say, type NewFile } from '../talk.ts';
+import { useDraft } from '../ai/chat.ts';
 import { e164 } from '../twilio.ts';
 import { PEOPLE } from './deals.ts';
 
@@ -20,7 +21,7 @@ export const oneContact = async (q: Q, c: Acc, i: string) => await q.one(`select
 export default async function (app: FastifyInstance) {
   app.get(V, async r => {
     const c = await account(r), z = r.query as any, v: unknown[] = [mineOf(c)], w = [MINE, 'c.deleted_at is null'], add = (s: string, x: unknown) => { v.push(x); w.push(s.replaceAll('?', '$' + v.length)) }, tab = String(z.tab || 'all');
-    w.push(tab === 'closed' ? 'v.closed' : tab === 'starred' ? 'v.starred' : 'not v.closed'); if (tab === 'unread') w.push('v.unread > 0'); if (tab === 'mine') add('c.owner_id = ?', c.me.id); if (['SMS', 'Email', 'Call'].includes(z.channel)) add('v.channel = ?', z.channel);
+    w.push(tab === 'closed' ? 'v.closed' : tab === 'starred' ? 'v.starred' : 'not v.closed'); if (tab === 'unread') w.push('v.unread > 0'); if (tab === 'mine') add('c.owner_id = ?', c.me.id); if (['SMS', 'Email', 'Call', 'Chat'].includes(z.channel)) add('v.channel = ?', z.channel);
     if (String(z.q || '').trim()) { w[2] = 'true'; add('(c.search like ? or c.id in (select people_who_wrote(?)))', like(String(z.q))) }
     if (z.before && isId(z.id) && !isNaN(Date.parse(z.before))) { v.push(z.before, z.id); w.push(`(date_trunc('milliseconds', v.last_at), v.contact_id) < ($${v.length - 1}::timestamptz, $${v.length}::uuid)`) }
     return await tx(c.scope, async q => ({ ways: await ways(q), rows: await q.all(`select v.contact_id as id, c.name, v.channel, v.last_text, v.last_out, v.last_at, v.unread, v.starred, v.closed, exists (select 1 from messages m where m.contact_id = c.id and m.status = 'Failed' and m.is_out and m.at > now() - interval '7 days') as failed from conversations v join contacts c on c.id = v.contact_id where ${w.join(' and ')} order by date_trunc('milliseconds', v.last_at) desc, v.contact_id desc limit 40`, v), ...(await count(q, c)) }));
@@ -28,13 +29,13 @@ export default async function (app: FastifyInstance) {
   const count = async (q: Q, c: Acc) => await q.one(`select (count(*) filter (where v.unread > 0 and not v.closed))::int as unread, max(v.last_at) as last from conversations v join contacts c on c.id = v.contact_id where ${MINE} and c.deleted_at is null`, [mineOf(c)]);
   /** Asked every few seconds by an open screen, so it stays small. stamp changes when anything in this conversation changes. */
   app.get('/api/accounts/:acc/pulse', async r => {
-    const c = await account(r), k = (r.query as any).contact; return await tx(c.scope, async q => ({ ...await count(q, c), ...(isId(k) ? { stamp: (await q.one(`select md5(coalesce(string_agg(m.id::text || m.status || coalesce(m.note, '') || m.recordings::text, ',' order by m.at desc, m.id), '')) as s from (select m.* from messages m join contacts c on c.id = m.contact_id where ${MINE} and m.contact_id = $2 order by m.at desc, m.id limit 40) m`, [mineOf(c), k])).s } : {}) }));
+    const c = await account(r), k = (r.query as any).contact; return await tx(c.scope, async q => ({ ...await count(q, c), ...(isId(k) ? { stamp: (await q.one(`select md5(coalesce(string_agg(m.id::text || m.status || coalesce(m.note, '') || m.recordings::text, ',' order by m.at desc, m.id), '')) as s from (select m.* from messages m join contacts c on c.id = m.contact_id where ${MINE} and m.contact_id = $2 order by m.at desc, m.id limit 40) m`, [mineOf(c), k])).s + ((await q.one(`select string_agg(t.status || t.seq || (t.draft is not null)::text || coalesce((t.due_at < now() + interval '20 seconds')::text, ''), ',' order by t.id) as s from ai_talks t join contacts c on c.id = t.contact_id where ${MINE} and t.contact_id = $2`, [mineOf(c), k]))?.s || '') } : {}) }));
   });
   app.get(V + '/:id', async r => {
     const c = await account(r), i = id((r.params as any).id), z = r.query as any, before = z.before && !isNaN(Date.parse(z.before)) ? z.before : null;
     return await tx(c.scope, async q => {
       const k = await oneContact(q, c, i), items = await q.all(`select * from (select 'm' as t, m.at, m.id, row_to_json(m) as x from (select ${MSG} from messages m left join users u on u.id = m.user_id where m.contact_id = $1) m union all select 'n', n.created_at, n.id, json_build_object('id', n.id, 'body', n.body, 'who', u.name, 'at', n.created_at, 'user_id', n.user_id) from notes n left join users u on u.id = n.user_id where n.contact_id = $1) z where ($2::timestamptz is null or at < $2 or (at = $2 and id > $3)) order by at desc, id limit 50`, [i, before, isId(z.id) ? z.id : null]);
-      return { contact: k, state: await q.one('select starred, closed, unread from conversations where contact_id = $1', [i]) || { starred: false, closed: false, unread: 0 }, items: items.reverse().map(x => ({ t: x.t, ...x.x })), more: items.length === 50, ways: await ways(q), people: await q.all(PEOPLE), snippets: await q.all('select id, name, body from snippets order by lower(name)'), subject: (await q.one(`select subject from messages where contact_id = $1 and channel = 'Email' and subject is not null order by at desc limit 1`, [i]))?.subject || '', calendars: await q.all(`select id, name, slug from calendars where deleted_at is null and is_on order by created_at`) };
+      return { contact: k, state: await q.one('select starred, closed, unread from conversations where contact_id = $1', [i]) || { starred: false, closed: false, unread: 0 }, items: items.reverse().map(x => ({ t: x.t, ...x.x })), more: items.length === 50, ways: await ways(q), people: await q.all(PEOPLE), snippets: await q.all('select id, name, body from snippets order by lower(name)'), chat: await q.one(`select page, seen_at, seen_at > now() - interval '30 seconds' as here from chat_visitors where contact_id = $1 order by seen_at desc limit 1`, [i]), talks: await q.all(`select t.id, t.channel, t.status, t.reason, t.draft, t.resume_at, t.due_at is not null and t.due_at < now() + interval '20 seconds' as busy, g.name as agent, g.is_on from ai_talks t join ai_agents g on g.id = t.agent_id and g.deleted_at is null where t.contact_id = $1 and t.channel <> 'Call' and t.updated_at > now() - interval '30 days' and (t.visitor_id is null or t.visitor_id = (select id from chat_visitors where contact_id = $1 order by seen_at desc limit 1)) order by t.updated_at desc`, [i]), subject: (await q.one(`select subject from messages where contact_id = $1 and channel = 'Email' and subject is not null order by at desc limit 1`, [i]))?.subject || '', calendars: await q.all(`select id, name, slug from calendars where deleted_at is null and is_on order by created_at`) };
     });
   });
   app.post(V + '/:id', async r => {
@@ -45,12 +46,22 @@ export default async function (app: FastifyInstance) {
     }); return {};
   });
 
+  /** The AI agent in one conversation: stop it, let it go on, use or throw away what it suggests. */
+  app.post(V + '/:id/agent', async r => {
+    const c = await account(r), i = id((r.params as any).id), b = r.body as any, what = oneOf(b?.do, ['off', 'on', 'send', 'drop'] as const, 'what'); await tx(c.scope, async q => {
+      await oneContact(q, c, i); const t = await q.one(`select * from ai_talks where id = $1 and contact_id = $2 and channel <> 'Call' for update`, [id(b.talk), i]); if (!t) return fail(404, 'Not found');
+      if (what === 'send') { if (!t.draft) fail(409, 'This suggestion is gone'); await useDraft(q, at(c), t, text(b.body, 'a message', t.channel === 'SMS' ? 1600 : 20000, 1, 'body'), c.me.id) }
+      else if (what === 'drop') await q.all('update ai_talks set draft = null where id = $1', [t.id]);
+      else await q.all(`update ai_talks set status = $2, reason = $3, resume_at = null, due_at = null, lease = null, lease_until = null, seq = seq + 1, draft = null, tries = 0, updated_at = now() where id = $1`, [t.id, what === 'on' ? 'On' : 'Off', what === 'on' ? null : 'Turned off by hand']);
+    }); return {};
+  });
+
   /* Messages */
   const MAX: Record<string, number> = { SMS: 5e6, Email: 10e6 };
   const readFiles = (v: unknown, ch: string): NewFile[] => { const l = (Array.isArray(v) ? v : []).slice(0, 10).map((f: any) => ({ name: text(f?.name, 'file', 150, 1, 'files'), type: /^[\w.+-]+\/[\w.+-]+$/.test(String(f.type)) ? String(f.type).toLowerCase() : 'application/octet-stream', data: Buffer.from(String(f.data || ''), 'base64') })); if (l.reduce((n, f) => n + f.data.length, 0) > MAX[ch]!) fail(413, ch === 'SMS' ? 'Pictures in a text message may have 5 MB together' : 'Files in an email may have 10 MB together', 'files'); if (l.some(f => !f.data.length)) fail(400, 'This file is empty', 'files'); if (ch === 'SMS' && l.some(f => !SAFE.test(f.type))) fail(400, 'Only pictures can go in a text message', 'files'); return l };
   app.post(M, { bodyLimit: 15 * 1024 * 1024 }, async r => {
-    const c = await account(r), b = r.body as any, ch = oneOf(b?.channel, ['SMS', 'Email'] as const, 'channel'), files = readFiles(b.files, ch), body = typeof b.body === 'string' ? b.body.replace(/\0/g, '').trim() : ''; let when: Date | null = null;
-    if (!body && !files.length) fail(400, 'Write a message first', 'body'); if (body.length > (ch === 'SMS' ? 1600 : 50000)) fail(400, ch === 'SMS' ? 'A text message may have up to 1,600 characters' : 'This text is too long', 'body');
+    const c = await account(r), b = r.body as any, ch = oneOf(b?.channel, ['SMS', 'Email', 'Chat'] as const, 'channel'), files = ch === 'Chat' ? [] : readFiles(b.files, ch), body = typeof b.body === 'string' ? b.body.replace(/\0/g, '').trim() : ''; let when: Date | null = null;
+    if (!body && !files.length) fail(400, 'Write a message first', 'body'); if (body.length > (ch === 'SMS' ? 1600 : ch === 'Chat' ? 4000 : 50000)) fail(400, ch === 'SMS' ? 'A text message may have up to 1,600 characters' : 'This text is too long', 'body');
     return await tx(c.scope, async q => {
       if (b.when) { if (!/^\d{4}-\d\d-\d\d[T ]\d\d:\d\d$/.test(String(b.when))) fail(400, 'Choose a day and a time', 'when'); when = (await q.one<{ t: Date }>('select ($1::timestamp at time zone $2) as t', [b.when, c.account.timezone]).catch(() => fail(400, 'Choose a day and a time', 'when')))!.t; if (+when < Date.now()) fail(400, 'This time is already over', 'when'); if (+when > Date.now() + 366 * 86400_000) fail(400, 'Choose a time within one year', 'when') }
       const k = await oneContact(q, c, id(b.contact_id)); if (k.deleted_at) fail(409, 'This contact was deleted'); const w = await ways(q), base = { contact: k.id, body, user: c.me.id, when, files };
@@ -58,6 +69,7 @@ export default async function (app: FastifyInstance) {
         if (k.no_sms) fail(409, 'This person has opted out of text messages'); const last = await q.one(`select ours from messages where contact_id = $1 and channel = 'SMS' order by at desc limit 1`, [k.id]), can = w.numbers.filter((n: any) => n.sms), n = can.find((n: any) => n.id === b.number_id) || can.find((n: any) => n.phone === last?.ours) || can[0]; if (!n) return fail(409, 'Connect a phone number for text messages first');
         if (files.length && !n.mms) fail(409, 'This number cannot send pictures', 'files'); const to = e164(k.phone, w.dial); if (!to) return fail(400, 'This contact has no full phone number'); return { id: await queue(q, at(c), { ...base, channel: ch, ours: n.phone, theirs: to }) };
       }
+      if (ch === 'Chat') { const v = await q.one('select id from chat_visitors where contact_id = $1 order by seen_at desc limit 1', [k.id]); if (!v) return fail(409, 'This person has never written in the website chat'); if (when) fail(400, 'A chat message goes out at once', 'when'); return { id: await say(q, at(c), { contact: k.id, visitor: v.id, body, user: c.me.id }) } }
       if (!w.email) return fail(409, 'Connect a mailbox first'); if (k.no_email) fail(409, 'This person does not want email'); if (!k.email) return fail(400, 'This contact has no email address');
       const subject = text(b.subject, 'a subject', 300, 1, 'subject').replace(/[\r\n]+/g, ' '), old = isId(b.reply_to) ? await q.one(`select provider_id from messages where id = $1 and contact_id = $2 and channel = 'Email'`, [b.reply_to, k.id]) : null;
       return { id: await queue(q, at(c), { ...base, channel: ch, subject, ours: w.email.address, theirs: k.email.toLowerCase(), reply: old?.provider_id?.startsWith('<') ? old.provider_id : null }) };

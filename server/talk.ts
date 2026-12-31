@@ -11,7 +11,7 @@ import { t } from './words.ts';
 export type At = { agency: string; account: string };
 export type Channel = { id: string; agency_id: string; account_id: string; kind: 'twilio' | 'email'; config: any; secret_enc: string; hook: string; state: any; error: string | null; checked_at: Date | null; created_at: Date };
 export type NewFile = { name: string; type: string; data: Buffer };
-export type Incoming = { contact: string; channel: 'SMS' | 'Email' | 'Call'; body?: string; subject?: string | null; status?: string; ours?: string | null; theirs?: string | null; provider: string; reply?: string | null; files?: NewFile[]; user?: string | null };
+export type Incoming = { contact: string; channel: 'SMS' | 'Email' | 'Call' | 'Chat'; visitor?: string | null; body?: string; subject?: string | null; status?: string; ours?: string | null; theirs?: string | null; provider: string; reply?: string | null; files?: NewFile[]; user?: string | null };
 const SYS = { scope: 'system' } as const;
 export const secret = <T = any>(c: Pick<Channel, 'id' | 'secret_enc'>): T => JSON.parse(open(c.secret_enc, 'channel:' + c.id));
 export const channel = (q: Q, kind: string) => q.one<Channel>('select * from channels where kind = $1', [kind]);
@@ -25,6 +25,15 @@ const waiting = (q: Q, contact: string) => q.all(`update conversations v set wai
 /** A person of the team has answered. The time is counted in opening hours. */
 const answered = (q: Q, contact: string, message: string) => q.all(`with v as (select v.contact_id, v.waiting_since, v.answer_by, t.hours, a.timezone from conversations v join targets t on t.account_id = v.account_id join accounts a on a.id = v.account_id where v.contact_id = $1 and v.waiting_since is not null for update of v), u as (update conversations c set waiting_since = null, answer_by = null, late_told = false from v where c.contact_id = v.contact_id) update messages m set answer_sec = open_seconds(v.waiting_since, now(), v.hours, v.timezone), answer_late = now() > v.answer_by from v where m.id = $2`, [contact, message]);
 
+/** A person of the team writes to somebody: AI agents step back in this conversation for as long as it was chosen. */
+export const stepBack = (q: Q, contact: string) => q.all(`update ai_talks t set status = 'Paused', reason = 'A person of the team answered', due_at = null, lease = null, lease_until = null, seq = seq + 1, draft = null, resume_at = now() + coalesce((g.live->'limits'->>'back')::int, 12) * interval '1 hour', updated_at = now() from ai_agents g where g.id = t.agent_id and t.contact_id = $1 and t.channel <> 'Call' and t.status in ('On', 'Paused', 'Handed over')`, [contact]);
+const byHand = async (q: Q, contact: string, message: string) => { await answered(q, contact, message); await stepBack(q, contact) };
+/** A message for the chat window on a website. It is there at once: the window asks for it. */
+export async function say(q: Q, at: At, m: { contact: string; visitor: string; body: string; user?: string | null; auto?: string | null }) {
+  const id = (await q.one(`insert into messages (agency_id, account_id, contact_id, channel, is_out, status, body, user_id, auto, visitor_id) values ($1, $2, $3, 'Chat', true, 'Sent', $4, $5, $6, $7) returning id`, [at.agency, at.account, m.contact, m.body, m.user || null, m.auto || null, m.visitor]))!.id as string;
+  await touch(q, at, m.contact, { channel: 'Chat', text: m.body, out: true }); if (m.user) await byHand(q, m.contact, id); return id;
+}
+
 /** Finds the contact with this number or address, or makes one. Two messages at the same moment do not make two contacts. */
 export async function personFor(q: Q, at: At, o: { phone?: string; email?: string; name?: string; dial?: string; source: string; make?: boolean }) {
   const key = o.email || o.phone || 'hidden'; await q.all('select pg_advisory_xact_lock(hashtext($1))', [`person:${at.account}:${key}`]);
@@ -36,7 +45,7 @@ export async function personFor(q: Q, at: At, o: { phone?: string; email?: strin
 }
 /** Stores something that came in. Returns null when it was already here: providers send the same thing again when they are not sure. */
 export async function receive(q: Q, at: At, m: Incoming) {
-  const r = await q.one(`insert into messages (agency_id, account_id, contact_id, channel, is_out, status, subject, body, ours, theirs, provider_id, reply_to, user_id) values ($1, $2, $3, $4, false, $5, $6, $7, $8, $9, $10, $11, $12) on conflict (account_id, provider_id) where provider_id is not null do nothing returning id`, [at.agency, at.account, m.contact, m.channel, m.status || 'Received', m.subject ? clean(m.subject, 500) : null, clean(m.body, 100000), m.ours || null, m.theirs || null, m.provider.slice(0, 900), m.reply || null, m.user || null]);
+  const r = await q.one(`insert into messages (agency_id, account_id, contact_id, channel, is_out, status, subject, body, ours, theirs, provider_id, reply_to, user_id, visitor_id) values ($1, $2, $3, $4, false, $5, $6, $7, $8, $9, $10, $11, $12, $13) on conflict (account_id, provider_id) where provider_id is not null do nothing returning id`, [at.agency, at.account, m.contact, m.channel, m.status || 'Received', m.subject ? clean(m.subject, 500) : null, clean(m.body, 100000), m.ours || null, m.theirs || null, m.provider.slice(0, 900), m.reply || null, m.user || null, m.visitor || null]);
   if (!r) return null; await addFiles(q, at, r.id, m.files || []);
   await touch(q, at, m.contact, { channel: m.channel, text: m.channel === 'Call' ? 'Incoming call' : m.subject && !m.body?.trim() ? m.subject : m.body?.trim() || (m.files?.length ? m.files[0]!.name : ''), out: false, unread: m.channel !== 'Call' }); if (m.channel !== 'Call') await waiting(q, m.contact);
   return r.id as string;
@@ -45,7 +54,7 @@ export const addFiles = async (q: Q, at: At, message: string, files: NewFile[]) 
 
 export async function queue(q: Q, at: At, m: { contact: string; channel: 'SMS' | 'Email'; body: string; subject?: string | null; ours: string; theirs: string; user?: string | null; auto?: string | null; when?: Date | null; reply?: string | null; files?: NewFile[]; mail_id?: string | null; vars?: object | null; bulk?: boolean; flow_id?: string | null; step?: string | null; run_id?: string | null; campaign_id?: string | null; variant?: string | null; quiet?: boolean }) {
   const id = (await q.one('insert into messages (agency_id, account_id, contact_id, channel, is_out, status, subject, body, ours, theirs, user_id, auto, send_at, reply_to, mail_id, vars, bulk, flow_id, step, run_id, campaign_id, variant) values ($1, $2, $3, $4, true, $5, $6, $7, $8, $9, $10, $11, coalesce($12, now()), $13, $14, $15, $16, $17, $18, $19, $20, $21) returning id', [at.agency, at.account, m.contact, m.channel, m.when ? 'Scheduled' : 'Waiting', m.subject || null, m.body, m.ours, m.theirs, m.user || null, m.auto || null, m.when || null, m.reply || null, m.mail_id || null, m.vars || null, !!m.bulk, m.flow_id || null, m.step || null, m.run_id || null, m.campaign_id || null, m.variant || null]))!.id as string;
-  await addFiles(q, at, id, m.files || []); if (!m.when && !m.quiet) await touch(q, at, m.contact, { channel: m.channel, text: m.body || m.files?.[0]?.name || '', out: true }); if (!m.when && m.user) await answered(q, m.contact, id); return id;
+  await addFiles(q, at, id, m.files || []); if (!m.when && !m.quiet) await touch(q, at, m.contact, { channel: m.channel, text: m.body || m.files?.[0]?.name || '', out: true }); if (!m.when && m.user) await byHand(q, m.contact, id); return id;
 }
 export const fileLink = (at: At, id: string) => `${urlFor(baseHost)}/hooks/file/${sign({ k: 'file', g: at.agency, c: at.account, f: id }, 2 * 86400_000)}`;
 
@@ -69,7 +78,7 @@ async function sendOne(m: any) {
     if (out) await q.all(`update messages set status = case when status = 'Sending' then 'Sent' else status end, provider_id = $2, segments = $3, error = null, error_code = null where id = $1`, [m.id, out.provider, out.segments || null]);
     else await q.all(`update messages set status = $2, error = $3, error_code = $4, send_at = now() + $5 * interval '1 minute' where id = $1 and status = 'Sending'`, [m.id, again ? 'Waiting' : 'Failed', error, code, again ? WAIT[m.tries - 1] : 0]);
     if (code === '21610') await q.all('update contacts set no_sms = true where id = $1', [m.contact_id]);
-    if (out && m.was === 'Scheduled') { await touch(q, at, m.contact_id, { channel: m.channel, text: m.body, out: true }); if (m.user_id) await answered(q, m.contact_id, m.id) }
+    if (out && m.was === 'Scheduled') { await touch(q, at, m.contact_id, { channel: m.channel, text: m.body, out: true }); if (m.user_id) await byHand(q, m.contact_id, m.id) }
   });
 }
 /** Emails that were not written by hand to this one person: they carry the design and a link to stop them. */

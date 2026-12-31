@@ -30,7 +30,7 @@ export async function values(q: Q, at: At, contact: string, data: any = {}, home
     appointment: b?.calendar || '', appointment_date: b ? f(b.starts_at, { weekday: 'long', day: 'numeric', month: 'long' }) : '', appointment_time: b ? f(b.starts_at, { hour: '2-digit', minute: '2-digit' }) : '', appointment_when: b ? moment(b.starts_at, zone, lang) : '', appointment_place: b?.place || '', reschedule_link: b ? `${h.base}/booking/${bookingToken(at, b.id)}` : '', deal: d?.name || '', deal_value: d ? String(d.value) : '', deal_stage: d?.stage || '' });
   for (const c of h.calendars) v['booking_link:' + c.slug] = `${h.base}/book/${c.slug}`; flat(k.custom, 'custom.', v); if (data.hook) flat(data.hook, 'hook.', v);
   if (data.entry) { const e = await q.one('select answers, score, total from form_entries where id = $1', [data.entry]); if (e) { for (const a of e.answers) v['answer.' + a.id] = answerText(a.a); v.answers = e.answers.map((a: any) => `${a.q}: ${answerText(a.a)}`).join('\n'); v.score = String(e.score ?? ''); v.total = String(e.total ?? '') } }
-  if (data.text) v.message = String(data.text); return v;
+  if (data.text) v.message = String(data.text); if (data.ai) v.ai = String(data.ai); return v;
 }
 const TOKEN = /\{\{\s*([\w.]+(?::[\w-]+)?)\s*(?:\|([^{}]*))?\}\}/g;
 export const merge = (s: string, v: Values) => String(s || '').replace(TOKEN, (_m, k, or) => v[k] || (or || '').trim());

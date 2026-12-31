@@ -14,7 +14,7 @@ type Log = { status: 'Done' | 'Waiting' | 'Skipped' | 'Failed'; text: string; me
 type Result = { log?: Log; next?: string | null; wait?: any; wake?: Date; stop?: string; data?: object };
 const SYS = { scope: 'system' } as const, MAX_STEPS = 500, UNIT: Record<string, number> = { minutes: 1, hours: 60, days: 1440, weeks: 10080 };
 const mins = (w: any) => Math.max(0, Math.min(Number(w?.n) || 0, 100000)) * (UNIT[w?.u] || 1440);
-export const BRANCH = new Set(['if', 'split', 'loop']), SENDS = new Set(['sms', 'email']);
+export const BRANCH = new Set(['if', 'split', 'loop', 'ai_if']), SENDS = new Set(['sms', 'email']);
 
 /* ---- The plan ---- */
 /** Which event each start listens to. The others are looked at by the clock. */
@@ -149,6 +149,11 @@ async function fact(c: Ctx, f: string): Promise<string[]> {
 }
 export const holds = (l: string[], op: string, want: string) => { const w = String(want ?? '').trim().toLowerCase(), v = l.map(x => String(x).trim().toLowerCase()), s = v.join(', '); switch (op) { case 'is not': return !v.includes(w); case 'contains': return s.includes(w); case 'does not contain': return !s.includes(w); case 'is filled': return s !== ''; case 'is empty': return s === ''; case 'is more than': return parseFloat(s) > parseFloat(w); case 'is less than': return parseFloat(s) < parseFloat(w); default: return v.includes(w) } };
 
+/** Hands work to the AI, or returns it when it is finished. */
+async function aiJob({ q, at, r, n }: Ctx, kind: string, data: object): Promise<any> {
+  const again = (job: string) => ({ wait: { for: 'ai', job }, wake: new Date(Date.now() + 3600_000) }); if (r.wait?.for === 'ai') { const j = await q.one('select status, result, error from ai_jobs where id = $1', [r.wait.job]); return j && j.status !== 'Done' && j.status !== 'Failed' ? again(r.wait.job) : j || { status: 'Failed', error: 'The AI could not do this' } }
+  const j = (await q.one('insert into ai_jobs (agency_id, account_id, kind, run_id, step, data) values ($1, $2, $3, $4, $5, $6) returning id', [at.agency, at.account, kind, r.id, n.id, { ...data, contact: r.contact_id }]))!.id as string; return { log: { status: 'Waiting', text: kind === 'call' ? 'The AI agent calls' : 'The AI is working on it' }, ...again(j) };
+}
 const DO: Record<string, (c: Ctx) => Promise<Result>> = {
   async sms({ q, at, r, n, v }) {
     const c = await channel(q, 'twilio'), k = (await q.one('select phone, no_sms from contacts where id = $1', [r.contact_id]))!; if (!c) return skip('Text messages are not connected'); if (k.no_sms) return skip('This person has opted out of text messages'); const to = e164(k.phone, c.config.dial); if (!to) return skip('This contact has no full phone number');
@@ -216,6 +221,10 @@ const DO: Record<string, (c: Ctx) => Promise<Result>> = {
     const x = await v(), url = merge(n.url, x), k = await q.one('select id, name, email, phone, company, source, tags, custom from contacts where id = $1', [r.contact_id]); if (!/^https?:\/\/[^\s]+$/i.test(url)) return skip('This is not a web address');
     await deliver(q, at, 'webhook', `${r.id}:${r.n}`, { url, method: n.method === 'GET' ? 'GET' : n.method === 'PUT' ? 'PUT' : 'POST', headers: n.headers || '', body: n.body ? merge(n.body, x) : { contact: k, automation: r.workflow_id, ...(r.data.appointment ? { appointment: { id: r.data.appointment, when: x.appointment_when } } : {}), ...(x.answers ? { answers: Object.fromEntries((await q.one('select answers from form_entries where id = $1', [r.data.entry])).answers.map((a: any) => [a.q, answerText(a.a)])) } : {}) } }, { run: r.id }); return ok('Handed to ' + new URL(url).host);
   },
+  /* AI steps: the work is handed over and this person rests here until it is done. */
+  async ai_write(c) { const j = await aiJob(c, 'write', { text: merge(c.n.text, await c.v()).slice(0, 8000), know: c.n.know !== false }); if (!('status' in j)) return j; return j.status === 'Done' ? ok('The AI wrote: ' + j.result.text, { data: { ai: j.result.text } }) : { ...skip(j.error || 'The AI could not do this'), data: { ai: '' } } },
+  async ai_if(c) { const j = await aiJob(c, 'decide', { text: merge(c.n.text, await c.v()).slice(0, 4000) }); if (!('status' in j)) return j; const y = j.status === 'Done' && j.result.yes, l = y ? c.n.yes : c.n.no; return { log: { status: j.status === 'Done' ? 'Done' : 'Skipped', text: j.status === 'Done' ? `${y ? 'Yes' : 'No'}: ${j.result.reason}` : j.error }, next: l?.[0]?.id ?? after(c.m, c.n.id) } },
+  async ai_call(c) { const j = await aiJob(c, 'call', { agent: c.n.agent, why: merge(c.n.why, await c.v()).slice(0, 1000) }); if (!('status' in j)) return j; return j.status === 'Done' ? ok('The AI agent called') : skip(j.error || 'The call could not be made') },
   async flow_add({ q, at, r, n }) { const w = isId(n.flow) ? await q.one('select id, version, name from workflows where id = $1 and is_on and deleted_at is null', [n.flow]) : null; if (!w) return skip('This automation is off'); return await start(q, at, w as any, r.contact_id, { depth: r.depth + 1, data: { ...r.data, loops: undefined, goals: undefined, waited: undefined }, about: r.about }) ? ok('Started ' + w.name) : skip('This person is already in it') },
   async flow_remove({ q, r, n }) { const l = isId(n.flow) ? await q.all(`update workflow_runs set status = 'Stopped', reason = 'Taken out by another automation', ended_at = now(), step = null, wait = null where workflow_id = $1 and contact_id = $2 and status = 'Active' and id <> $3 returning id`, [n.flow, r.contact_id, r.id]) : []; return l.length ? ok('Taken out') : skip('This person was not in it') },
 };

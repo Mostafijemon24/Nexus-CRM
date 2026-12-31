@@ -5,6 +5,7 @@ import nodemailer from 'nodemailer';
 import { ImapFlow } from 'imapflow';
 import { simpleParser } from 'mailparser';
 import { config } from './config.ts';
+import { heard } from './ai/chat.ts';
 import { tx } from './db.ts';
 import { personFor, receive, secret, type Channel, type NewFile } from './talk.ts';
 import { applyRules, type Mail } from './rules.ts';
@@ -61,7 +62,7 @@ export async function takeMail(c: Channel, source: Buffer) {
     const known = refs.length ? (await q.one(`select m.contact_id from messages m join contacts k on k.id = m.contact_id and k.deleted_at is null where m.provider_id = any($1) and m.is_out order by m.at desc limit 1`, [refs]))?.contact_id as string | undefined : undefined;
     const contact = known || await personFor(q, at, { email: addr, name: from?.name || '', source: 'Email', make: !!rule?.contact || (!robot && c.config.make_contacts !== false) }); if (!contact) return 'skipped';
     const lost = p.attachments.length - files.length, text = (p.text || '').trim() + (lost ? `\n\n[${lost} attachments were too large. They are in the mailbox.]` : '');
-    const id = await receive(q, at, { contact, channel: 'Email', subject: p.subject || null, body: text, ours: c.config.address, theirs: addr, provider: mail.id, reply: p.inReplyTo || null, files }); if (!id) return 'twice'; await rule?.act?.(contact); return 'stored';
+    const id = await receive(q, at, { contact, channel: 'Email', subject: p.subject || null, body: text, ours: c.config.address, theirs: addr, provider: mail.id, reply: p.inReplyTo || null, files }); if (!id) return 'twice'; await rule?.act?.(contact); if (!robot && !auto && !own) await heard(q, at, { contact, channel: 'Email', ours: c.config.address, theirs: addr, reply: mail.id, subject: p.subject || null }); return 'stored';
   });
 }
 export async function readBox(c: Channel) {

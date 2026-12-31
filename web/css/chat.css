@@ -1,0 +1,15 @@
+*{box-sizing:border-box}html,body{height:100%;margin:0}body{font:16px/1.5 "Hanken Grotesk","Hind Siliguri",system-ui,Arial,sans-serif;color:#161a2b;background:#fff}
+#chat{display:flex;flex-direction:column;height:100%}
+.top{display:flex;align-items:center;gap:12px;padding:14px 10px 14px 18px;background:var(--c);color:var(--k)}[dir=rtl] .top{padding:14px 18px 14px 10px}
+.top b{display:block;font-size:17px;line-height:1.3}.top span{font-size:13.5px;opacity:.92}.top div{flex:1;min-width:0;overflow-wrap:anywhere}
+.x{width:44px;height:44px;border:0;border-radius:50%;background:transparent;color:inherit;cursor:pointer;display:grid;place-items:center}.x:hover{background:rgba(127,127,127,.25)}
+.list{flex:1;overflow-y:auto;padding:18px 16px 8px;display:flex;flex-direction:column;gap:10px;overscroll-behavior:contain}
+.m{max-width:84%;align-self:flex-start}.m p{margin:0;padding:10px 14px;border-radius:16px;border-end-start-radius:5px;background:#eef0f6;white-space:pre-wrap;overflow-wrap:anywhere}.m a{color:inherit}.m small{display:block;margin:3px 6px 0;color:#5a6178;font-size:12.5px}
+.m.me{align-self:flex-end}.m.me p{background:var(--c);color:var(--k);border-radius:16px;border-end-end-radius:5px}.m.me small{text-align:end}.m.bad p{opacity:.7}.m.bad small{color:#b4232a}
+.dots{align-self:flex-start;display:flex;gap:5px;padding:14px;border-radius:16px;background:#eef0f6}.dots i{width:8px;height:8px;border-radius:50%;background:#7b829a;animation:b 1.2s infinite}.dots i:nth-child(2){animation-delay:.18s}.dots i:nth-child(3){animation-delay:.36s}@keyframes b{0%,60%,100%{opacity:.35}30%{opacity:1}}@media(prefers-reduced-motion:reduce){.dots i{animation:none}}
+form{padding:10px 12px 12px;border-top:1px solid #dfe2ec}.row{display:flex;gap:8px;align-items:flex-end}
+textarea,input{width:100%;font:inherit;color:inherit;background:#fff;border:1.5px solid #8d93a8;border-radius:12px;padding:10px 13px;min-height:46px}textarea{resize:none;max-height:130px;display:block}
+label{display:block;font-size:14px;font-weight:600;margin:0 0 10px}label input{margin-top:4px;font-weight:400}
+.go{flex:none;min-width:46px;height:46px;border:0;border-radius:12px;background:var(--c);color:var(--k);cursor:pointer;display:grid;place-items:center;padding:0}.go:disabled{opacity:.5;cursor:default}[dir=rtl] .go svg{transform:scaleX(-1)}
+.hint{margin:8px 2px 0;font-size:12.5px;line-height:1.4;color:#5a6178}.err{margin:0 0 8px;color:#b4232a;font-size:14px}:focus-visible{outline:3px solid #7f9bff;outline-offset:2px}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}

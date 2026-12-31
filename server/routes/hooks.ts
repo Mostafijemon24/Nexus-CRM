@@ -3,6 +3,8 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { unsign } from '../crypto.ts';
 import { tx, type Q } from '../db.ts';
 import { fail, isId } from '../http.ts';
+import { heard } from '../ai/chat.ts';
+import { AI_HOOKS, outgoing, over, take, voiceFor } from '../ai/voice.ts';
 import { answerWord } from '../rules.ts';
 import { queue, personFor, receive, secret, stopWord, touch, type At, type Channel, type NewFile } from '../talk.ts';
 import { e164, el, hookUrl, identity, media, plain, say, signed, twiml, whoIs, wordsFor } from '../twilio.ts';
@@ -20,6 +22,9 @@ const numberOf = (q: Q, phone: string) => q.one('select * from numbers where pho
 const call = async (h: Hook) => { const m = isId(h.z.m) ? await h.q.one(`select m.*, k.name from messages m join contacts k on k.id = m.contact_id where m.id = $1 and m.channel = 'Call'`, [h.z.m]) : null; return m || fail(404, 'Not found') };
 const secs = (v: unknown) => Math.max(0, Math.round(Number(v)) || 0);
 const voicemail = (h: Hook, m: any, n: any) => twiml(n?.greeting ? say(n.greeting, n.lang) : say(GREETING, 'en-US'), el('Record', { action: hookUrl(h.c.hook, 'voicemail', { m: m.id }), maxLength: 180, playBeep: true, finishOnKey: '#' }), el('Hangup'));
+
+/** Nobody of the team took the call: the AI agent does when there is one, and has not had this call already. Otherwise the voicemail. */
+async function nobody(h: Hook, m: any, n: any) { const a = n && m.auto !== 'AI agent' ? await voiceFor(h.q, h.at, n.id, 'missed') : null; return a ? await take(h, a, m) : voicemail(h, m, n) }
 
 /** The end of a call that nobody took. It becomes unread, and the caller gets a text message when that is set up. */
 async function missed(h: Hook, m: any, status: 'Missed' | 'Voicemail') {
@@ -39,21 +44,23 @@ const HOOKS: Record<string, (h: Hook) => Promise<string>> = {
   async sms(h) {
     const from = e164(h.b.From) || h.b.From || '', to = h.b.To || '', sid = h.b.MessageSid || h.b.SmsSid || ''; if (!sid || !from) return twiml(); if (await h.q.one('select 1 from messages where provider_id = $1', [sid])) return twiml();
     const files: NewFile[] = (h as any).files || [], lost = (h as any).lost as number, contact = (await personFor(h.q, h.at, { phone: from, dial: h.c.config.dial, source: 'Text message' }))!, stored = await receive(h.q, h.at, { contact, channel: 'SMS', body: (h.b.Body || '') + (lost ? `\n[${lost} files could not be fetched]` : ''), ours: to, theirs: from, provider: sid, files });
-    const w = h.b.OptOutType ? ({ STOP: 'stop', START: 'start' } as any)[h.b.OptOutType.toUpperCase()] : stopWord(h.b.Body || ''); if (stored && w) await h.q.all('update contacts set no_sms = $2 where id = $1', [contact, w === 'stop']); else if (stored) await answerWord(h.q, h.at, { contact, text: h.b.Body || '', ours: to, theirs: from }); return twiml();
+    const w = h.b.OptOutType ? ({ STOP: 'stop', START: 'start' } as any)[h.b.OptOutType.toUpperCase()] : stopWord(h.b.Body || ''); if (stored && w) await h.q.all('update contacts set no_sms = $2 where id = $1', [contact, w === 'stop']); else if (stored && !await answerWord(h.q, h.at, { contact, text: h.b.Body || '', ours: to, theirs: from })) await heard(h.q, h.at, { contact, channel: 'SMS', ours: to, theirs: from }); return twiml();
   },
   async voice(h) {
     const n = await numberOf(h.q, h.b.To || ''); if (!n || !h.b.CallSid) return twiml(el('Reject')); const from = HIDDEN.has(h.b.From || '') ? null : e164(h.b.From), sid = h.b.CallSid;
     let m = await h.q.one('select m.*, k.name from messages m join contacts k on k.id = m.contact_id where m.provider_id = $1', [sid]);
     if (!m) { const contact = (await personFor(h.q, h.at, { phone: from || undefined, dial: h.c.config.dial, source: 'Call' }))!; await receive(h.q, h.at, { contact, channel: 'Call', status: 'Ringing', ours: n.phone, theirs: from, provider: sid }); m = await h.q.one('update messages m set record = $2 from contacts k where k.id = m.contact_id and m.provider_id = $1 returning m.*, k.name', [sid, n.record]) }
+    const a = await voiceFor(h.q, h.at, n.id, 'first'); if (a) return take(h, a, m);
     const users = await ringing(h.q, n, m.contact_id), first = n.record && n.notice ? say(n.notice, n.lang) : '';
-    if (users.length) return twiml(first, dial(h, m, n, 1, client(h, m, m.name, users).join(''))); if (n.forward) return twiml(first, forward(h, m, n)); return voicemail(h, m, n);
+    if (users.length) return twiml(first, dial(h, m, n, 1, client(h, m, m.name, users).join(''))); if (n.forward) return twiml(first, forward(h, m, n)); return nobody(h, m, n);
   },
   /** After ringing: the call was taken, or the next thing is tried. */
   async dialed(h) {
     const m = await call(h), n = await numberOf(h.q, m.ours), step = Number(h.z.step) || 1;
     if (h.b.DialCallStatus === 'completed') { await h.q.all(`update messages set status = 'Answered', seconds = coalesce(seconds, 0) + $2 where id = $1 and status in ('Ringing', 'In progress')`, [m.id, secs(h.b.DialCallDuration)]); return twiml(el('Hangup')) }
     if (h.b.CallStatus === 'completed' || h.b.CallStatus === 'canceled') { if (!m.is_out && m.status === 'Ringing') await missed(h, m, 'Missed'); return twiml() } // the caller has hung up
-    if (step === 1 && n?.forward) return twiml(forward(h, m, n)); return m.is_out ? twiml(el('Hangup')) : voicemail(h, m, n);
+    if (step === 3) { const t = await h.q.one('select g.live from ai_talks t join ai_agents g on g.id = t.agent_id where t.message_id = $1', [m.id]), to = e164(t?.live?.act?.phone, h.c.config.dial); if (to) return twiml(dial(h, m, n, 2, el('Number', { url: hookUrl(h.c.hook, 'screen', { m: m.id }) }, plain(to)), { callerId: m.ours })) }
+    if (step === 1 && n?.forward) return twiml(forward(h, m, n)); return m.is_out ? twiml(el('Hangup')) : nobody(h, m, n);
   },
   /** On a forwarded phone somebody has to press a key, so that the voicemail of a mobile phone does not take the call. */
   async screen(h) { const m = await call(h), n = await numberOf(h.q, m.ours); return twiml(el('Gather', { numDigits: 1, timeout: 10, action: hookUrl(h.c.hook, 'taken', { m: m.id }) }, say(`Call for ${n?.label || 'you'}. Press any key to take it.`, 'en-US')), el('Hangup')) },
@@ -64,8 +71,14 @@ const HOOKS: Record<string, (h: Hook) => Promise<string>> = {
   /** Twilio reports the end of every call here, also when something above never arrived. */
   async ended(h) {
     const m = await h.q.one(`select m.*, k.name from messages m join contacts k on k.id = m.contact_id where m.provider_id = $1 and m.channel = 'Call'`, [h.b.CallSid || '']); if (!m || !['completed', 'busy', 'failed', 'no-answer', 'canceled'].includes(h.b.CallStatus || '')) return '';
-    if (m.status === 'In progress') await h.q.all(`update messages set status = 'Answered', seconds = coalesce(seconds, $2) where id = $1`, [m.id, secs(h.b.CallDuration)]); else if (m.status === 'Ringing') { if (m.is_out) await h.q.all(`update messages set status = 'No answer' where id = $1`, [m.id]); else await missed(h, m, 'Missed') } return '';
+    if (m.status === 'In progress') await h.q.all(`update messages set status = 'Answered', seconds = coalesce(seconds, $2) where id = $1`, [m.id, secs(h.b.CallDuration)]); else if (m.status === 'Ringing') { if (m.is_out) await h.q.all(`update messages set status = 'No answer' where id = $1`, [m.id]); else await missed(h, m, 'Missed') } await over(h.q, h.at, m.id); return '';
   },
+  /** The AI agent puts the caller through: the browsers ring, then the other phone, then the voicemail. */
+  async 'ai-pass'(h) {
+    const m = await call(h), t = await h.q.one('select g.live from ai_talks t join ai_agents g on g.id = t.agent_id where t.message_id = $1', [m.id]), n = await numberOf(h.q, m.ours), to = e164(t?.live?.act?.phone, h.c.config.dial), users = t?.live?.act?.to?.length ? await ringing(h.q, { ring: t.live.act.to }, m.contact_id) : to ? [] : await ringing(h.q, n || { ring: [] }, m.contact_id);
+    await h.q.all(`update messages set status = 'In progress' where id = $1`, [m.id]); if (users.length) return twiml(dial(h, m, n, to ? 3 : 2, client(h, m, m.name, users).join(''))); return to ? twiml(dial(h, m, n, 2, el('Number', { url: hookUrl(h.c.hook, 'screen', { m: m.id }) }, plain(to)), { callerId: m.ours })) : voicemail(h, m, n);
+  },
+  'ai-out': h => outgoing(h),
   /** A call that somebody started in the browser. It was written down a moment ago by the same person. */
   async out(h) {
     const w = whoIs(h.b.From || ''), i = h.b.m; if (!w || w.account !== h.at.account || !isId(i)) return twiml(el('Reject'));
@@ -86,11 +99,11 @@ const forward = (h: Hook, m: any, n: any) => dial(h, m, n, 2, el('Number', { url
 export default async function (app: FastifyInstance) {
   app.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string', bodyLimit: 256 * 1024 }, (_r, s, done) => done(null, Object.fromEntries(new URLSearchParams(String(s)))));
   app.post('/hooks/twilio/:hook/:what', async (r: FastifyRequest, p) => {
-    const { hook, what } = r.params as any, f = Object.hasOwn(HOOKS, what) ? HOOKS[what] : null, c = f && /^[0-9a-f]{48}$/.test(hook) ? await tx({ scope: 'auth' }, q => q.one<Channel>(`select * from channels where hook = $1 and kind = 'twilio'`, [hook])) : null; if (!c || !f) return fail(404, 'Not found');
+    const { hook, what } = r.params as any, ai = Object.hasOwn(AI_HOOKS, what) ? AI_HOOKS[what] : null, f = Object.hasOwn(HOOKS, what) ? HOOKS[what] : null, c = (f || ai) && /^[0-9a-f]{48}$/.test(hook) ? await tx({ scope: 'auth' }, q => q.one<Channel>(`select * from channels where hook = $1 and kind = 'twilio'`, [hook])) : null; if (!c || !(f || ai)) return fail(404, 'Not found');
     const b = (r.body && typeof r.body === 'object' ? r.body : {}) as Record<string, string>, token = secret(c).token; if (!signed(token, String(r.headers['x-twilio-signature'] || ''), r.raw.url || '', b)) return fail(403, 'This request was not signed by Twilio');
-    const at = { agency: c.agency_id, account: c.account_id }, extra: any = {};
+    const at = { agency: c.agency_id, account: c.account_id }, extra: any = {}; if (ai) return p.type('text/xml; charset=utf-8').send(await ai({ c, at, b, z: r.query as any }));
     if (what === 'sms' && Number(b.NumMedia) > 0) { const l = await Promise.allSettled(Array.from({ length: Math.min(10, Number(b.NumMedia)) }, async (_, i) => { const type = b['MediaContentType' + i] || 'application/octet-stream'; return { name: `file-${i + 1}.${type.split('/')[1]?.replace(/[^\w]+.*/, '') || 'bin'}`, type, data: await media({ sid: c.config.sid, token }, b['MediaUrl' + i] || '', 10e6) } })); extra.files = l.filter(x => x.status === 'fulfilled').map(x => (x as any).value); extra.lost = l.length - extra.files.length }
-    const x = await tx({ scope: 'account', ...at }, q => f({ c, at, b, z: r.query as any, q, ...extra })); return p.type(x ? 'text/xml; charset=utf-8' : 'text/plain').send(x);
+    const x = await tx({ scope: 'account', ...at }, q => f!({ c, at, b, z: r.query as any, q, ...extra })); return p.type(x ? 'text/xml; charset=utf-8' : 'text/plain').send(x);
   });
   /** Pictures that go out in a text message. Twilio fetches them here with a link that stops working after two days. */
   app.get('/hooks/file/:token', async (r, p) => { const t = unsign((r.params as any).token); if (t?.k !== 'file') return fail(404, 'Not found'); const f = await tx({ scope: 'account', agency: t.g, account: t.c }, q => q.one('select type, data from files where id = $1', [t.f])); if (!f) return fail(404, 'Not found'); return p.type(f.type).header('cache-control', 'private').send(f.data) });

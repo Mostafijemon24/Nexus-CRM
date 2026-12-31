@@ -21,11 +21,11 @@ export const doc = (v: any, parts: string[], max = 3e6) => { if (!v || typeof v 
 export const slugOf = (s: unknown) => { const x = String(s || '').trim().toLowerCase(); return /^[a-z0-9]([a-z0-9-]{1,58}[a-z0-9])$/.test(x) ? x : fail(400, 'Use 3 to 60 letters, numbers or hyphens for the address', 'slug') };
 const fresh = (name: string) => `${name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'page'}-${token().replace(/[^a-z0-9]/gi, '').slice(0, 5).toLowerCase()}`;
 /** Saves only when nobody else saved in between, so two people never overwrite each other without knowing. */
-export async function saveDraft(q: Q, table: 'designs' | 'forms' | 'workflows', i: string, b: any, draft: any) {
+export async function saveDraft(q: Q, table: 'designs' | 'forms' | 'workflows' | 'ai_agents', i: string, b: any, draft: any) {
   const n = b.name === undefined ? null : text(b.name, 'name', 120, 1, 'name'), x = await q.one(`update ${table} set draft = $2, name = coalesce($3, name), rev = rev + 1, updated_at = now() where id = $1 and deleted_at is null and rev = $4 returning rev`, [i, draft, n, Number(b.rev) || 0]); if (x) return x;
   if (!await q.one(`select 1 from ${table} where id = $1 and deleted_at is null`, [i])) return fail(404, 'Not found'); return fail(409, 'Somebody else changed this in the meantime. Open it again to see the newest version.', 'rev');
 }
-export const keep = async (q: Q, c: Acc, kind: 'workflow' | 'design' | 'form', ref: string, data: unknown) => { const v = (await q.one('select coalesce(max(version), 0)::int + 1 as v from versions where ref = $1', [ref]))!.v as number; await q.all('insert into versions (agency_id, account_id, kind, ref, version, data, user_id) values ($1, $2, $3, $4, $5, $6, $7)', [c.agency.id, c.account.id, kind, ref, v, data, c.me.id]); return v };
+export const keep = async (q: Q, c: Acc, kind: 'workflow' | 'design' | 'form' | 'agent', ref: string, data: unknown) => { const v = (await q.one('select coalesce(max(version), 0)::int + 1 as v from versions where ref = $1', [ref]))!.v as number; await q.all('insert into versions (agency_id, account_id, kind, ref, version, data, user_id) values ($1, $2, $3, $4, $5, $6, $7)', [c.agency.id, c.account.id, kind, ref, v, data, c.me.id]); return v };
 export const history = (q: Q, ref: string) => q.all('select v.version, v.at, u.name as who from versions v left join users u on u.id = v.user_id where v.ref = $1 order by v.version desc limit 100', [ref]);
 const numbers = (col = 'ref') => `coalesce((select json_build_object('seen', sum(seen)::int, 'started', sum(started)::int, 'sent', sum(sent)::int) from hits where ${col} and day > now() - interval '30 days'), '{}')`;
 
