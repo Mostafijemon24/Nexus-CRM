@@ -22,6 +22,12 @@ You need a VPS with Ubuntu 24.04, at least 2 GB of memory, and a domain. Nothing
 
 Invitations, password resets, booking confirmations and reminders, and backup warnings need it. Fill in `SMTP_URL` and `MAIL_FROM` in `.env`, then run `docker compose up -d`. Without it, the CRM shows you each link so that you can send it yourself.
 
+## Calls, text messages and client mailboxes
+
+Nothing to do on the server. Each sub-account connects its own Twilio account under Settings, Phone and SMS, and its own mailbox under Settings, Mailbox. The steps are on those pages. The CRM must be open to the internet at its https address, because Twilio delivers calls and messages there. Do not change `BASE_DOMAIN` later: the numbers at Twilio point to it. After a change, remove each number in the CRM and add it again.
+
+A mail server inside your own network is refused for safety. If you really use one, put `MAIL_PRIVATE=on` in `.env`.
+
 ## Google Drive for backups
 
 1. In [Google Cloud Console](https://console.cloud.google.com), make a project and turn on **Google Drive API**.
@@ -50,5 +56,6 @@ It asks for the recovery key. The present database is kept as `nexus_old`. One a
 
 ## Good to know
 
+- Account backups hold all messages and files. They do not hold the logins of Twilio and the mailbox (connect them again in a restored copy) or call recordings, which stay at Twilio. A restored copy never sends messages that were waiting.
 - Certificates come from Let's Encrypt, which gives at most 50 new ones per domain each week. Do not add more than about 45 new agencies in one week.
 - See what happens: `docker compose ps` and `docker compose logs -f app worker`

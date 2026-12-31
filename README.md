@@ -2,7 +2,7 @@
 
 An all-in-one CRM for agencies and their clients. It runs on your own server, under your own name.
 
-**What works today (steps 1 and 2)**
+**What works today (steps 1 to 3)**
 
 - Three levels: platform owner, agencies, sub-accounts. Each agency has its own address, name, colour and logo, and can use its own domain.
 - Logins with roles, invitations, password reset, two-step login and a list of devices.
@@ -13,6 +13,9 @@ An all-in-one CRM for agencies and their clients. It runs on your own server, un
 - A public booking page for every calendar, in the visitor's time zone and in 11 languages, also inside another website. Customers change or cancel by themselves. Confirmations and reminders by email.
 - A private link that shows bookings in Google Calendar, Outlook or on a phone (one way).
 - Automatic daily backups, separate for the whole system, every agency and every sub-account. Encrypted and checked. Kept on the server and in Google Drive, Amazon S3, Cloudflare R2 or Backblaze B2.
+- One inbox for text messages, email, calls and team notes, one conversation per person. Failed messages are shown with the reason and can be sent again. Messages can be planned, and answers can be saved as snippets.
+- Text messages and calls over each sub-account's own Twilio account: calls in the browser, forwarding, voicemail, recording, transfer, and a text message after a missed call. STOP and START are respected.
+- Email over the account's own mailbox (IMAP and SMTP).
 - Audit log. 11 languages, right to left included. Light and dark. Phone and desktop.
 
 The screen "Build progress" inside the CRM shows what comes next.
@@ -26,7 +29,7 @@ Node.js 22 (TypeScript runs without a build step), Fastify, PostgreSQL 17 with r
 | Folder | What is inside |
 |---|---|
 | `db/` | database changes, applied once each in order |
-| `server/` | the API, the worker for backups and booking emails, one file per area in `routes/` |
+| `server/` | the API, the worker for backups, messages and mailboxes, one file per area in `routes/` |
 | `web/` | screens, styles, fonts, translations in `js/lang/` |
 | `scripts/` | restore the whole system, open a backup file by hand |
 | `test/` | automatic tests: `npm ci && npm test` (needs a PostgreSQL in `TEST_ADMIN_URL`) |

@@ -14,6 +14,7 @@ x-app: &app
     MAIL_FROM: ${MAIL_FROM:-}
     GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
     GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+    MAIL_PRIVATE: ${MAIL_PRIVATE:-}
     TRUST_PROXY: "on"
   volumes: [data:/data]
   logging: &log { driver: json-file, options: { max-size: 10m, max-file: "5" } }
