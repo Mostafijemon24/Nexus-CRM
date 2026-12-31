@@ -27,11 +27,13 @@ export function price(model: string, u: Used) {
   const m = MODELS[model], read = u.cache_read_input_tokens || 0, write = u.cache_creation_input_tokens || 0, p = m ? m.long && u.input_tokens + read + write > 100_000 ? m.long : m : OTHER[model] || HIGHEST;
   return (u.input_tokens * p.in + write * p.in * 1.25 + read * p.read + u.output_tokens * p.out) / 1e6;
 }
+/** What Anthropic takes for one search on the web, in US dollars. */
+const SEARCH = .01;
 /** An answer can be made of several tries: when one model declines, another one answers. Each try has the price of its own model. */
 export function total(model: string, u: Anthropic.Beta.BetaUsage) {
   const l = (u.iterations || []).filter((i: any) => i.type === 'message' || i.type === 'fallback_message').map((i: any) => ({ model: i.model || model, u: i as Used })); if (!l.length) l.push({ model, u });
   const sum = (k: keyof Used) => l.reduce((n, x) => n + (Number(x.u[k]) || 0), 0);
-  return { cost: l.reduce((n, x) => n + price(x.model, x.u), 0), in: sum('input_tokens'), out: sum('output_tokens'), read: sum('cache_read_input_tokens'), write: sum('cache_creation_input_tokens') };
+  return { cost: l.reduce((n, x) => n + price(x.model, x.u), 0) + (u.server_tool_use?.web_search_requests || 0) * SEARCH, in: sum('input_tokens'), out: sum('output_tokens'), read: sum('cache_read_input_tokens'), write: sum('cache_creation_input_tokens') };
 }
 
 export type Why = 'none' | 'limit' | 'key' | 'busy' | 'refused' | 'failed';
@@ -51,23 +53,26 @@ export const clientFor = (apiKey: string) => { let c = clients.get(apiKey); if (
 
 /** A rough number that is always too high: a token is about 4 letters in English and about one in other scripts. */
 const tokens = (v: unknown): number => { let n = 0; const walk = (x: any) => { if (typeof x === 'string') for (let i = 0; i < x.length; i++) n += x.charCodeAt(i) > 0x24f ? 1 : .4; else if (Array.isArray(x)) x.forEach(walk); else if (x && typeof x === 'object') { if (x.type === 'base64' || x.type === 'image') { n += 6000; return } for (const [k, y] of Object.entries(x)) { n += k.length * .4 + 2; walk(y) } } }; walk(v); return Math.ceil(n) + 800 };
-export type Ask = { feature: string; system: string; tools?: Tool[]; messages: Msg[]; max: number; effort?: 'low' | 'medium' | 'high'; schema?: object; model?: string | null; ref?: string | null; user?: string | null; ms?: number; retries?: number };
+export type Ask = { feature: string; system: string; tools?: Tool[]; messages: Msg[]; max: number; effort?: 'low' | 'medium' | 'high'; schema?: object; model?: string | null; ref?: string | null; user?: string | null; ms?: number; retries?: number;
+  /** How many searches on the web the AI may do for one answer. */ web?: number;
+  /** Servers of other companies whose tools the AI may use. allow: the names of those tools. */ mcp?: { name: string; url: string; token?: string; allow: string[] }[] };
 export type Answer = { text: string; json: any; blocks: Block[]; stop: string; cost: number };
 
 export async function ask(at: At, a: Ask): Promise<Answer> {
   const scope = { scope: 'account', ...at } as const;
   const { model, key, hold, secret } = await tx(scope, async q => {
-    const s = await setup(q); if (!s.key) throw new AiError('none', 'No AI key is connected yet'); const m0 = (await q.one(`select wallet_open($1) as money, may($1, 'ai') as may`, [at.account]))!; if (!m0.may) throw new AiError('limit', 'This is not part of your plan'); if (s.key === 'agency' && !m0.money) throw new AiError('limit', 'The wallet is empty. Add money to it first.'); const row = s.key === 'own' ? s.own : s.above, model = a.model && MODELS[a.model] ? a.model : s.model, m = MODELS[model]!, size = tokens([a.system, a.tools, a.messages, a.schema]), p = m.long && size > 90_000 ? m.long : m, est = (size * p.in * 1.25 + a.max * p.out) / 1e6;
+    const s = await setup(q); if (!s.key) throw new AiError('none', 'No AI key is connected yet'); const m0 = (await q.one(`select wallet_open($1) as money, may($1, 'ai') as may`, [at.account]))!; if (!m0.may) throw new AiError('limit', 'This is not part of your plan'); if (s.key === 'agency' && !m0.money) throw new AiError('limit', 'The wallet is empty. Add money to it first.'); const row = s.key === 'own' ? s.own : s.above, model = a.model && MODELS[a.model] ? a.model : s.model, m = MODELS[model]!, size = tokens([a.system, a.tools, a.messages, a.schema]), p = m.long && size > 90_000 ? m.long : m, est = (size * p.in * 1.25 + a.max * p.out) / 1e6 * (a.web || a.mcp?.length ? 2 : 1) + (a.web || 0) * SEARCH; // what is found outside is read as well
     const h = (await q.one('select ai_hold($1, $2, $3, $4, $5, $6) as h', [a.feature, model, s.key, est.toFixed(6), a.ref || null, a.user || null]))!.h as string;
     return { model, key: s.key, hold: h, secret: open(row.key_enc, keyName(row.id)) };
   });
   if (LIMITS[hold]) { await warn(at, hold).catch(e => console.error('AI warning:', e.message)); throw new AiError('limit', LIMITS[hold]!) }
   const began = Date.now(), done = (status: string, note: string | null, m: string, u: { cost: number; in: number; out: number; read: number; write: number }) => tx(scope, q => q.all('select ai_done($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)', [hold, status, note, m, u.in, u.out, u.read, u.write, u.cost.toFixed(6), Date.now() - began])), zero = { cost: 0, in: 0, out: 0, read: 0, write: 0 };
   let started = false, r: Anthropic.Beta.BetaMessage;
+  const more: any[] = [...(a.web ? [{ type: 'web_search_20260318', name: 'web_search', max_uses: a.web }] : []), ...(a.mcp || []).map(m => ({ type: 'mcp_toolset', mcp_server_name: m.name, default_config: { enabled: false }, configs: Object.fromEntries(m.allow.map(n => [n, { enabled: true }])) }))], betas = [...(MODELS[model]!.fallback ? ['server-side-fallback-2026-07-01'] : []), ...(a.mcp?.length ? ['mcp-client-2026-09-15'] : [])];
   try {
     const body: any = {
       model, max_tokens: a.max, messages: a.messages, system: [{ type: 'text', text: a.system, cache_control: { type: 'ephemeral' } }], output_config: { effort: a.effort || 'medium', ...(a.schema ? { format: { type: 'json_schema', schema: a.schema } } : {}) },
-      ...(a.tools?.length ? { tools: a.tools } : {}), ...(MODELS[model]!.fallback ? { fallbacks: 'default', betas: ['server-side-fallback-2026-07-01'] } : {}),
+      ...(a.tools?.length || more.length ? { tools: [...a.tools || [], ...more] } : {}), ...(a.mcp?.length ? { mcp_servers: a.mcp.map(m => ({ type: 'url', url: m.url, name: m.name, ...(m.token ? { authorization_token: m.token } : {}) })) } : {}), ...(MODELS[model]!.fallback ? { fallbacks: 'default' } : {}), ...(betas.length ? { betas } : {}),
     }, o = { timeout: a.ms || 180_000, maxRetries: a.retries ?? 2 }, c = clientFor(secret);
     if (a.max > 8000) { const s = c.beta.messages.stream(body, o); s.on('streamEvent', () => { started = true }); r = await s.finalMessage() } else r = await c.beta.messages.create(body, o) as Anthropic.Beta.BetaMessage;
   } catch (e: any) {
