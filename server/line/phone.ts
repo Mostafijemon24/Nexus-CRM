@@ -18,6 +18,11 @@ export const hold = (l: Login, conf: string, leg: string, url: string | null) =>
 /** last: when this person leaves, the call is over for everybody. */
 export const last = (l: Login, conf: string, leg: string, on: boolean) => api(l, 'POST', person(conf, leg), { EndConferenceOnExit: String(on) });
 export const bring = async (l: Login, conf: string, o: { from: string; to: string; report: string; seconds?: number }): Promise<string> => (await api(l, 'POST', `/Conferences/${conf}/Participants.json`, { From: o.from, To: o.to, StatusCallback: o.report, StatusCallbackMethod: 'POST', StatusCallbackEvent: ['ringing', 'answered', 'completed'], Timeout: String(o.seconds || 30), EarlyMedia: 'true', Beep: 'false', StartConferenceOnEnter: 'true', EndConferenceOnExit: 'false' })).call_sid;
+/** Somebody of the team listens to a call. listen: nobody hears them. whisper: only their colleague does. talk: everybody. */
+export type Ear = 'listen' | 'whisper' | 'talk';
+const ear = (how: Ear, coach: string): Record<string, string> => how === 'talk' ? { Muted: 'false', Coaching: 'false' } : { Muted: String(how === 'listen'), Coaching: 'true', CallSidToCoach: coach };
+export const watch = async (l: Login, conf: string, o: { from: string; to: string; report: string; how: Ear; coach: string }): Promise<string> => (await api(l, 'POST', `/Conferences/${conf}/Participants.json`, { From: o.from, To: o.to, StatusCallback: o.report, StatusCallbackMethod: 'POST', StatusCallbackEvent: ['answered', 'completed'], Timeout: '25', EarlyMedia: 'false', Beep: 'false', StartConferenceOnEnter: 'true', EndConferenceOnExit: 'false', ...ear(o.how, o.coach) })).call_sid;
+export const rewatch = (l: Login, conf: string, leg: string, how: Ear, coach: string) => api(l, 'POST', person(conf, leg), ear(how, coach));
 export const remove = async (l: Login, conf: string, leg: string) => { try { await api(l, 'DELETE', person(conf, leg)) } catch (e) { if (!gone(e)) throw e } };
 
 /* Recordings of a running call. where: Calls/CA... or Conferences/CF... */

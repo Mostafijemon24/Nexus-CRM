@@ -16,11 +16,12 @@ import { baseHost, urlFor } from '../config.ts';
 import { PEOPLE } from '../routes/deals.ts';
 import { provider, speech, voices } from './providers.ts';
 import { ringPhones } from '../mobile/push.ts';
+import { wait } from '../gaps/queue.ts';
 
-export const KINDS = ['menu', 'say', 'ring', 'forward', 'agent', 'voicemail', 'hours', 'end'] as const;
+export const KINDS = ['menu', 'say', 'ring', 'forward', 'agent', 'voicemail', 'hours', 'queue', 'end'] as const;
 /** Languages that Twilio reads aloud. */
 export const VOICE: Record<string, string> = { 'en-US': 'English (USA)', 'en-GB': 'English (UK)', 'en-AU': 'English (Australia)', 'en-IN': 'English (India)', 'es-US': 'Spanish (USA)', 'es-ES': 'Spanish (Spain)', 'es-MX': 'Spanish (Mexico)', 'fr-FR': 'French', 'fr-CA': 'French (Canada)', 'de-DE': 'German', 'it-IT': 'Italian', 'pt-BR': 'Portuguese (Brazil)', 'pt-PT': 'Portuguese (Portugal)', 'nl-NL': 'Dutch', 'pl-PL': 'Polish', 'tr-TR': 'Turkish', 'hi-IN': 'Hindi', 'bn-IN': 'Bengali', 'id-ID': 'Indonesian', 'arb': 'Arabic', 'cmn-CN': 'Chinese (Mandarin)', 'yue-CN': 'Chinese (Cantonese)', 'ja-JP': 'Japanese', 'ko-KR': 'Korean', 'ru-RU': 'Russian', 'vi-VN': 'Vietnamese' };
-export type Block = { k: typeof KINDS[number]; text?: string; lang?: string; keys?: Record<string, string>; wait?: number; times?: number; none?: string; to?: string; who?: string[]; seconds?: number; phone?: string; agent?: string; from?: string; until?: string; days?: number[]; yes?: string; no?: string };
+export type Block = { k: typeof KINDS[number]; text?: string; lang?: string; keys?: Record<string, string>; wait?: number; times?: number; none?: string; to?: string; who?: string[]; seconds?: number; phone?: string; agent?: string; from?: string; until?: string; days?: number[]; yes?: string; no?: string; /** Waiting in line: the longest wait in minutes, how the team is rung, whether the place is said, and whether somebody may be called back. */ most?: number; how?: 'all' | 'turn'; tell?: boolean; back?: boolean };
 export type Menu = { start: string; lang: string; voice: string; blocks: Record<string, Block> };
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '*', '#'], str = (v: unknown, n: number) => typeof v === 'string' ? v.replace(/\0/g, '').trim().slice(0, n) : '', num = (v: unknown, a: number, b: number, or: number) => { const n = Math.round(Number(v)); return Number.isFinite(n) && v !== '' && v != null ? Math.min(b, Math.max(a, n)) : or }, ref = (v: unknown) => /^[a-z0-9]{1,12}$/.test(String(v)) ? String(v) : '', time = (v: unknown, or: string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(String(v)) ? String(v) : or;
 /** Reads a menu that came from a browser. What is not known here is left out. */
@@ -28,10 +29,10 @@ export function menuDoc(b: any): Menu {
   const lang = VOICE[b?.lang] ? b.lang : 'en-US', blocks: Record<string, Block> = {}, l = Object.entries(b?.blocks && typeof b.blocks === 'object' ? b.blocks : {}); if (l.length > 100) fail(400, 'A menu can have up to 100 steps');
   for (const [i, x0] of l) {
     const x = x0 as any, k = x?.k, L = VOICE[x?.lang] ? { lang: x.lang as string } : {}, T = { text: str(x?.text, 1500), ...L }; if (!ref(i) || !KINDS.includes(k)) continue;
-    blocks[i] = k === 'menu' ? { k, ...T, keys: Object.fromEntries(KEYS.filter(z => x.keys && Object.hasOwn(x.keys, z)).map(z => [z, ref(x.keys[z])])), wait: num(x.wait, 3, 30, 8), times: num(x.times, 1, 5, 2), none: ref(x.none) } : k === 'say' ? { k, ...T, to: ref(x.to) } : k === 'ring' ? { k, who: (Array.isArray(x.who) ? x.who : []).filter(isId).slice(0, 10), seconds: num(x.seconds, 5, 60, 20), to: ref(x.to) } : k === 'forward' ? { k, phone: str(x.phone, 40), seconds: num(x.seconds, 5, 60, 25), to: ref(x.to) } : k === 'agent' ? { k, agent: isId(x.agent) ? x.agent : '' } : k === 'hours' ? { k, from: time(x.from, '09:00'), until: time(x.until, '17:00'), days: (Array.isArray(x.days) ? x.days : [1, 2, 3, 4, 5]).map(Number).filter((d: number) => d >= 1 && d <= 7), yes: ref(x.yes), no: ref(x.no) } : { k, ...T };
+    blocks[i] = k === 'menu' ? { k, ...T, keys: Object.fromEntries(KEYS.filter(z => x.keys && Object.hasOwn(x.keys, z)).map(z => [z, ref(x.keys[z])])), wait: num(x.wait, 3, 30, 8), times: num(x.times, 1, 5, 2), none: ref(x.none) } : k === 'say' ? { k, ...T, to: ref(x.to) } : k === 'ring' ? { k, who: (Array.isArray(x.who) ? x.who : []).filter(isId).slice(0, 10), seconds: num(x.seconds, 5, 60, 20), to: ref(x.to) } : k === 'forward' ? { k, phone: str(x.phone, 40), seconds: num(x.seconds, 5, 60, 25), to: ref(x.to) } : k === 'queue' ? { k, ...T, who: (Array.isArray(x.who) ? x.who : []).filter(isId).slice(0, 10), seconds: num(x.seconds, 5, 60, 20), most: num(x.most, 1, 60, 10), how: x.how === 'turn' ? 'turn' : 'all', tell: x.tell !== false, back: x.back !== false, to: ref(x.to) } : k === 'agent' ? { k, agent: isId(x.agent) ? x.agent : '' } : k === 'hours' ? { k, from: time(x.from, '09:00'), until: time(x.until, '17:00'), days: (Array.isArray(x.days) ? x.days : [1, 2, 3, 4, 5]).map(Number).filter((d: number) => d >= 1 && d <= 7), yes: ref(x.yes), no: ref(x.no) } : { k, ...T };
   } return { start: ref(b?.start), lang, voice: /^eleven:[\w-]{5,60}$/.test(b?.voice) ? b.voice : '', blocks };
 }
-const outs = (b: Block): string[] => b.k === 'menu' ? [...Object.values(b.keys || {}), b.none || ''] : b.k === 'hours' ? [b.yes || '', b.no || ''] : b.k === 'say' || b.k === 'ring' || b.k === 'forward' ? [b.to || ''] : [];
+const outs = (b: Block): string[] => b.k === 'menu' ? [...Object.values(b.keys || {}), b.none || ''] : b.k === 'hours' ? [b.yes || '', b.no || ''] : b.k === 'say' || b.k === 'ring' || b.k === 'forward' || b.k === 'queue' ? [b.to || ''] : [];
 export type Trouble = { at: string; text: string };
 /** Everything that would leave a caller standing somewhere. */
 export function troubles(d: Menu, know: { agents: string[]; people: string[]; dial: string; ai: boolean }): Trouble[] {
@@ -40,7 +41,7 @@ export function troubles(d: Menu, know: { agents: string[]; people: string[]; di
   for (const [i, b] of Object.entries(B)) {
     if (!seen.has(i)) { add(i, 'No key and no step leads here'); continue }
     if (outs(b).some(o => !B[o])) add(i, b.k === 'menu' ? 'A key, or the case that nobody presses a key, leads nowhere' : 'It is not said what comes after this step'); if (['menu', 'say'].includes(b.k) && !b.text) add(i, 'Write what callers hear'); if (b.k === 'menu' && !Object.keys(b.keys || {}).length) add(i, 'Add at least one key');
-    if (b.k === 'forward' && !e164(b.phone, know.dial)) add(i, 'Enter a full phone number with its country code'); if (b.k === 'ring' && b.who!.some(w => !know.people.includes(w))) add(i, 'Somebody who should be called is not on the team any more'); if (b.k === 'agent' && !know.agents.includes(b.agent || '')) add(i, 'Choose a phone agent that is switched on'); else if (b.k === 'agent' && !know.ai) add(i, 'No AI key is connected, so the AI agent cannot answer'); if (b.k === 'hours' && !b.days!.length) add(i, 'Choose at least one day');
+    if (b.k === 'forward' && !e164(b.phone, know.dial)) add(i, 'Enter a full phone number with its country code'); if ((b.k === 'ring' || b.k === 'queue') && b.who!.some(w => !know.people.includes(w))) add(i, 'Somebody who should be called is not on the team any more'); if (b.k === 'agent' && !know.agents.includes(b.agent || '')) add(i, 'Choose a phone agent that is switched on'); else if (b.k === 'agent' && !know.ai) add(i, 'No AI key is connected, so the AI agent cannot answer'); if (b.k === 'hours' && !b.days!.length) add(i, 'Choose at least one day');
     // A circle in which nobody presses a key or picks up never ends.
     if (b.k === 'say' || b.k === 'hours') { const on = new Set<string>(), quiet = (x: string): boolean => { const y = B[x]; if (!y || !['say', 'hours'].includes(y.k)) return false; if (x === i && on.size) return true; if (on.has(x)) return false; on.add(x); return outs(y).some(quiet) }; if (quiet(i)) add(i, 'These steps go round in a circle without asking the caller for anything') }
   } return l;
@@ -51,7 +52,7 @@ export function rehearse(d: Menu, answers: string[], open: (b: Block) => boolean
     const b = d.blocks[i]; if (!b) { out.push({ at: '', k: 'lost', end: true }); break }
     if (b.k === 'say') { out.push({ at: i, k: 'say', text: b.text }); i = b.to || '' } else if (b.k === 'hours') { const o = open(b); out.push({ at: i, k: 'hours', key: o ? 'yes' : 'no' }); i = (o ? b.yes : b.no) || '' }
     else if (b.k === 'menu') { if (n >= answers.length) { out.push({ at: i, k: 'menu', text: b.text, ask: true }); break } const a = answers[n++]!, to = b.keys?.[a]; out.push({ at: i, k: 'menu', text: b.text, key: a }); if (to) { i = to; tries = 0 } else if (++tries >= (b.times || 1)) { i = b.none || ''; tries = 0 } }
-    else if (b.k === 'ring' || b.k === 'forward') { if (n >= answers.length) { out.push({ at: i, k: b.k, ask: true }); break } const a = answers[n++]!; out.push({ at: i, k: b.k, key: a, ...(a === 'yes' ? { end: true as const } : {}) }); if (a === 'yes') break; i = b.to || '' }
+    else if (b.k === 'ring' || b.k === 'forward' || b.k === 'queue') { if (n >= answers.length) { out.push({ at: i, k: b.k, ask: true }); break } const a = answers[n++]!; out.push({ at: i, k: b.k, key: a, ...(a === 'yes' ? { end: true as const } : {}) }); if (a === 'yes') break; i = b.to || '' }
     else { out.push({ at: i, k: b.k, text: b.text, end: true }); break }
   } return out;
 }
@@ -63,11 +64,11 @@ export const menuFor = (q: Q, phone: string) => q.one('select id, live from call
 const sha = (s: string) => createHash('sha256').update(s).digest('hex'), langOf = (d: Menu, b: Block) => b.lang || d.lang;
 export const soundUrl = (at: At, i: string) => `${urlFor(baseHost)}/hooks/sound/${sign({ k: 'sound', g: at.agency, c: at.account, s: i }, 86400_000)}`;
 /** One sentence: with the voice that was made for it when there is one, else with the voice of Twilio. */
-async function speak(h: Hook, d: Menu, b: Block, other = '') { const t = b.text || other; if (!t) return ''; const s = d.voice && b.text ? await h.q.one('update menu_sounds set used_at = now() where voice = $1 and hash = $2 returning id', [d.voice.slice(7), sha(t)]) : null; return s ? el('Play', {}, plain(soundUrl(h.at, s.id))) : say(t, langOf(d, b)) }
+export async function speak(h: Hook, d: Menu, b: Block, other = '') { const t = b.text || other; if (!t) return ''; const s = d.voice && b.text ? await h.q.one('update menu_sounds set used_at = now() where voice = $1 and hash = $2 returning id', [d.voice.slice(7), sha(t)]) : null; return s ? el('Play', {}, plain(soundUrl(h.at, s.id))) : say(t, langOf(d, b)) }
 const log = (h: Hook, menu: string, m: any, step: object) => h.q.all('insert into menu_visits (agency_id, account_id, menu_id, message_id, path) values ($1, $2, $3, $4, $5) on conflict (message_id) do update set path = menu_visits.path || excluded.path where jsonb_array_length(menu_visits.path) < 200', [h.at.agency, h.at.account, menu, m.id, j([step])]);
 export async function enter(h: Hook, menu: any, m: any, n: any, help: Help) { const notice = n.record && n.notice ? say(n.notice, n.lang) : ''; await log(h, menu.id, m, { b: menu.live.start }); return await go(h, menu, m, n, menu.live.start, help, notice) }
 const VM = 'We cannot take your call right now. Please leave a message after the tone.';
-async function go(h: Hook, menu: any, m: any, n: any, i: string, help: Help, out = '', t = 0): Promise<string> {
+export async function go(h: Hook, menu: any, m: any, n: any, i: string, help: Help, out = '', t = 0): Promise<string> {
   const d = menu.live as Menu, url = (what: string, o: Record<string, string>) => hookUrl(h.c.hook, what, { m: m.id, v: menu.id, ...o });
   for (let s = 0; s < 120; s++) {
     const b = d.blocks[i]; if (!b) return twiml(out, el('Hangup'));
@@ -75,12 +76,13 @@ async function go(h: Hook, menu: any, m: any, n: any, i: string, help: Help, out
     if (b.k === 'menu') return twiml(out, el('Gather', { input: 'dtmf', numDigits: 1, timeout: b.wait || 8, finishOnKey: '', actionOnEmptyResult: true, action: url('menu', { b: i, t: String(t) }) }, await speak(h, d, b)));
     if (b.k === 'ring') { const users = await help.ringing(h.q, { ring: b.who!.length ? b.who : n?.ring || [] }, m.contact_id); if (!users.length) { i = b.to || ''; continue } ringPhones(h.at, users, { name: m.name, phone: m.theirs, call: m.id }); return twiml(out, help.dial(h, m, n, 1, help.client(h, m, m.name, users).join(''), { timeout: b.seconds, action: url('menu-rang', { b: i }) })) }
     if (b.k === 'forward') { const to = e164(b.phone, h.c.config.dial); if (!to) { i = b.to || ''; continue } return twiml(out, help.dial(h, m, n, 1, el('Number', { url: hookUrl(h.c.hook, 'screen', { m: m.id }) }, plain(to)), { callerId: m.ours, timeout: b.seconds, action: url('menu-rang', { b: i }) })) }
+    if (b.k === 'queue') { const w = await wait(h, menu, m, n, i, b, help, out + (await speak(h, d, b))); if (w) return w; out = ''; i = b.to || ''; continue }
     if (b.k === 'agent') { const a = await h.q.one(`select id, name, live from ai_agents where id = $1 and kind = 'voice' and is_on and deleted_at is null`, [b.agent]); if (a && await ready(h.q)) return (await take(h, a, m)).replace('<Response>', '<Response>' + out) }
     if (b.k === 'end') { await h.q.all(`update messages set status = 'In progress', note = coalesce(note, 'The call menu answered this call') where id = $1 and status = 'Ringing'`, [m.id]); return twiml(out, await speak(h, d, b), el('Hangup')) }
     return twiml(out, await speak(h, d, b.k === 'voicemail' ? b : { k: 'voicemail' }, VM), el('Record', { action: hookUrl(h.c.hook, 'voicemail', { m: m.id }), maxLength: 180, playBeep: true, finishOnKey: '#' }), el('Hangup'));
   } return twiml(out, el('Hangup'));
 }
-const load = async (h: Hook, help: Help) => { const m = await help.call(h), menu = isId(h.z.v) ? await h.q.one('select id, live from call_menus where id = $1 and live is not null', [h.z.v]) : null; return { m, menu, n: await help.numberOf(h.q, m.ours), b: menu?.live.blocks[h.z.b || ''] as Block | undefined } };
+export const load = async (h: Hook, help: Help) => { const m = await help.call(h), menu = isId(h.z.v) ? await h.q.one('select id, live from call_menus where id = $1 and live is not null', [h.z.v]) : null; return { m, menu, n: await help.numberOf(h.q, m.ours), b: menu?.live.blocks[h.z.b || ''] as Block | undefined } };
 export async function pressed(h: Hook, help: Help) {
   const { m, menu, n, b } = await load(h, help); if (!menu || b?.k !== 'menu') return twiml(el('Hangup')); const key = String(h.b.Digits || '').slice(0, 1), to = b.keys?.[key], t = (Number(h.z.t) || 0) + 1;
   await log(h, menu.id, m, { b: h.z.b, k: key }); if (to) return go(h, menu, m, n, to, help); return t < (b.times || 1) ? go(h, menu, m, n, h.z.b!, help, '', t) : go(h, menu, m, n, b.none || '', help);

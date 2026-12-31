@@ -5,7 +5,7 @@ const NAV={sub:[
 ['Get started','rocket',[['launchpad','Setup checklist'],['learn','Learning path'],['demo-video','Video tour'],['set-sites','Connect a website']]],
 'Talk to customers',
 ['Email','mail',[['email-auto','Email automation'],['campaigns','Campaigns'],['emails','Email designs'],['set-forward','Forwarding'],['sequences','Sales sequences']]],
-['Calls','phone',[['calls','Calls and recordings'],['voice-ai','AI calling agents'],['power-dialer','Power dialer'],['voice-intel','Voice intelligence'],['ivr','Call menus'],['call-scripts','Call scripts']]],
+['Calls','phone',[['calls','Calls and recordings'],['calls-live','Live calls'],['voice-ai','AI calling agents'],['power-dialer','Power dialer'],['voice-intel','Voice intelligence'],['ivr','Call menus'],['call-scripts','Call scripts']]],
 ['AI agents','bot',[['ai-home','Overview'],['convo-ai','Chat agents'],['managed-agents','Managed agents'],['knowledge','Knowledge'],['agent-studio','Agent studio'],['prompt-test','Agent tests'],['content-ai','Content AI'],['ai-studio','AI site studio'],['ai-connectors','MCP connectors'],['ai-logs','Usage and cost']]],
 ['SMS','message-square',[['keywords','Key words'],['trigger-links','Tracked links']]],
 ['Conversations','messages-square',[['inbox','Inbox'],['comments','Comments'],['group-chat','Team chat'],['snippets','Snippets'],['manual','Manual actions']]],
