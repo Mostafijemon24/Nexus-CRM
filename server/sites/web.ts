@@ -8,7 +8,7 @@ import { tx, type Q } from '../db.ts';
 import { draw, esc } from '../draw.ts';
 import { homeOf } from '../fill.ts';
 import { agencyHost, audit, fail, hostOf, id, isId, limit, text } from '../http.ts';
-import { read } from '../pageb/html.ts';
+import { apart } from '../apart.ts';
 import { drawPage, shell } from '../pages.ts';
 import type { Place } from '../registry.ts';
 import { doc, keep, maker, slugOf } from '../routes/designs.ts';
@@ -49,7 +49,7 @@ async function open(r: FastifyRequest, p: FastifyReply, s: { id: string; name: s
 const SHOW = `x.id, x.name, x.slug, x.is_on, x.live_at, x.updated_at, x.domain_id, d.host, d.ok as domain_ok, (select count(*)::int from web_pages p join designs y on y.id = p.design_id and y.deleted_at is null where p.site_id = x.id) as pages, coalesce((select sum(h.seen)::int from hits h join web_pages p on p.design_id = h.ref where p.site_id = x.id and h.day > now() - interval '30 days'), 0) as visits, coalesce((select sum(h.sent)::int from hits h join web_pages p on p.design_id = h.ref where p.site_id = x.id and h.day > now() - interval '30 days'), 0) as sent`;
 const PAGES = `select p.id, p.design_id, p.path, p.position, y.name, y.slug, y.is_on, y.live_at, y.updated_at, y.rev, y.password is not null as locked, y.live is distinct from y.draft as changed, y.draft, coalesce((select sum(seen)::int from hits h where h.ref = y.id and h.day > now() - interval '30 days'), 0) as visits, coalesce((select sum(sent)::int from hits h where h.ref = y.id and h.day > now() - interval '30 days'), 0) as sent from web_pages p join designs y on y.id = p.design_id and y.deleted_at is null where p.site_id = $1 order by p.position, y.name`;
 /** Turns another web page into blocks: headings, texts, lists, pictures and links. */
-export const fromPage = (h: string) => read(h);
+export const fromPage = (html: string) => apart('page', { html });
 export async function websites(app: FastifyInstance) {
   const S = '/api/accounts/:acc/web/sites', base = (c: Acc) => urlFor(agencyHost(c.agency)), one = async (q: Q, i: unknown, lock = false) => await q.one(`select * from web_sites where id = $1 and deleted_at is null${lock ? ' for update' : ''}`, [id(i)]) || fail(404, 'Not found');
   const addPage = async (q: Q, c: Acc, site: string, o: { name: string; path: string; draft: any }) => { if ((await q.one('select count(*)::int n from web_pages where site_id = $1', [site]))!.n >= 100) fail(409, 'A website can have up to 100 pages'); const d = (await q.one(`insert into designs (agency_id, account_id, kind, name, slug, draft) values ($1, $2, 'page', $3, $4, $5) returning id`, [c.agency.id, c.account.id, o.name, fresh(o.name), o.draft]))!; await link(q, c, site, d.id, o.path); return d.id as string };

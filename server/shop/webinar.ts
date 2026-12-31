@@ -9,6 +9,8 @@ import { acc, tell } from '../pay/money.ts';
 import { SYS } from '../pay/desk.ts';
 import { moment, t } from '../words.ts';
 import { guestLink } from '../rooms/core.ts';
+import { evenly } from '../pay/mailed.ts';
+import { mails } from '../talk.ts';
 import { replayLink } from '../rooms/record.ts';
 import { frameOf } from './blog.ts';
 import { each, emit, hello } from './news.ts';
@@ -35,15 +37,17 @@ export default async function webinar(app: FastifyInstance) {
   })) }));
   const B = '/api/public/webinar/:slug', get = (r: any) => find(r, 'sh_webinars', String(r.params.slug));
   app.post(B + '/join', async r => {
-    const x = await get(r), v = x.row, b = r.body as any; await limit('webinar:' + r.ip, 20, 10); if (b?.website) return { msg: '' }; const who = whoIn(b, { phone: v.ask_phone });
-    return await tx(x.scope, async q => {
+    const x = await get(r), v = x.row, b = r.body as any, t0 = Date.now(); await limit('webinar:' + r.ip, 20, 10); if (b?.website) return { msg: '' }; const who = whoIn(b, { phone: v.ask_phone }); await limit(`webinar-mail:${v.id}:${who.email}`, 4, 60);
+    const said = await tx(x.scope, async q => {
       const h = await homeOf(q, x.at), w = (s: string) => t(h.lang, s), s = v.kind === 'On demand' ? null : isId(b?.session) ? await q.one('select * from sh_sessions where id = $1 and webinar_id = $2 and not off and ends_at > now()', [b.session, v.id]) || fail(409, 'This date is over. Choose another one.', 'session') : fail(400, 'Choose a date', 'session'); if (!s && !v.video_url) fail(409, 'There is no recording yet');
       const contact = await contactFor(q, x.at, who, v.name.slice(0, 80)); await q.all('select pg_advisory_xact_lock(hashtext($1))', [`webinar:${v.id}:${contact}`]);
       let g = await q.one('select * from sh_guests where webinar_id = $1 and session_id is not distinct from $2 and contact_id = $3', [v.id, s?.id || null, contact]); const fresh = !g; g ??= (await q.one('insert into sh_guests (agency_id, account_id, webinar_id, session_id, contact_id, name, email, phone, lang) values ($1, $2, $3, $4, $5, $6, $7, $8, $9) returning *', [x.at.agency, x.at.account, v.id, s?.id || null, contact, who.name, who.email, who.phone, h.lang]))!; const link = roomOf(h, v, g.code);
       // Somebody who writes a known address gets the link by mail only, so nobody can walk into the room of somebody else.
-      await tell(q, x.at, contact!, 'Email', { key: `webinar:${g.id}:${fresh ? 0 : Date.now()}`, use: 'event_in', vars: { what: v.name, link, ...(s ? { when: moment(s.starts_at, h.timezone, h.lang) } : {}) }, subject: `${w('You are registered')}: ${v.name}`, auto: 'Webinars', text: [hello(w, who.name), '', v.name, ...(s ? [moment(s.starts_at, h.timezone, h.lang)] : []), '', w(s ? 'Here is your own link. Open it at the start:' : 'Here is your own link:'), link, '', h.name].join('\n') });
-      if (fresh) { await emit(q, x.at, 'sh_webinar', contact, { webinar: v.id, guest: g.id, status: 'Registered', hook: { webinar: v.name, webinar_when: s ? moment(s.starts_at, h.timezone, h.lang) : '', webinar_link: link } }); await notify(q, x.at, { kind: 'sh_webinar', title: 'New registration for a webinar', text: `${v.name} · ${who.name}`, go: `sh-webinar/${v.id}`, contact }); return { url: `/webinar/${v.slug}/room/${g.code}` } } return { msg: w('You are already registered. We have sent you the link again.') };
-    });
+      const quiet = await mails(q); await tell(q, x.at, contact!, 'Email', { key: `webinar:${g.id}:${fresh ? 0 : Date.now()}`, ...(fresh ? { use: 'event_in' as const } : {}), vars: { what: v.name, link, ...(s ? { when: moment(s.starts_at, h.timezone, h.lang) } : {}) }, subject: `${w(fresh ? 'You are registered' : 'You are already registered')}: ${v.name}`, auto: 'Webinars', text: [hello(w, who.name), '', v.name, ...(s ? [moment(s.starts_at, h.timezone, h.lang)] : []), '', w(s ? 'Here is your own link. Open it at the start:' : 'Here is your own link:'), link, '', h.name].join('\n') });
+      if (fresh) { await emit(q, x.at, 'sh_webinar', contact, { webinar: v.id, guest: g.id, status: 'Registered', hook: { webinar: v.name, webinar_when: s ? moment(s.starts_at, h.timezone, h.lang) : '', webinar_link: link } }); await notify(q, x.at, { kind: 'sh_webinar', title: 'New registration for a webinar', text: `${v.name} · ${who.name}`, go: `sh-webinar/${v.id}`, contact }); if (!quiet) return { url: `/webinar/${v.slug}/room/${g.code}` } }
+      // Everybody gets the same answer, so nobody finds out who comes. Without email the page has to say it.
+      return quiet ? { msg: w('Thank you. We have sent your own link by email.') } : { msg: w('You are already registered. We have sent you the link again.') };
+    }); await evenly(t0); return said;
   });
   const seat = async (q: Q, x: any, code: unknown) => /^[0-9a-f]{32}$/.test(String(code)) ? await q.one('select g.*, s.starts_at, s.ends_at, s.off, s.vr_recording from sh_guests g left join sh_sessions s on s.id = g.session_id where g.code = $1 and g.webinar_id = $2', [code, x.id]) || fail(404, 'Not found') : fail(404, 'Not found');
   /** Where the visitor is right now: before the start, in it, the replay, or too late. */

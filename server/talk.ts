@@ -6,6 +6,7 @@ import { far, held, refuse, stopped } from './agencies/guard.ts';
 import { tx, type Q } from './db.ts';
 import { open, sign } from './crypto.ts';
 import { api, hookUrl, spellings, TwilioError, type Login } from './twilio.ts';
+import { canMail } from './mail.ts';
 import { sendMail, type MailLogin } from './mailbox.ts';
 import { urlFor, baseHost } from './config.ts';
 import { homeOf, mergeHtml, outLink, prefsLink, track } from './fill.ts';
@@ -23,6 +24,8 @@ export type Incoming = { contact: string; channel: 'SMS' | 'Email' | 'Call' | 'C
 const SYS = { scope: 'system' } as const;
 export const secret = <T = any>(c: Pick<Channel, 'id' | 'secret_enc'>): T => JSON.parse(open(c.secret_enc, 'channel:' + c.id));
 export const channel = (q: Q, kind: string) => q.one<Channel>('select * from channels where kind = $1', [kind]);
+/** Whether a customer of this business can get an email: from this server or from the mailbox of the business. */
+export const mails = async (q: Q) => canMail() || !!await channel(q, 'email');
 /** Twilio, also while another phone company is the one in use. */
 export const twilioOf = (q: Q) => q.one<Channel>(`select * from channels where company = 'twilio' and kind in ('twilio', 'phone-twilio')`);
 /** The login for texts and calls, whatever the phone company is. */
@@ -81,15 +84,15 @@ const WAIT = [1, 5, 15, 60], UNSURE = 'The connection broke while this was being
 class Stop extends Error {}
 /** When the agency pays for texts and calls, they come out of the wallet of the client. */
 export const EMPTY = 'The wallet is empty. Add money to it first.';
-export const canCall = async (q: Q, account: string, c: { config: any }) => c.config.payer !== 'agency' || !!(await q.one('select wallet_open($1) as ok', [account]))!.ok;
+export const canCall = async (q: Q, account: string, c: { config: any }) => c.config.payer !== 'agency' || !!(await q.one('select wallet_open($1) and wallet_left($1) > 0 as ok', [account]))!.ok;
 /** Why no call may start now, or null. */
 export const noCall = async (q: Q, account: string, c: { config: any; company?: string }, /** A new call to this number. alone: nobody of the team started it. */ to?: string | null, alone = false) => await stopped(q, account) || await barred(q, account, c.company || 'twilio') || (!await canCall(q, account, c) ? EMPTY : (await q.one(`select rp_over($1, 'calls') as x`, [account]))!.x ? 'The limit for call minutes of this month is reached' : !to ? null : (await q.one('select calls_over() as x', []))!.x ? 'Your agency has reached the limit for calls. Try again later.' : await far(q, (await q.one('select agency_id from accounts where id = $1', [account]))!.agency_id, to, 'calls', alone));
 /** About how many parts a text has: the phone companies count each one. */
 const partsOf = (s: string) => { const wide = /[^\x00-\x7f£¥èéùìòÇØøÅåÆæßÉÄÖÑÜ§¿äöñüà€¡]/.test(s), n = s.length; return n <= (wide ? 70 : 160) ? 1 : Math.ceil(n / (wide ? 67 : 153)) };
 async function sendOne(m: any) {
   const at = { agency: m.agency_id, account: m.account_id }, acc = { scope: 'account', ...at } as const, sms = m.channel === 'SMS', net = NETWORK[m.channel];
-  const x = await tx(acc, async q => ({ no: await refuse(q, m), h: await healthGate(q, m), g: await gate(q, m), open: net === 'whatsapp' ? (await q.one('select mt_open($1) as ok', [at.account]))!.ok : !sms || (await q.one('select wallet_texts($1, $2) as ok', [at.account, partsOf(m.body || '')]))!.ok, c: sms ? await phoneOf(q, m) : await channel(q, net || 'email'), k: await q.one('select no_sms, no_email, no_wa, no_dm, deleted_at from contacts where id = $1', [m.contact_id]), files: await q.all('select id, name, type, data from files where message_id = $1 order by created_at, id', [m.id]), home: m.bulk ? await homeOf(q, at) : null, html: m.mail_id ? (await q.one('select html from mail_bodies where id = $1', [m.mail_id]))?.html as string : null, sign: m.channel === 'Email' && m.user_id && !m.bulk && !m.auto && !m.mail_id ? await signOf(q, m.user_id, await homeOf(q, at), !!m.extra?.made) : null }));
-  if (x.g.wait) return void await tx(acc, q => q.all(`update messages set status = 'Waiting', send_at = $2, tries = tries - 1, error = $3 where id = $1 and status = 'Sending'`, [m.id, x.g.wait, x.g.why || null])); if (x.g.more) m.body = (m.body || '') + x.g.more;
+  const x = await tx(acc, async q => ({ no: await refuse(q, m), h: await healthGate(q, m), g: await gate(q, m), open: net === 'whatsapp' ? (await q.one('select mt_open($1) as ok', [at.account]))!.ok : !sms || (await q.one('select wallet_hold($1, $2, $3) as ok', [at.account, m.id, partsOf(m.body || '')]))!.ok, c: sms ? await phoneOf(q, m) : await channel(q, net || 'email'), k: await q.one('select no_sms, no_email, no_wa, no_dm, deleted_at from contacts where id = $1', [m.contact_id]), files: await q.all('select id, name, type, data from files where message_id = $1 order by created_at, id', [m.id]), home: m.bulk ? await homeOf(q, at) : null, html: m.mail_id ? (await q.one('select html from mail_bodies where id = $1', [m.mail_id]))?.html as string : null, sign: m.channel === 'Email' && m.user_id && !m.bulk && !m.auto && !m.mail_id ? await signOf(q, m.user_id, await homeOf(q, at), !!m.extra?.made) : null }));
+  if (x.g.wait) return void await tx(acc, q => q.all(`update messages set status = 'Waiting', send_at = $2, tries = tries - 1, segments = null, error = $3 where id = $1 and status = 'Sending'`, [m.id, x.g.wait, x.g.why || null])); if (x.g.more) m.body = (m.body || '') + x.g.more;
   let out: { provider: string; segments?: number } | null = null, error: string | null = null, code: string | null = null, again = false;
   try {
     reveal(m); if (!x.c) throw new Stop(sms ? 'Text messages are not connected any more' : net ? 'This channel is not connected any more' : 'Email is not connected any more');
@@ -109,7 +112,7 @@ async function sendOne(m: any) {
   }
   await tx(acc, async q => {
     if (out) await q.all(`update messages set status = case when status = 'Sending' then 'Sent' else status end, provider_id = $2, segments = $3, error = null, error_code = null where id = $1`, [m.id, out.provider, out.segments || null]);
-    else await q.all(`update messages set status = $2, error = $3, error_code = $4, send_at = now() + $5 * interval '1 minute' where id = $1 and status = 'Sending'`, [m.id, again ? 'Waiting' : 'Failed', error, code, again ? WAIT[m.tries - 1] : 0]);
+    else await q.all(`update messages set status = $2, error = $3, error_code = $4, segments = null, send_at = now() + $5 * interval '1 minute' where id = $1 and status = 'Sending'`, [m.id, again ? 'Waiting' : 'Failed', error, code, again ? WAIT[m.tries - 1] : 0]);
     if (m.extra?.hide && (out || !again)) await q.all(`update messages set extra = extra - 'hide' where id = $1`, [m.id]);
     if (net && !out) await refused(q, m, Number(code), error);
     if (code === '21610') await q.all('update contacts set no_sms = true where id = $1', [m.contact_id]);

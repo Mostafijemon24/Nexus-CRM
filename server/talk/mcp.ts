@@ -68,7 +68,7 @@ service('mcp', { name: 'MCP connector', about: 'Tools of another program for you
 export async function servers(at: At, ids: string[]) {
   const l = ids.length ? await tx({ scope: 'account', ...at }, q => q.all<Row>(`select * from connections where kind = 'mcp' and account_id is not null and id = any($1::uuid[]) order by created_at`, [ids])) : [];
   if (l.length && await tx({ scope: 'account', ...at }, q => barred(q, at.account, 'mcp'))) return [];
-  return l.filter(x => x.config.allowed?.length).map(x => ({ name: 'c' + x.id.replace(/-/g, '').slice(0, 12), url: x.config.url as string, token: secretOf(x).token || undefined, allow: x.config.allowed as string[] }));
+  return l.filter(x => x.config.allowed?.length).map(x => ({ name: 'c' + x.id.replace(/-/g, '').slice(0, 12), url: x.config.url as string, token: secretOf(x).token || undefined, allow: x.config.allowed as string[], /** Those that change something in the other program, or do not say that they only read. */ writes: (x.config.allowed as string[]).filter(n => !(x.config.tools || []).some((t: Remote) => t.name === n && t.reads)) }));
 }
 const perms = (v: unknown) => { const l = Object.keys(PERMS).filter(p => Array.isArray(v) && v.includes(p)); return l.length ? l : fail(400, 'Choose at least one thing that this program may do', 'perms') };
 export async function mcpRoutes(app: FastifyInstance) {

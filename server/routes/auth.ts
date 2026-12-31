@@ -13,6 +13,8 @@ import { newsOf } from '../login/routes.ts';
 import { hoursFor } from '../login/rules.ts';
 import { keepOld, newPassword } from '../login/words.ts';
 import { canMail, mail } from '../mail.ts';
+import { byMail, evenly, later } from '../pay/mailed.ts';
+import { langIn } from './pay.ts';
 import { audit, email, fail, hostOf, id, limit, me, RESERVED, session, setCookie, site, text, type Agency, agencyHost } from '../http.ts';
 import { missing, standing } from '../pay/access.ts';
 import { planOf } from '../pay/plans.ts';
@@ -150,10 +152,15 @@ export default async function (app: FastifyInstance) {
     });
   });
 
+  const mayStart = async (q: Q) => { if (!(await setting(q, 'signup', false))) fail(403, 'New agencies are added by the owner of this system'); if ((await setting(q, 'access', {})).need && await q.one('select 1 from plans where agency_id is null and is_public and deleted_at is null limit 1')) fail(403, 'Choose a plan first') };
   app.post('/api/auth/signup', async r => {
-    const s = await site(r), b = r.body as any; if (s.kind !== 'platform') fail(404, 'Not found'); await limit('signup:' + r.ip, 6, 60); /* bot check */ if (await tx({ scope: 'auth' }, q => q.one('select 1 from users where email = $1', [String(b?.email || '').toLowerCase().trim()]))) await tries(r, String(b.email).toLowerCase().trim());
+    const s = await site(r), b = r.body as any; if (s.kind !== 'platform') fail(404, 'Not found'); await limit('signup:' + r.ip, 6, 60); const t0 = Date.now(), quiet = byMail(); /* bot check */ if (!quiet && await tx({ scope: 'auth' }, q => q.one('select 1 from users where email = $1', [String(b?.email || '').toLowerCase().trim()]))) await tries(r, String(b.email).toLowerCase().trim());
+    if (quiet) {
+      const [data, name] = await tx({ scope: 'auth' }, async q => { await mayStart(q); const to = email(b.email), who = text(b.name, 'name'), at = slug(b.slug), called = text(b.agency, 'agency name', 80, 1, 'agency'); await newPassword(q, b.password, { name: who, email: to }); await free(q, at); return [{ business: called, name: who, email: to, lang: langIn(r), slug: at }, await setting(q, 'name', 'Nexus CRM')] as const });
+      const said = await later({ agency: null, plan: null, unit: 'month', data, password: String(b.password) }, name); await evenly(t0); return said;
+    }
     return await tx({ scope: 'auth' }, async q => {
-      if (!(await setting(q, 'signup', false))) fail(403, 'New agencies are added by the owner of this system'); if ((await setting(q, 'access', {})).need && await q.one('select 1 from plans where agency_id is null and is_public and deleted_at is null limit 1')) fail(403, 'Choose a plan first');
+      await mayStart(q);
       const mail = email(b.email), known = await q.one('select id from users where email = $1', [mail]);
       const u = known ? await check(q, mail, String(b.password || '')) || fail(401, 'This email already has a login. Use its password.', 'password') : await makeUser(q, text(b.name, 'name'), mail, await newPassword(q, b.password, { name: b.name, email: mail }));
       const a = await makeAgency(q, r, u, text(b.agency, 'agency name', 80, 1, 'agency'), slug(b.slug)); return { url: urlFor(agencyHost(a)) };
@@ -191,8 +198,9 @@ export async function sure(q: Q, r: FastifyRequest, m: { id: string; email: stri
   if (!pw && await isFresh(q, m)) { const s = await site(r); if ((await q.one(s.kind === 'agency' ? 'select lg_wait($3, $1, $4, $2) or exists (select 1 from memberships x where x.user_id = $1 and x.agency_id = $3 and (x.account_id is not null and lw_gate($3, $1, $4, $2, x.account_id) = $5 or x.account_id is null and exists (select 1 from accounts a where a.agency_id = $3 and lw_gate($3, $1, $4, $2, a.id) = $5))) as x' : 'select lg_two($1, $2) as x', s.kind === 'agency' ? [m.id, m.session, s.agency.id, r.ip, 'two'] : [m.id, m.session]))?.x) return }
   if (!await check(q, m.email, String(pw || '').slice(0, 200))) fail(401, 'Your current password is not right', 'current');
 }
+const free = async (q: Q, address: string) => { if (await q.one(`select 1 from agencies where slug = $1 union all select 1 from old_hosts where slug = $1 and until > now() and (agency_id is not null or app_scope() <> 'platform')`, [address])) fail(409, 'This address is taken. Try another.', 'slug') };
 export async function makeAgency(q: Q, r: FastifyRequest, owner: { id: string; name: string } | null, name: string, address: string, by = owner) {
-  if (await q.one(`select 1 from agencies where slug = $1 union all select 1 from old_hosts where slug = $1 and until > now() and (agency_id is not null or app_scope() <> 'platform')`, [address])) fail(409, 'This address is taken. Try another.', 'slug');
+  await free(q, address);
   const a = await q.one<Agency>('insert into agencies (name, slug) values ($1, $2) returning *', [name, address]) as Agency;
   if (owner) await q.all(`insert into memberships (user_id, agency_id, role) values ($1, $2, 'owner')`, [owner.id, a.id]);
   // Where agencies need a plan, a new one starts with free days. After them it has to choose one.
