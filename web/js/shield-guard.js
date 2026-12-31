@@ -30,7 +30,7 @@ const send=(mark,cap)=>{const h=new Headers(o.headers||{});h.set('x-shield',mark
 let r=await send(first);for(let i=0;r.status===428&&i<3;i++){let j=null;try{j=await r.clone().json()}catch{}if(!j||!j.shield)break;const a=await solve(j.shield);r=await send(a.answer,a.cap)}return r};
 
 /* Forms that the browser sends by itself. */
-const NATIVE=/^\/(r\/[^/]+|about|privacy\/[^/]+|partner\/([^/]+\/)?(login|join))$/,put=(f,k,v)=>{const i=document.createElement('input');i.type='hidden';i.name=k;i.value=v;f.append(i)};
+const NATIVE=/^\/(r\/[^/]+|unlock\/(form\/)?[^/]+|about|privacy\/[^/]+|partner\/([^/]+\/)?(login|join))$/,put=(f,k,v)=>{const i=document.createElement('input');i.type='hidden';i.name=k;i.value=v;f.append(i)};
 addEventListener('submit',e=>{const f=e.target,u=new URL(f.getAttribute('action')||location.href,location.href);if(e.defaultPrevented||(f.getAttribute('method')||'').toLowerCase()!=='post'||u.origin!==location.origin||!NATIVE.test(u.pathname)||f._sd)return;e.preventDefault();f._sd=1;const b=e.submitter;if(b?.name)put(f,b.name,b.value);
 (async()=>{try{const r=await plain('/api/public/shield/new?for='+encodeURIComponent(u.pathname),{headers:{'x-shield-lang':document.documentElement.lang||''}}),j=await r.json();if(j.shield){const a=await solve(j.shield);put(f,'_shield',a.answer);if(a.cap)put(f,'_captcha',a.cap)}else put(f,'_shield',first)}catch{put(f,'_shield',first)}HTMLFormElement.prototype.submit.call(f)})()});
 addEventListener('pageshow',e=>{if(e.persisted)for(const f of document.forms)f._sd=0});

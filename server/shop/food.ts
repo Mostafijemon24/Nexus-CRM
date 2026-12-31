@@ -37,7 +37,7 @@ export async function chosen(q: Q, p: any, list: unknown, at: Date, zone: string
   for (const x of l) {
     const d = isId(x?.dish) ? C.dishes.find(y => y.id === x.dish) : null, s = d && C.sections.find(y => y.id === d.section_id), n = Math.floor(Number(x?.qty)); if (!d || !s) return fail(409, 'Something you chose is no longer on the menu'); if (!(n > 0 && n <= 50)) fail(400, 'Enter how many');
     if (d.out_on === day) fail(409, `${d.name}: sold out today`); if (!served(s, at, zone)) fail(409, `${d.name}: not available at this time`); let price = d.price as number; const extras: string[] = [];
-    (d.extras as any[]).forEach((g, i) => { const k = [...new Set((x.picks?.[i] || []).map(Number))].filter(z => g.items[z]); if (k.length < (g.least || 0)) fail(400, `${d.name}: ${g.name}: choose at least ${g.least}`); if (g.most && k.length > g.most) fail(400, `${d.name}: ${g.name}: choose at most ${g.most}`); for (const z of k) { price += Number(g.items[z].price) || 0; extras.push(String(g.items[z].name)) } });
+    (d.extras as any[]).forEach((g, i) => { const k = [...new Set((Array.isArray(x.picks?.[i]) ? x.picks[i] : []).map(Number))].filter(z => g.items[z]); if (k.length < (g.least || 0)) fail(400, `${d.name}: ${g.name}: choose at least ${g.least}`); if (g.most && k.length > g.most) fail(400, `${d.name}: ${g.name}: choose at most ${g.most}`); for (const z of k) { price += Number(g.items[z].price) || 0; extras.push(String(g.items[z].name)) } });
     out.push({ name: d.name, dish: d.id, extras, note: maybe(x.note, 'note', 200), qty: n, price, taxed: d.taxed });
   } return out;
 }
