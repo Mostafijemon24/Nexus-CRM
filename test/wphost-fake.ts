@@ -10,7 +10,7 @@ export function pretend() {
     async json(m, p, b: any) {
       F.calls.push(m + ' ' + p); const u = new URL(p, 'http://d'), s = u.pathname.split('/').filter(Boolean), [k, n, a] = s as [string, string, string];
       if (k === 'images') return m === 'GET' ? {} : ''; if (k === 'info') return { NCPU: 4, MemTotal: 16e9 }; if (k === 'version') return { Version: '29' }; if (k === 'system') return { Volumes: [...F.vols].map(v => ({ Name: v, UsageData: { Size: F.sizes.get(v) ?? 50e6 } })) };
-      if (k === 'networks') { if (n === 'create') { F.nets.set(b.Name, new Set()); return {} } const N = F.nets.get(n); if (!N) throw no(404); if (a === 'connect') N.add(b.Container); if (a === 'disconnect') N.delete(b.Container); if (m === 'DELETE') F.nets.delete(n); return {} }
+      if (k === 'networks') { if (n === 'create') { F.nets.set(b.Name, new Set()); return {} } const N = F.nets.get(n); if (!N) throw no(404); if (a === 'connect') N.add(b.Container); if (a === 'disconnect') N.delete(b.Container); if (m === 'DELETE') F.nets.delete(n); return n === 'nexus_wpfront' ? { IPAM: { Config: [{ Subnet: '172.31.7.0/24' }] } } : {} }
       if (k === 'volumes') { if (n === 'create') F.vols.add(b.Name); else if (!F.vols.delete(n)) throw no(404); return {} }
       if (n === 'json') return []; if (n === 'create') { F.boxes.set(u.searchParams.get('name')!, { body: b, on: false }); return {} } const x = F.boxes.get(n); if (!x) throw no(404); if (m === 'DELETE') F.boxes.delete(n); if (a === 'start') x.on = true; if (a === 'stop') x.on = false; if (a === 'stats') return { memory_stats: { usage: 9e7, stats: {} }, networks: {} }; return { State: { Running: x.on }, Config: { Labels: x.body.Labels } };
     },

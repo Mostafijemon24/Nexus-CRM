@@ -5,6 +5,7 @@ import { tx, type Q } from '../db.ts';
 import { account, audit, email, Fail, fail, id, isId, maybe, oneOf, site, text } from '../http.ts';
 import { at, type Acc } from '../crud.ts';
 import { guard } from '../pay/access.ts';
+import { barred, wrote } from '../law/hipaa.ts';
 import { room } from '../pay/plans.ts';
 import { locked } from '../pay/licence.ts';
 import { book, calendar, dayIn, setStatus, slots } from '../calendar.ts';
@@ -131,9 +132,9 @@ async function api(app: FastifyInstance) {
   app.addHook('onResponse', async (r, p) => { const k = (r as any).key; if (k) await tx({ scope: 'account', agency: k.agency_id, account: k.account_id }, q => q.all('insert into rp_calls (agency_id, account_id, key_id, method, path, status, error, ms, ip) values ($1, $2, $3, $4, $5, $6, $7, $8, $9)', [k.agency_id, k.account_id, k.id, r.method, r.url.slice(0, 300), p.statusCode, (r as any).why || null, Math.round(p.elapsedTime), r.ip])).catch(e => console.error('api log:', e.message)) });
   const enter = async (r: FastifyRequest, p: any, op: Op) => {
     const s = await site(r), m = /^Bearer\s+(nx_\w+_[\w-]{20,100})$/i.exec(String(r.headers.authorization || '')); if (s.kind !== 'agency') return fail(404, 'Use the web address of your agency'); if (!m) return fail(401, 'Send your key as "Authorization: Bearer nx_..."');
-    const k = await tx({ scope: 'agency', agency: s.agency.id }, q => q.one('select id, agency_id, account_id, can, test, revoked_at, last_at, user_id from rp_keys where hash = $1', [sha(m[1]!)])); if (!k || k.revoked_at) return fail(401, 'This key is not valid'); (r as any).key = k;
+    const k = await tx({ scope: 'agency', agency: s.agency.id }, q => q.one('select id, name, agency_id, account_id, can, test, revoked_at, last_at, user_id from rp_keys where hash = $1', [sha(m[1]!)])); if (!k || k.revoked_at) return fail(401, 'This key is not valid'); (r as any).key = k;
     const u = used(k.id); p.header('x-ratelimit-limit', PER).header('x-ratelimit-remaining', Math.max(0, PER - u.n)); if (u.n > PER) { p.header('retry-after', Math.ceil((u.until - Date.now()) / 1000)); fail(429, `Up to ${PER} requests a minute are possible. Wait a moment.`) }
-    if (s.agency.status !== 'Active') fail(403, 'This agency is suspended'); const a = await tx({ scope: 'auth' }, async q => await q.one('select status, timezone, plan_of($1, $2) as mine, plan_of($1, null) as above from accounts where id = $2', [k.agency_id, k.account_id])); if (a?.status !== 'Active') fail(403, 'This account is suspended'); guard(r.method, '/api/accounts/x/' + (op.part || ''), a!.mine, a!.above, false); if (r.method !== 'GET' && await locked()) fail(402, 'The licence of this system could not be confirmed. Ask the owner of the system.');
+    if (s.agency.status !== 'Active') fail(403, 'This agency is suspended'); const a = await tx({ scope: 'auth' }, async q => await q.one('select status, timezone, plan_of($1, $2) as mine, plan_of($1, null) as above from accounts where id = $2', [k.agency_id, k.account_id])); if (a?.status !== 'Active') fail(403, 'This account is suspended'); guard(r.method, '/api/accounts/x/' + (op.part || ''), a!.mine, a!.above, false); const no = await tx({ scope: 'account', agency: k.agency_id, account: k.account_id }, q => barred(q, k.account_id, 'webhook')); if (no) fail(403, no); if (r.method !== 'GET' && await locked()) fail(402, 'The licence of this system could not be confirmed. Ask the owner of the system.');
     if (op.can && !k.can.includes(op.can)) fail(403, `This key may not do this. It needs "${op.can}".`); return { k, zone: a!.timezone as string };
   };
   for (const op of OPS) app.route({ method: op.m, url: '/api/v1' + op.p.replace(/\{(\w+)\}/g, ':$1'), handler: async (r, p) => {
@@ -145,6 +146,8 @@ async function api(app: FastifyInstance) {
       if (once && !(await q.all('insert into rp_idem (agency_id, account_id, key_id, key, hash) values ($1, $2, $3, $4, $5) on conflict do nothing returning id', [where.agency, where.account, k.id, once, mark])).length) { const o = (await q.one('select hash, body from rp_idem where key_id = $1 and key = $2', [k.id, once]))!; if (!o.hash.equals(mark)) fail(409, 'This Idempotency-Key was used for something else'); again = true; return o.body }
       const v = await op.run({ q, at: where, zone, p: r.params as any, z: r.query, b }); if (k.test && op.m !== 'GET') throw new Undo(v); if (once) await q.all('update rp_idem set status = 201, body = $3 where key_id = $1 and key = $2', [k.id, once, JSON.stringify(v?.secret ? { ...v, secret: undefined } : v)]); return v;
     }) } catch (e) { if (!(e instanceof Undo)) throw e; out = e.value; p.header('x-nexus-test', 'not kept') }
+    // Before the answer leaves: with health data nothing is given out that is not in the access log.
+    if (op.p !== '/me') await wrote({ ...where, who: `API: ${k.name}`, did: op.m === 'GET' ? op.p.endsWith('}') ? 'Viewed' : 'Listed' : 'Changed', path: r.url.split('?')[0]!.replace('/api/v1/', 'api/').slice(0, 200), contact: /^\/contacts\/\{/.test(op.p) ? Object.values(r.params as any)[0] : null, ip: r.ip });
     if (again) p.header('idempotent-replayed', 'true'); if (op.p === '/me') out = { ...out, can: k.can, test: k.test }; return op.m === 'DELETE' ? p.status(204).send() : p.status(op.m === 'POST' ? 201 : 200).send(out);
   } });
   app.all('/api/v1/*', async () => fail(404, 'There is nothing at this address'));

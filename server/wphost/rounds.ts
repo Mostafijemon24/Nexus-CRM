@@ -5,8 +5,10 @@ import { mail } from '../mail.ts';
 import { tx } from '../db.ts';
 import { notify } from '../notify.ts';
 import { noteSeen, outside } from '../ends/uptime.ts';
-import { ask, HostError, tmp } from './client.ts';
+import { ask, HostError, mailKey, mark, tmp } from './client.ts';
 import { dropCopy, dropRefs, sendCopies } from './copies.ts';
+import { agencyHost } from '../http.ts';
+import { config, urlFor } from '../config.ts';
 import { atOf, begin, ensureLocal, follow, go, held, link, NEWS, say, serverOf, SYS, url, usable, type Row } from './core.ts';
 import { moveIn } from './move.ts';
 import { leads } from './routes.ts';
@@ -72,6 +74,10 @@ export async function leave() {
 }
 /** What an agency takes for each website and month. The first day is free of it: a website that was made by mistake costs nothing. */
 export async function fees() { for (const s of await all(`select w.id from wh_sites w join resell r on r.agency_id = w.agency_id and r.is_on where w.parent_id is null and w.status in ('Online', 'Stopped') and w.created_at < now() - interval '1 day' and wp_price(w.agency_id, w.account_id) > 0 and not exists (select 1 from usage u where u.agency_id = w.agency_id and u.source = 'WordPress' and u.sid = w.id || ':' || to_char(now() at time zone 'UTC', 'YYYY-MM')) order by w.created_at limit 1000`)) await quiet('price', () => all('select wp_book($1)', [s.id])) }
+/** While the master key is being changed: every website gets the new key for its emails. The old one works until all have it. */
+export async function newKeys() {
+  if (!config.masterKeyOld) return; await each((await all(`select w.*, g.slug, g.custom_domain, g.domain_ok from wh_sites w join agencies g on g.id = w.agency_id where w.status in ('Online', 'Paused', 'Stopped') and ${free} order by w.id`)).filter(s => s.mail_mark !== mark(s.ref)), 2, async s => { await say(s, 'POST', '/set', { mail: { url: `${urlFor(agencyHost(s))}/wp-mail`, key: mailKey(s.ref) } }); await all('update wh_sites set mail_mark = $2 where id = $1', [s.id, mark(s.ref)]) });
+}
 export async function hourly() {
   await quiet('prices', fees);
   for (const b of await all(`select b.*, w.ref, w.server_id from wh_backups b join wh_sites w on w.id = b.site_id where b.status <> 'Running' and ((b.kind = 'Daily' and b.created_at < now() - w.keep_days * interval '1 day' and exists (select 1 from wh_backups n where n.site_id = w.id and n.status = 'Completed' and n.created_at > b.created_at)) or (b.kind = 'Before a change' and b.created_at < now() - interval '7 days')) limit 200`)) await quiet('old backup', () => dropCopy(b, b));
@@ -79,5 +85,5 @@ export async function hourly() {
   await all(`update wh_moves set status = 'Failed', error = 'The time for moving is over' where status in ('Waiting', 'Receiving') and until < now()`); await all(`delete from wh_jobs where created_at < now() - interval '90 days'`); await all('delete from wh_days where day < current_date - 400');
   for (const f of await readdir(tmp('.')).catch(() => [] as string[])) { const s = await stat(tmp(f)).catch(() => null); if (s?.isFile() && s.mtimeMs < Date.now() - 2 * 86400_000) await rm(tmp(f), { force: true }) }
 }
-export async function round() { await quiet('servers', servers); for (const [n, f] of [['work', followRound], ['moving in', moveIn], ['resting', rest], ['backups', nightly], ['updates', updates], ['leaving', leave], ['connections', links]] as const) await quiet(n, f) }
+export async function round() { await quiet('servers', servers); for (const [n, f] of [['work', followRound], ['moving in', moveIn], ['resting', rest], ['backups', nightly], ['updates', updates], ['leaving', leave], ['connections', links], ['new keys', newKeys]] as const) await quiet(n, f) }
 export { sendCopies };

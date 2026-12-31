@@ -26,9 +26,11 @@ export async function forget(q: Q, contact: string): Promise<Kept[] | null> {
 const about = () => Object.entries(LINKS).flatMap(([tb, l]) => Object.entries(l).filter(([, x]) => x.to === 'contacts').map(([col]) => [tb, col] as const));
 const HIDE = /^(agency_id|account_id|search|token|token_hash|secret_enc|code|provider_id|customer|hash|data|vars|html|doc)$/;
 /** For rows with protected fields: only those that the person who asks may see. */
+/** Protected fields as they are read: opened with the key of this connection. */
+export const OPENED = '(select id, agency_id, account_id, contact_id, key, lw_show(value) as value, updated_at from lw_private) x';
 export const SEEN = `lw_may(account_id, nullif(current_setting('app.user', true), '')::uuid, key)`;
 /** whole: for the person themselves, also with the protected fields. */
 export async function copyOf(q: Q, contact: string, whole = false) {
   const strip = (l: any[]) => l.map(x => Object.fromEntries(Object.entries(x).filter(([k, v]) => !HIDE.test(k) && v !== null && !Buffer.isBuffer(v)))), out: Record<string, any[]> = { contacts: strip(await q.all('select * from contacts where id = $1', [contact])) };
-  for (const [tb, col] of about()) { if (!(await q.one('select to_regclass($1) as x', [tb]))?.x) continue; const l = await q.all(`select * from "${tb}" where "${col}" = $1${tb === 'lw_private' && !whole ? ' and ' + SEEN : ''} limit 5000`, [contact]); if (l.length) out[tb] = [...out[tb] || [], ...strip(l)] } return out;
+  for (const [tb, col] of about()) { if (!(await q.one('select to_regclass($1) as x', [tb]))?.x) continue; const l = await q.all(`select * from ${tb === 'lw_private' ? OPENED : `"${tb}"`} where "${col}" = $1${tb === 'lw_private' && !whole ? ' and ' + SEEN : ''} limit 5000`, [contact]); if (l.length) out[tb] = [...out[tb] || [], ...strip(l)] } return out;
 }

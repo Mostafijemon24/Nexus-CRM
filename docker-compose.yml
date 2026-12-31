@@ -3,12 +3,20 @@ x-app: &app
   build: .
   image: nexus-crm:local
   restart: unless-stopped
+  init: true
+  # The program itself cannot be changed while it runs, it has no special rights, and it cannot take the whole server.
+  read_only: true
+  tmpfs: ["/tmp:size=64m,mode=1777"]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  mem_limit: ${APP_MEMORY:-2g}
+  pids_limit: 512
   environment: &env
     BASE_DOMAIN: ${BASE_DOMAIN:?Run ./install.sh first}
     DATABASE_URL: postgres://nexus_app:${DB_APP_PASSWORD}@db:5432/nexus
-    DATABASE_ADMIN_URL: postgres://nexus_owner:${DB_OWNER_PASSWORD}@db:5432/nexus
     MASTER_KEY: ${MASTER_KEY}
-    SETUP_CODE: ${SETUP_CODE}
+    MASTER_KEY_OLD: ${MASTER_KEY_OLD:-}
+    TMPDIR: /data/tmp
     INTERNAL_KEY: ${INTERNAL_KEY}
     SMTP_URL: ${SMTP_URL:-}
     MAIL_FROM: ${MAIL_FROM:-}
@@ -33,12 +41,24 @@ x-app: &app
     VIDEO_DIR: /video
     VOICE_URL: ${VOICE_URL:-}
   volumes: [data:/data, video:/video]
-  networks: [default, media]
+  networks: [default, store, media]
   logging: &log { driver: json-file, options: { max-size: 10m, max-file: "5" } }
 services:
   db:
-    image: postgres:17-trixie
+    image: postgres:17.12-trixie
     restart: unless-stopped
+    # Error lines without the values of the row: they can hold data of people.
+    command: ["postgres", "-c", "log_error_verbosity=terse"]
+    networks: [store]
+    read_only: true
+    tmpfs: ["/tmp", "/var/run/postgresql:mode=3775,uid=999,gid=999"]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: ${DB_MEMORY:-4g}
+    pids_limit: 512
+    shm_size: 256m
+    stop_grace_period: 60s
     environment: { POSTGRES_USER: nexus_owner, POSTGRES_PASSWORD: "${DB_OWNER_PASSWORD}", POSTGRES_DB: nexus }
     volumes: [db:/var/lib/postgresql/data]
     healthcheck: { test: ["CMD-SHELL", "pg_isready -U nexus_owner -d nexus"], interval: 5s, timeout: 5s, retries: 20 }
@@ -47,17 +67,22 @@ services:
     <<: *app
     restart: "no"
     command: ["node", "server/migrate.ts"]
+    networks: [store]
+    # The owner of the tables, whom no rule between tenants holds back. Only what makes tables and copies the whole database gets this login; the website does not.
+    environment: { <<: *env, DATABASE_ADMIN_URL: &admin "postgres://nexus_owner:${DB_OWNER_PASSWORD}@db:5432/nexus" }
     depends_on: { db: { condition: service_healthy } }
   app:
     <<: *app
-    networks: [default, paper, media]
+    networks: [default, store, paper, hosting, media]
+    environment: { <<: *env, SETUP_CODE: "${SETUP_CODE}" }
     depends_on: { migrate: { condition: service_completed_successfully } }
     healthcheck: { test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"], interval: 10s, timeout: 5s, retries: 10 }
   worker:
     <<: *app
     command: ["node", "server/worker.ts"]
-    networks: [default, paper, media]
-    environment: { <<: *env, WEB_CHECK: "http://app:3000/healthz" }
+    mem_limit: ${WORKER_MEMORY:-3g}
+    networks: [default, store, paper, hosting, media]
+    environment: { <<: *env, DATABASE_ADMIN_URL: *admin, WEB_CHECK: "http://app:3000/healthz" }
     depends_on: { migrate: { condition: service_completed_successfully } }
   # Makes PDF files. It reaches nothing: no internet, no database, no files of the CRM. The browser in it runs only while a file is made.
   pdf:
@@ -87,23 +112,36 @@ services:
     stop_grace_period: 20s
   # The only part the internet can reach. It gets a free certificate for every agency address by itself.
   caddy:
-    image: ${CADDY_IMAGE:-caddy:2}
+    image: ${CADDY_IMAGE:-caddy:2.11.9}
     restart: unless-stopped
+    read_only: true
+    tmpfs: ["/tmp", "/config"]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: ${CADDY_MEMORY:-1g}
+    pids_limit: 512
     ports: ["80:80", "443:443", "443:443/udp"]
     environment: { INTERNAL_KEY: "${INTERNAL_KEY}", VIDEO_DOMAIN: "${VIDEO_DOMAIN:-video.invalid}", VIDEO_TURN: "${VIDEO_TURN:-turn.invalid}", CADDY_MORE: "${CADDY_MORE:-/etc/caddy/more/none*.caddy}" }
     volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "./deploy/caddy:/etc/caddy/more:ro", "caddy:/data", "wpgate:/wpgate:ro"]
     depends_on: { app: { condition: service_healthy } }
     logging: *log
     networks: [default, wpfront, media]
-  # WordPress hosting. Off until ./scripts/wordpress-hosting.sh on. The only part with access to Docker; the internet cannot reach it.
+  # WordPress hosting. Off until ./scripts/wordpress-hosting.sh on. The only part with access to Docker, which is as much as the whole server; the internet cannot reach it, and neither can the websites.
   hoster:
     profiles: [wordpress]
     build: ./hoster
     image: nexus-hoster:local
     restart: unless-stopped
-    environment: { HOSTER_KEY: "${HOSTER_KEY:-}", HOSTER_ZONE: "${HOSTER_ZONE:-sites.${BASE_DOMAIN}}", HOSTER_DB_MEMORY: "${HOSTER_DB_MEMORY:-1024}" }
+    environment: { HOSTER_KEY: "${HOSTER_KEY:-}", HOSTER_ZONE: "${HOSTER_ZONE:-sites.${BASE_DOMAIN}}", HOSTER_DB_MEMORY: "${HOSTER_DB_MEMORY:-1024}", VIDEO_NET: "${VIDEO_NET:-10.213.47}" }
     volumes: ["/var/run/docker.sock:/var/run/docker.sock", "hoster:/data", "wpgate:/wpgate"]
-    networks: [default, wpfront]
+    networks: [hosting, wpfront]
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    pids_limit: 200
     logging: *log
   # The fence around the websites: they reach the internet, but not this server and not the CRM.
   hoster-fence:
@@ -112,10 +150,16 @@ services:
     image: nexus-hoster:local
     restart: unless-stopped
     command: ["./fence.sh"]
+    environment: { VIDEO_NET: "${VIDEO_NET:-10.213.47}" }
     healthcheck: { disable: true }
     network_mode: host
+    read_only: true
+    tmpfs: ["/run"]
     cap_drop: [ALL]
     cap_add: [NET_ADMIN, NET_RAW]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 64m
+    pids_limit: 50
     logging: *log
 
   # ---- Video meetings: only with ./install.sh video. See docs/VIDEO.md. ----
@@ -124,6 +168,11 @@ services:
     image: livekit/livekit-server:v1.14.1
     profiles: [video]
     restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: ${VIDEO_MEMORY:-4g}
+    pids_limit: 512
     ports: ["7881:7881", "7882-7892:7882-7892/udp", "3478:3478/udp"]
     networks: { media: { ipv4_address: "${VIDEO_NET:-10.213.47}.10" } }
     environment:
@@ -138,9 +187,16 @@ services:
     logging: *log
   # Recording: only with ./install.sh video recording. The recorder opens each meeting in a browser of its own, which needs the right SYS_ADMIN.
   video-redis:
-    image: redis:7-alpine
+    image: redis:7.4.12-alpine
     profiles: [recording]
     restart: unless-stopped
+    user: redis
+    read_only: true
+    tmpfs: ["/data"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    pids_limit: 100
     command: ["redis-server", "--save", "", "--appendonly", "no"]
     networks: [media]
     logging: *log
@@ -148,7 +204,10 @@ services:
     image: livekit/egress:v1.16.0
     profiles: [recording]
     restart: unless-stopped
+    cap_drop: [ALL]
     cap_add: [SYS_ADMIN]
+    mem_limit: ${RECORDER_MEMORY:-6g}
+    pids_limit: 2048
     environment:
       EGRESS_CONFIG_BODY: |
         api_key: "${VIDEO_KEY:-}"
@@ -163,4 +222,5 @@ services:
 
 volumes: { db: {}, data: {}, caddy: {}, video: {}, hoster: {}, wpgate: { name: nexus_wpgate } }
 # The video server has a network and a fixed address of its own: its detour (TURN) may reach this one address and never the database.
-networks: { default: {}, paper: { internal: true }, wpfront: { name: nexus_wpfront }, media: { ipam: { config: [{ subnet: "${VIDEO_NET:-10.213.47}.0/27", ip_range: "${VIDEO_NET:-10.213.47}.16/28" }] } } }
+# store: only what needs the database is in there, and nothing in it reaches the internet by it. hosting: the CRM and the service for WordPress websites.
+networks: { default: {}, store: { internal: true }, hosting: { internal: true }, paper: { internal: true }, wpfront: { name: nexus_wpfront }, media: { ipam: { config: [{ subnet: "${VIDEO_NET:-10.213.47}.0/27", ip_range: "${VIDEO_NET:-10.213.47}.16/28" }] } } }

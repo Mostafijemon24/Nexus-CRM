@@ -2,7 +2,7 @@
 # Makes the .env file with fresh secrets and starts everything. Safe to run again: an existing .env is never changed.
 set -euo pipefail
 cd "$(dirname "$0")"
-if [[ "${1:-}" =~ ^(video|voice)$ ]] && [ ! -f .env ]; then echo "Run ./install.sh with the address of your CRM first."; exit 1; fi
+if [[ "${1:-}" =~ ^(video|voice|update)$ ]] && [ ! -f .env ]; then echo "Run ./install.sh with the address of your CRM first."; exit 1; fi
 command -v docker >/dev/null || { echo "Docker is not installed. See INSTALL.md, step 2."; exit 1; }
 if [ ! -f .env ]; then
   domain="${1:-}"
@@ -13,6 +13,7 @@ if [ ! -f .env ]; then
   sed -e "s|^BASE_DOMAIN=.*|BASE_DOMAIN=$domain|" -e "s|^DB_OWNER_PASSWORD=.*|DB_OWNER_PASSWORD=$(secret)|" -e "s|^DB_APP_PASSWORD=.*|DB_APP_PASSWORD=$(secret)|" \
       -e "s|^MASTER_KEY=.*|MASTER_KEY=$(openssl rand -base64 32)|" -e "s|^INTERNAL_KEY=.*|INTERNAL_KEY=$(secret)|" -e "s|^SETUP_CODE=.*|SETUP_CODE=$(openssl rand -hex 6)|" .env.example > .env
 fi
+chmod 600 .env   # only the owner of the file may read the secrets, also when it was copied here from another place
 put() { grep -q "^$1=" .env && sed -i "s|^$1=.*|$1=$2|" .env || echo "$1=$2" >> .env; }
 have() { sed -n "s/^$1=//p" .env; }
 # ./install.sh video [recording] [443]: turns the video server on; recording adds the recorder, 443 the detour for networks that let nothing else through.
@@ -56,6 +57,8 @@ if [ "${1:-}" = voice ]; then
     echo "Sound service: address $ip. Open in the firewall: 40000-40119/udp."
   fi
 fi
+# ./install.sh update: also fetches the newest fixes of the system underneath (Node, Debian packages). Without it Docker keeps using what it fetched the first time.
+if [ "${1:-}" = update ]; then docker compose build --pull; docker compose pull --ignore-buildable; fi
 docker compose up -d --build
 echo
 echo "Ready. Open: https://$(sed -n 's/^BASE_DOMAIN=//p' .env)"

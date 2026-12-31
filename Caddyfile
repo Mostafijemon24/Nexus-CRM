@@ -1,14 +1,39 @@
 {
 	on_demand_tls {
-		ask http://app:3000/internal/domain?key={$INTERNAL_KEY}
+		ask http://127.0.0.1:2080/internal/domain
+	}
+	# Whoever sends their question slowly on purpose is let go. A large file may take half an hour.
+	servers {
+		timeouts {
+			read_header 10s
+			read_body 30m
+			idle 2m
+		}
+		max_header_size 32KB
 	}
 	import {$CADDY_MORE:/etc/caddy/more/none*.caddy}
+}
+# What a visitor does not need to know.
+(quiet) {
+	header {
+		-Server
+		-Via
+		defer
+	}
+}
+# Only Caddy itself reaches this. It adds the key to its own question here, because an address with the key in it would end up in the log whenever the CRM does not answer.
+http://127.0.0.1:2080 {
+	bind 127.0.0.1
+	reverse_proxy app:3000 {
+		header_up X-Key {$INTERNAL_KEY}
+	}
 }
 https:// {
 	tls {
 		on_demand
 	}
 	encode
+	import quiet
 	@private path /internal/*
 	respond @private 404
 	# Hosted WordPress websites: the service for them puts an empty file with the name of each address there.
@@ -25,5 +50,7 @@ https:// {
 	tls {
 		on_demand
 	}
+	import quiet
+	header ?Strict-Transport-Security max-age=31536000
 	reverse_proxy livekit:7880
 }

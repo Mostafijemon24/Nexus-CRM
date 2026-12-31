@@ -7,6 +7,7 @@ import { createReadStream } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { config } from '../config.ts';
 import { tx, type Q } from '../db.ts';
+import { barred } from '../law/hipaa.ts';
 import { keyOf, openPlace, placesFor, type Who } from './engine.ts';
 import { gunzipTo, unlock, writeFile } from './file.ts';
 
@@ -25,7 +26,7 @@ export async function sendFiles(only?: string) {
   });
   const down = new Set<string>(), places = new Map<string, any[]>(); let n = 0;
   for (const x of list) {
-    if (!places.has(x.account_id)) places.set(x.account_id, await sys(q => placesFor(q, whoOf(x)))); const to = places.get(x.account_id)!.filter(p => !down.has(p.id) && !x.stored.some(s => s.place === p.id)); if (!to.length) continue;
+    if (!places.has(x.account_id)) places.set(x.account_id, await sys(async q => await barred(q, x.account_id, 'storage') ? [] : placesFor(q, whoOf(x)))); const to = places.get(x.account_id)!.filter(p => !down.has(p.id) && !x.stored.some(s => s.place === p.id)); if (!to.length) continue;
     const from = pathOf(x); if (!existsSync(from)) continue; const tmp = from + '.lock';
     try {
       const f = await writeFile(tmp, keyOf(x.key_enc, whoOf(x)), { level: 'account', name: x.file, at: new Date().toISOString(), type: 'file' }, createReadStream(from));

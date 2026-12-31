@@ -8,6 +8,7 @@ import { sha, token } from '../crypto.ts';
 import { at as atOf } from '../crud.ts';
 import { tx } from '../db.ts';
 import { account, audit, fail, hostOf, id, limit, maybe, text } from '../http.ts';
+import { barred, wrote } from '../law/hipaa.ts';
 import type { At } from '../talk.ts';
 import { act, DEEDS, PERMS, toolOf } from './deeds.ts';
 
@@ -27,7 +28,7 @@ async function serve(app: FastifyInstance) {
       if (h['mcp-protocol-version'] !== asked) return no(400, -32020, 'The header MCP-Protocol-Version and the version in the request are not the same'); if (asked !== NOW) return no(400, -32022, 'Unsupported protocol version', { supported: [NOW, ...OLD], requested: asked });
       if (h['mcp-method'] !== b.method) return no(400, -32020, 'The header Mcp-Method and the method are not the same'); if (b.method === 'tools/call' && b64(String(h['mcp-name'] || '')) !== b.params?.name) return no(400, -32020, 'The header Mcp-Name and the name of the tool are not the same');
     }
-    if (b.id === undefined) return p.status(202).send(); await limit('mcp:' + k.id, 240, 1);
+    if (b.id === undefined) return p.status(202).send(); await limit('mcp:' + k.id, 240, 1); const bar = await tx({ scope: 'account', ...at }, q => barred(q, at.account, 'webhook')); if (bar) return no(403, -32001, bar);
     const can = DEEDS.filter(d => k.perms.includes(d.perm)), ok = (x: object, list = false) => p.send({ jsonrpc: '2.0', id: b.id, result: modern ? { resultType: 'complete', ...x, ...(list ? { ttlMs: 60_000, cacheScope: 'private' } : {}) } : x }), used = (n: number) => tx({ scope: 'account', ...at }, q => q.all('update mcp_keys set uses = uses + $2, used_at = now(), used_by = coalesce($3, used_by) where id = $1', [k.id, n, String((meta[M + 'clientInfo'] || b.params?.clientInfo)?.name || '').slice(0, 80) || null]));
     switch (b.method) {
       case 'server/discover': await used(0); return ok({ supportedVersions: [NOW, ...OLD], capabilities: { tools: {} }, instructions: HOW, _meta: { [M + 'serverInfo']: INFO } }, true);
@@ -36,6 +37,7 @@ async function serve(app: FastifyInstance) {
       case 'tools/list': return ok({ tools: can.map(d => ({ name: d.name, title: d.title, description: d.about, inputSchema: (toolOf(d) as any).input_schema, annotations: { readOnlyHint: !d.change, destructiveHint: !!d.sends, openWorldHint: !!d.sends } })) }, true);
       case 'tools/call': {
         const d = can.find(x => x.name === b.params?.name); if (!d) return no(modern ? 400 : 200, -32602, 'This tool does not exist, or the key may not use it'); await used(1); let out: string, bad = false; try { out = await act({ at, name: k.name, user: k.user_id, key: `mcp:${k.id}:${b.id}:${Date.now()}` }, d.name, b.params.arguments) } catch (e) { bad = true; out = 'This did not work. Try again.'; console.error('MCP:', (e as Error).message) }
+        await wrote({ ...at, who: `MCP: ${k.name}`, did: d.change ? 'Changed' : 'Viewed', path: `mcp/${d.name}`, contact: b.params.arguments?.contact, ip: r.ip });
         if (d.change && !bad) await tx({ scope: 'account', ...at }, q => audit(q, r, { id: k.user_id, name: k.name } as any, d.title, `MCP: ${k.name}`, at)); return ok({ content: [{ type: 'text', text: out }], isError: bad });
       }
     } return no(modern ? 404 : 200, -32601, 'This method is not known');
@@ -62,6 +64,7 @@ service('mcp', { name: 'MCP connector', about: 'Tools of another program for you
 /** For the AI: the connected servers with these numbers. */
 export async function servers(at: At, ids: string[]) {
   const l = ids.length ? await tx({ scope: 'account', ...at }, q => q.all<Row>(`select * from connections where kind = 'mcp' and account_id is not null and id = any($1::uuid[]) order by created_at`, [ids])) : [];
+  if (l.length && await tx({ scope: 'account', ...at }, q => barred(q, at.account, 'mcp'))) return [];
   return l.filter(x => x.config.allowed?.length).map(x => ({ name: 'c' + x.id.replace(/-/g, '').slice(0, 12), url: x.config.url as string, token: secretOf(x).token || undefined, allow: x.config.allowed as string[] }));
 }
 const perms = (v: unknown) => { const l = Object.keys(PERMS).filter(p => Array.isArray(v) && v.includes(p)); return l.length ? l : fail(400, 'Choose at least one thing that this program may do', 'perms') };

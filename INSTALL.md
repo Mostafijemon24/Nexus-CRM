@@ -112,12 +112,37 @@ Telnyx, Plivo and Vonage: [docs/CARRIERS.md](docs/CARRIERS.md). QuickBooks, Xero
 
 Invoices, documents, tickets, certificates and reports become PDF files in the container `pdf`. It starts with the rest, has no way to the internet or to the database, and may use 700 MB of memory, only while a file is made. The first build loads a browser and fonts for all languages and takes some minutes. To do without it, write `PDF_URL=` in `.env`, run `docker compose up -d` and `docker compose stop pdf`: the pages can still be printed from the browser.
 
+## Keep the server safe
+
+The containers have no rights they do not need, the database is in a network of its own, and passwords are made at random. The server around them is yours to look after:
+
+1. **Login to the server.** Use SSH keys, then turn off passwords (`PasswordAuthentication no` in `/etc/ssh/sshd_config`). Try the key in a second window first, so that you do not lock yourself out.
+2. **Firewall.** Open only 22, 80 and 443 (443 also for UDP), plus the ports of video and voice when you use them. Do it in the control panel of your hosting company. `ufw` on the server does not hold back ports that Docker opens ([Docker](https://docs.docker.com/engine/network/packet-filtering-firewalls/)).
+3. **Updates of the server.** Ubuntu puts in security updates by itself, but does not restart by itself ([Ubuntu](https://ubuntu.com/server/docs/how-to/software/automatic-updates/)). Restart once a month, or when `/var/run/reboot-required` is there.
+4. **Updates of the containers.** Run `./install.sh update` once a month. It also fetches the fixes of the system inside them. Database, web server and Node.js have a fixed version that changes with a new version of the CRM.
+5. **Disk.** Files, recordings and most of the database are not encrypted one by one. Choose a disk that the hosting company encrypts, above all with health data.
+6. **Who may use Docker** on the server can do everything on it. With WordPress hosting this is also true for the container `hoster`. For health data, put websites on another server.
+
+### A new master key
+
+`MASTER_KEY` in `.env` closes saved logins, backup keys and protected health fields. Change it when somebody who knew `.env` has left:
+
+```bash
+./scripts/new-master-key.sh
+```
+
+The CRM stops for a minute or two. If anything fails, the old key comes back. Copy the new `.env` to your safe place. After some weeks run `./scripts/new-master-key.sh finish`, which throws the old key away. Links in older emails, for example to unsubscribe, stop working then. It refuses while something still needs the old key.
+
+A copy of the whole system needs the key from its own time. Keep that old `.env` as long as you keep such copies. After putting one back, write the old key into `MASTER_KEY_OLD` and run `./scripts/new-master-key.sh again`.
+
+This changes only the master key. If somebody saw `.env`, change the other passwords in it as well, and the keys at Twilio, Stripe and the others.
+
 ## Updating
 
 Replace the files with the new version, keep `.env`, and run:
 
 ```bash
-docker compose up -d --build
+./install.sh update
 ```
 
 Make a backup of the whole system first. From 0.8 to 0.9 a new container (`pdf`) is built, so it takes longer and needs a few GB of free space.

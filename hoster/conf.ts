@@ -11,7 +11,7 @@ export const conf = (o: Partial<{ key: string; zone: string; data: string; gate:
     /** true: this server has no other front door, so ours takes the ports 80 and 443 and gets the certificates. */ tls: o.tls ?? process.env.HOSTER_TLS === 'on', scheme: o.scheme ?? pick('HOSTER_SCHEME', 'https', /^https?$/),
     front: pick('HOSTER_FRONT', 'nexus_wpfront', V), gateVolume: pick('HOSTER_GATE_VOLUME', 'nexus_wpgate', V), self: pick('HOSTER_SELF', 'wh-hoster', V), port: Number(process.env.HOSTER_PORT || 4100),
     wordpress: pick('HOSTER_WORDPRESS', '7.2.0', /^\d+(\.\d+){1,2}$/), cli: pick('HOSTER_CLI', '3.0.1', /^\d+(\.\d+){1,2}$/), mariadb: pick('HOSTER_MARIADB', '11.8.10', V), caddy: pick('HOSTER_CADDY', '2.11.9', V), php: ['8.2', '8.3', '8.4', '8.5'], phpNow: '8.3',
-    /** First two parts of the inner addresses of the sites. Every site gets 16 of them. */ net: pick('HOSTER_NET', '10.213', /^(10\.\d{1,3}|172\.(1[6-9]|2\d|3[01]))$/), /** Megabytes for the shared database. */ dbMemory: Number(process.env.HOSTER_DB_MEMORY || 1024),
+    /** First two parts of the inner addresses of the sites. Every site gets 16 of them. */ net: pick('HOSTER_NET', '10.213', /^(10\.\d{1,3}|172\.(1[6-9]|2\d|3[01]))$/), /** The network of the video server beside us, as three numbers. No site gets an address in there. */ video: pick('VIDEO_NET', '10.213.47', /^\d{1,3}(\.\d{1,3}){2}$/), /** Megabytes for the shared database. */ dbMemory: Number(process.env.HOSTER_DB_MEMORY || 1024),
     /** Known only here: with it this service looks past the maintenance page. */ peek: Buffer.from(hkdfSync('sha256', key, 'nexus', 'peek', 18)).toString('hex'),
   };
 };
