@@ -6,7 +6,7 @@ import { draw } from '../draw.ts';
 import { homeOf, type At, type Home } from '../fill.ts';
 import { fail, Fail, isId, limit, maybe, own, text } from '../http.ts';
 import { desks, waysFor } from '../pay/desk.ts';
-import { conf, currencyOf, day, isSub, makeOrder, payOrder, quote, type Item } from '../pay/money.ts';
+import { conf, currencyOf, day, drop, dropped, isSub, makeOrder, payOrder, quote, type Item } from '../pay/money.ts';
 import { sumRows, sumsHtml } from '../pay/pages.ts';
 import { notify } from '../notify.ts';
 import { langOf } from '../words.ts';
@@ -107,11 +107,9 @@ async function orderPage(v: View, code: string) {
 ${products.length ? `<section class="so-revs"><h2>${esc(w('How do you like it?'))}</h2>${products.map(p => p.stars ? `<p class="ok">${esc(p.name)}: ${stars(w, p.stars)} ${esc(w('Thank you for your review.'))}</p>` : `<details class="act"><summary>${esc(p.name)}</summary>${form(`/api/public/shop/${v.x.row.slug}/review/${code}`, `<input type="hidden" name="product" value="${p.id}"><fieldset class="tips"><legend>${esc(w('Stars'))}</legend>${[5, 4, 3, 2, 1].map(n => `<label><input type="radio" name="stars" value="${n}"${n === 5 ? ' checked' : ''}><span>${n} ★</span></label>`).join('')}</fieldset>${input(w('Your review'), 'body', { area: true, max: 2000 })}`, w('Send the review'))}</details>`).join('')}</section>` : ''}` });
 }
 
-/** Takes an order out of the way that somebody has not paid, because they start again or changed the cart. */
-export async function drop(q: Q, id: string | null) { if (!id) return; const o = await q.one(`update orders set status = 'Cancelled' where id = $1 and status = 'Open' and not on_site returning id, gift, gift_id, gift_held`, [id]); if (o?.gift_held && o.gift_id) { await q.all('update gift_cards set balance = least(value, balance + $2) where id = $1', [o.gift_id, o.gift]); await q.all('update orders set gift_held = false where id = $1', [o.id]) } }
 /** Starts the payment of an order that was just written. When that fails, what was set aside is free again. */
 export async function pay(x: { at: At; scope: any }, h: Home, o: any, s: any, b: { provider?: string; email?: string | null; lang?: string; cancel: string }) {
-  try { return await payOrder(x.at, h, o, s, { ...b, autoTax: (await tx(x.scope, conf)).auto_tax }) } catch (e) { await tx(x.scope, q => drop(q, o.id)); throw e }
+  try { return await payOrder(x.at, h, o, s, { ...b, autoTax: (await tx(x.scope, conf)).auto_tax }) } catch (e) { await dropped(x, async () => o.id); throw e }
 }
 
 export default async function store(app: FastifyInstance) {
@@ -138,7 +136,7 @@ export default async function store(app: FastifyInstance) {
     return await tx(x.scope, async q => { const h = await homeOf(q, x.at), w = say(h.lang), c = currencyOf(h), cart = await cartOf(q, r, x), l = await read(q, x.row, cart?.lines || [], c); if (!l.length) fail(409, 'Your cart is empty.'); const W = await work(q, x.row, l, c, b, w); let s, bad: Fail | null = null; try { s = await W.s(b?.code, b?.gift) } catch (e) { if (!(e instanceof Fail)) throw e; bad = e; s = await W.s('', '') } return { sums: sumsHtml(sumRows(w, h.lang, c, s)), again: againText(w, h.lang, c, s), rates: shipHtml(w, h.lang, c, W), pickup: !!W.ship?.pickup, ...(bad ? { bad: w(bad.message), field: bad.field } : {}) } });
   });
   app.post(B + '/checkout', async (r, p) => {
-    const x = await find(r, 'sh_stores', String((r.params as any).slug)), b = r.body as any; await limit('checkout:' + r.ip, 20, 10); if (b?.website) return { msg: '' }; const who = whoIn(b);
+    const x = await find(r, 'sh_stores', String((r.params as any).slug)), b = r.body as any; await limit('checkout:' + r.ip, 20, 10); if (b?.website) return { msg: '' }; const who = whoIn(b); await dropped(x, async q => (await cartOf(q, r, x, true))?.order_id);
     const out = await tx(x.scope, async q => {
       const h = await homeOf(q, x.at), w = say(h.lang), c = currencyOf(h), cart = await cartOf(q, r, x, true) || fail(409, 'Your cart is empty.'), l = await read(q, x.row, cart.lines, c); if (!l.length) fail(409, 'Your cart is empty.'); const W = await work(q, x.row, l, c, b, w), subs = l.filter(y => y.p.unit); if (subs.length > 1) fail(400, 'Choose one subscription at a time');
       let ship: any = {}; if (W.goods) { if (!W.ship) fail(409, 'We do not send this order to the chosen country. Please ask us.', 'country'); ship = W.ship!.pickup ? { pickup: true, name: who.name } : { name: who.name, street: text(b?.street, 'the street and number', 300, 3, 'street'), zip: maybe(b?.zip, 'zip', 20), city: text(b?.city, 'the city', 120, 1, 'city'), region: maybe(b?.region, 'region', 120), country: W.country || fail(400, 'Choose a country', 'country') }; ship.rate = W.ship!.name }
@@ -146,7 +144,7 @@ export default async function store(app: FastifyInstance) {
       await q.all(`update sh_carts set contact_id = $2, name = $3, email = $4, phone = $5, address = $6, updated_at = now() where id = $1`, [cart.id, contact, who.name, who.email, who.phone, JSON.stringify(ship.pickup ? {} : ship)]);
       // Always in the same order, so two people who buy the same things never wait for each other.
       const all = [...l].sort((a, z) => a.p.id + (a.v?.id || '') < z.p.id + (z.v?.id || '') ? -1 : 1); for (const y of all) if (!(await q.one('select sh_take($1, $2, $3) as ok', [y.p.id, y.v?.id || null, y.qty]))!.ok) fail(409, `${w('There are not enough of these left')}: ${y.name}`);
-      const { order, s } = await makeOrder(q, x.at, { items: W.items, currency: c, contact, code: b?.code, gift: b?.gift, source: x.row.name, address: ship.street ? [ship.street, [ship.zip, ship.city].filter(Boolean).join(' '), ship.region, ship.country].filter(Boolean).join(', ') : null });
+      const { order, s } = await makeOrder(q, x.at, { items: W.items, currency: c, contact, code: b?.code, gift: b?.gift, source: x.row.name, taken: true, address: ship.street ? [ship.street, [ship.zip, ship.city].filter(Boolean).join(' '), ship.region, ship.country].filter(Boolean).join(', ') : null });
       await q.all(`update orders set part = 'shop', on_site = $2 where id = $1`, [order.id, later]); for (const y of all) if (y.left !== null) await q.all(`insert into sh_holds (agency_id, account_id, order_id, product_id, variant_id, qty, until) values ($1, $2, $3, $4, $5, $6, now() + ${later ? `interval '10 years'` : HOLD})`, [x.at.agency, x.at.account, order.id, y.p.id, y.v?.id || null, y.qty]);
       await q.all('insert into sh_orders (agency_id, account_id, store_id, order_id, contact_id, ship, goods, weight, note) values ($1, $2, $3, $4, $5, $6, $7, $8, $9)', [x.at.agency, x.at.account, x.id, order.id, contact, JSON.stringify(ship), W.goods, W.weight, maybe(b?.note, 'note', 1000)]);
       await q.all(`update sh_carts set order_id = $2${later ? `, state = case when left_at is null then 'Ordered' else 'Won back' end` : ''} where id = $1`, [cart.id, order.id]); return { order: { ...order, part: 'shop' }, s, h, later, lang: langOf(h.lang), root: `${h.base}/shop/${x.row.slug}` };

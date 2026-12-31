@@ -9,7 +9,7 @@ import { homeOf, type At } from '../fill.ts';
 import { Fail, fail, hostOf, id, isId, limit } from '../http.ts';
 import { codeAsk, confirmPhone, confOf, enterAs, member, scopeOf, spot, wanted, type Conf, type Spot, type Want } from '../members/core.ts';
 import { tell } from '../pay/money.ts';
-import { channel } from '../talk.ts';
+import { channel, SURE } from '../talk.ts';
 import { e164, spellings } from '../twilio.ts';
 import { t } from '../words.ts';
 import { HIDDEN } from './hide.ts';
@@ -44,7 +44,7 @@ const dialOf = async (q: Q) => String((await channel(q, 'twilio'))?.config.dial 
 /** The code goes to a number only when it surely belongs to this person: they have shown it before, or the number is all that is known about them. Otherwise somebody could leave their own number in a form under the email of another person, and get in. */
 export async function phoneLogin(s: Spot, raw: string, want?: Want) {
   return await tx(s.scope, async q => {
-    const h = await homeOf(q, s.at), dial = await dialOf(q), full = e164(raw, dial) || raw, d = full.replace(/\D/g, ''); await limit(`portal:${s.at.account}:${d}`, 5, 60);
+    const h = await homeOf(q, s.at), dial = await dialOf(q), full = e164(raw, dial) || raw, d = full.replace(/\D/g, ''); await limit(`portal:${s.at.account}:${d}`, 5, 60); await limit('portal-sms:' + s.at.account, 100, 60); // every text costs money, whoever asks for it
     const k = await q.one(`select k.id, k.phone, m.status from contacts k left join members m on m.contact_id = k.id where k.deleted_at is null and regexp_replace(k.phone, '\\D', '', 'g') = any($1) and (k.email is null or m.phone_ok = regexp_replace(k.phone, '\\D', '', 'g')) order by m.id is not null desc, k.updated_at desc limit 1`, [spellings(full, dial)]), may = !!k && k.status !== 'Blocked';
     const x = await codeAsk(q, s, { contact: k?.id || null, mail: '', want, known: may, phone: k?.phone?.replace(/\D/g, '') || null }); if (may) await sendCode(q, s.at, k!.id, x.id, x.code, h.name, h.lang);
     return { ticket: x.id, msg: t(h.lang, 'If we know this number, a message with a code is on its way.') };
@@ -69,7 +69,7 @@ export async function loginRoutes(app: FastifyInstance) {
     try {
       const z = await tx(s.scope, async q => {
         if (!await q.one('delete from portal_google where id = $1 returning id', [x.id])) return { go: 'old' }; const c = await confOf(q); if (!await googleOn(q, c)) return { go: 'no' };
-        const o = await wanted(q, x.want), l = await q.all(`select k.id, m.status, m.google_sub, m.google_email from contacts k left join members m on m.contact_id = k.id where lower(k.email) = $1 and k.deleted_at is null order by m.id is not null desc, (select count(*) from payments where contact_id = k.id) desc, k.updated_at desc limit 1`, [x.email]), k = l[0];
+        const o = await wanted(q, x.want), l = await q.all(`select k.id, m.status, m.google_sub, m.google_email from contacts k left join members m on m.contact_id = k.id where lower(k.email) = $1 and k.deleted_at is null and k.${SURE.slice(1, -1)} order by m.id is not null desc, (select count(*) from payments where contact_id = k.id) desc, k.updated_at desc limit 1`, [x.email]), k = l[0];
         if (k?.status === 'Blocked') return { go: 'blocked' }; if (!k && !c.portal.signup && !o.open) return { go: 'unknown' };
         if (x.sure || (k?.google_sub === x.sub && k?.google_email === x.email)) return { url: await enterAs(r, p, s, q, { contact: k?.id || null, email: x.email, name: x.name, want: o.want, google: x.sub }) };
         const y = await codeAsk(q, s, { contact: k?.id || null, mail: x.email, name: x.name, want: o.want, known: true, google: x.sub }); await y.send(r); return { go: 'code&ticket=' + y.id };

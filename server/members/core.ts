@@ -9,7 +9,7 @@ import { deliver } from '../flows.ts';
 import { email, fail, hostOf, isId, limit, maybe } from '../http.ts';
 import { active, placeOf } from '../routes/public.ts';
 import { attempt, bad, good } from '../shield/login.ts';
-import { personFor } from '../talk.ts';
+import { personFor, SURE } from '../talk.ts';
 import { langOf, t } from '../words.ts';
 import { looksLikePhone, phoneLogin } from '../bits/login.ts';
 
@@ -69,7 +69,7 @@ export const shown = (c: { name: string; shown_name?: string | null }) => { if (
 
 /** Somebody gets a place in the list of members. Nothing changes for those who are there. */
 export const enroll = async (q: Q, at: At, contact: string) => (await q.one('insert into members (agency_id, account_id, contact_id) values ($1, $2, $3) on conflict (account_id, contact_id) do update set contact_id = excluded.contact_id returning id, status', [at.agency, at.account, contact]))! as { id: string; status: string };
-const byMail = (q: Q, mail: string) => q.one(`select k.id, k.name, m.id as member, m.status from contacts k left join members m on m.contact_id = k.id where lower(k.email) = $1 and k.deleted_at is null order by m.id is not null desc, (select count(*) from payments where contact_id = k.id) desc, k.updated_at desc limit 1`, [mail]);
+const byMail = (q: Q, mail: string) => q.one(`select k.id, k.name, m.id as member, m.status from contacts k left join members m on m.contact_id = k.id where lower(k.email) = $1 and k.deleted_at is null and k.${SURE.slice(1, -1)} order by m.id is not null desc, (select count(*) from payments where contact_id = k.id) desc, k.updated_at desc limit 1`, [mail]);
 
 export type Want = { course?: string; group?: string; ref?: string };
 const SAME = 'If we know this address, a message with a code is on its way.', NEW = 'A message with a code is on its way.';
@@ -98,7 +98,7 @@ async function enter(r: FastifyRequest, p: FastifyReply, s: Spot, contact: strin
 }
 /** Logs somebody in whose address is proven. The person is made when they are new. */
 export async function enterAs(r: FastifyRequest, p: FastifyReply, s: Spot, q: Q, x: { contact?: string | null; email: string; name?: string | null; want: Want; google?: string | null; phone?: string | null }) {
-  const contact = x.contact || (await personFor(q, s.at, { email: x.email, name: x.name || undefined, source: 'Customer portal' }))!; await enter(r, p, s, contact, q);
+  const contact = x.contact || (await personFor(q, s.at, { email: x.email, name: x.name || undefined, source: 'Customer portal', sure: true }))!; await enter(r, p, s, contact, q);
   if (x.google) await q.all('update members set google_sub = $2, google_email = $3 where contact_id = $1', [contact, x.google, x.email]); if (x.phone) await q.all('update members set phone_ok = $2 where contact_id = $1', [contact, x.phone]); return await done(q, s.at, contact, x.want) || s.base;
 }
 const finish = async (r: FastifyRequest, p: FastifyReply, s: Spot, id: string) => await tx(s.scope, async q => {
@@ -122,7 +122,7 @@ export async function passLogin(r: FastifyRequest, p: FastifyReply, s: Spot, b: 
 export async function leave(r: FastifyRequest, p: FastifyReply) { const m = await memberOf(r); if (m) await tx(m.scope, q => q.all('delete from member_sessions where token_hash = $1', [m.session])); setCookie(p, '') }
 export const invite = async (q: Q, at: At, contact: string, why = '') => {
   const h = await homeOf(q, at), k = await q.one('select email, phone, name from contacts where id = $1 and deleted_at is null', [contact]), w = (x: string) => t(h.lang, x); if (!k?.email && !((await confOf(q)).portal.phone && k?.phone)) return fail(409, 'This contact has no email address'); const m = await enroll(q, at, contact); if (m.status === 'Blocked') return fail(409, 'This member is blocked');
-  await q.all('update members set invited_at = now() where id = $1', [m.id]); const url = await portalLink(q, at, h);
+  await q.all('update contacts set email_said = null where id = $1 and email_said is not null', [contact]); await q.all('update members set invited_at = now() where id = $1', [m.id]); const url = await portalLink(q, at, h);
   // Somebody without an email address logs in by phone, so the invitation goes there too.
   if (!k.email) { const { tell } = await import('../pay/money.ts'), no = await tell(q, at, contact, 'SMS', { key: `invite:${m.id}`, subject: `${w('Your customer page at')} ${h.name}`, text: `${h.name}: ${w('You can see everything about you at one address. Log in with this phone number and we send you a code.')} ${url}`, auto: 'Customer portal' }); return void (no && fail(409, no)) }
   await deliver(q, at, 'mail', `invite:${m.id}:${Math.floor(Date.now() / 60000)}`, { to: k.email, from: h.name, reply: h.profile.email || undefined, subject: `${w('Your customer page at')} ${h.name}`, text: [`${w('Hello')} ${String(k.name).split(/\s+/)[0]},`, '', ...(why ? [why, ''] : []), w('You can see everything about you at one address. Log in with this email address and we send you a code.'), '', url, '', h.name].join('\n') });

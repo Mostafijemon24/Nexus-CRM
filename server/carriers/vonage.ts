@@ -121,7 +121,7 @@ export const vonage: Company = COMPANIES.vonage = {
   signed(a) {
     // What a called phone hears before it is connected. Vonage does not say whether it signs this request, so the address itself is signed by us.
     if (/^(notice|screen|press)$/.test(a.what)) { const t = unsign(a.z.t || ''); return t?.k === 'ca-on' && t.m === a.z.m }
-    const [h, c, s] = String(a.headers.authorization || '').replace(/^Bearer /, '').split('.'); if (!h || !c || !s) return false; const w = createHmac('sha256', a.me.s.sign).update(`${h}.${c}`).digest(), y = Buffer.from(s, 'base64url'); if (w.length !== y.length || !timingSafeEqual(w, y)) return false;
+    const [h, c, s] = String(a.headers.authorization || '').replace(/^Bearer /, '').split('.'); if (!h || !c || !s || !a.me.s.sign) return false; const w = createHmac('sha256', a.me.s.sign).update(`${h}.${c}`).digest(), y = Buffer.from(s, 'base64url'); if (w.length !== y.length || !timingSafeEqual(w, y)) return false;
     try { const o = JSON.parse(Buffer.from(c, 'base64url').toString()), alg = JSON.parse(Buffer.from(h, 'base64url').toString()).alg; return alg === 'HS256' && (!o.api_key || o.api_key === a.me.s.key) && Math.abs(Date.now() / 1000 - Number(o.iat)) < 300 && (!a.raw || o.payload_hash === createHash('sha256').update(a.raw).digest('hex')) } catch { return false }
   },
   async read(a) {

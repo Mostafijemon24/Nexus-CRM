@@ -4,7 +4,7 @@ import { at as atOf } from '../crud.ts';
 import { tx, type Q } from '../db.ts';
 import { account, fail, id, isId, limit } from '../http.ts';
 import { channel, noCall, touch, type At, type Channel } from '../talk.ts';
-import { api, e164, el, hookUrl, plain, say, twiml, whoIs } from '../twilio.ts';
+import { api, e164, el, hookUrl, plain, say, taped, twiml, whoIs } from '../twilio.ts';
 import { loginOf } from '../routes/channels.ts';
 import { claim, itemView, ratio, settle } from './dialer.ts';
 import { began } from '../line/calls.ts';
@@ -47,7 +47,7 @@ export async function lineAnswered(h: Hook): Promise<string> {
     return twiml(say(`This is ${a.name}. We are sorry, all our lines are busy. We will try again another time. Goodbye.`, l?.lang?.startsWith('en') ? l.lang : 'en-US'), el('Hangup'));
   }
   if (!r.winner) { await h.q.all('update dial_rounds set winner = $2 where id = $1', [r.id, m.id]); await h.q.all(`update dial_calls set result = 'Connected' where id = $1`, [m.call]); await h.q.all(`update messages set status = 'In progress', provider_id = $2, leg_id = $2 where id = $1`, [m.id, sid]); await h.q.all(`update call_items set locked_at = now() where message_id = $1`, [m.id]); await began(h as any, m, { cust: sid, person: r.leg, room: r.id, talking: true }); const s = await close(h.q, r.id, m.id); work(stop(h.c, s)) }
-  return twiml(m.record && n?.notice ? say(n.notice, n.lang) : '', el('Dial', {}, room(h, r, {})), el('Hangup'));
+  return twiml(m.record ? say(n?.notice || taped(n?.lang), n?.lang || 'en-US') : '', el('Dial', {}, room(h, r, {})), el('Hangup'));
 }
 
 export async function lineRoutes(app: FastifyInstance) {
@@ -59,7 +59,7 @@ export async function lineRoutes(app: FastifyInstance) {
       const t = await channel(q, 'twilio'), n = await q.one('select phone from numbers where voice and channel_id = $1 limit 1', [t?.id || null]); if (!t?.config.app || !n) return fail(409, 'Connect a phone number for calls first'); const no = await noCall(q, c.account.id, t); if (no) fail(402, no);
       await q.all(`update call_items set status = 'Waiting', user_id = null, locked_at = null where list_id = $1 and user_id = $2 and status = 'Calling'`, [l.id, c.me.id]); const ids = await claim(q, c, l, t.config.dial, 3); if (!ids.length) return { round: null };
       const d = (await q.one('insert into dial_rounds (agency_id, account_id, list_id, user_id) values ($1, $2, $3, $4) returning id', [at.agency, at.account, l.id, c.me.id]))!, out = [];
-      for (const i of ids) { const k = (await q.one('select c.id, c.name, c.phone from call_items i join contacts c on c.id = i.contact_id where i.id = $1', [i]))!, to = e164(k.phone, t.config.dial), n = (await pick(q, at, { kind: 'voice', use: 'dialer', to, contact: k.id, asked: l.phone, of: t.id }))!; if (n.when) { if (!out.length) fail(409, 'Every number of the pool has reached its limit for today'); await q.all(`update call_items set status = 'Waiting', user_id = null, locked_at = null where id = $1`, [i]); continue } const m = (await q.one(`insert into messages (agency_id, account_id, contact_id, channel, is_out, status, ours, theirs, user_id, record) values ($1, $2, $3, 'Call', true, 'Ringing', $4, $5, $6, $7) returning id`, [at.agency, at.account, k.id, n.phone, to, c.me.id, l.record]))!; await touch(q, at, k.id, { channel: 'Call', text: 'Outgoing call', out: true }); await q.all('insert into dial_calls (agency_id, account_id, list_id, contact_id, message_id, user_id, round) values ($1, $2, $3, $4, $5, $6, $7)', [at.agency, at.account, l.id, k.id, m.id, c.me.id, d.id]); await q.all('update call_items set message_id = $2, tries = tries + 1 where id = $1', [i, m.id]); out.push({ id: i, name: k.name, phone: k.phone }) }
+      for (const i of ids) { const k = (await q.one('select c.id, c.name, c.phone from call_items i join contacts c on c.id = i.contact_id where i.id = $1', [i]))!, to = e164(k.phone, t.config.dial), n = (await pick(q, at, { kind: 'voice', use: 'dialer', to, contact: k.id, asked: l.phone, of: t.id }))!, away = await noCall(q, c.account.id, t, to); if (away) { if (!out.length) fail(403, away); await q.all(`update call_items set status = 'Waiting', user_id = null, locked_at = null where id = $1`, [i]); continue } if (n.when) { if (!out.length) fail(409, 'Every number of the pool has reached its limit for today'); await q.all(`update call_items set status = 'Waiting', user_id = null, locked_at = null where id = $1`, [i]); continue } const m = (await q.one(`insert into messages (agency_id, account_id, contact_id, channel, is_out, status, ours, theirs, user_id, record) values ($1, $2, $3, 'Call', true, 'Ringing', $4, $5, $6, $7) returning id`, [at.agency, at.account, k.id, n.phone, to, c.me.id, l.record]))!; await touch(q, at, k.id, { channel: 'Call', text: 'Outgoing call', out: true }); await q.all('insert into dial_calls (agency_id, account_id, list_id, contact_id, message_id, user_id, round) values ($1, $2, $3, $4, $5, $6, $7)', [at.agency, at.account, l.id, k.id, m.id, c.me.id, d.id]); await q.all('update call_items set message_id = $2, tries = tries + 1 where id = $1', [i, m.id]); out.push({ id: i, name: k.name, phone: k.phone }) }
       return { round: d.id, people: out };
     });
   });

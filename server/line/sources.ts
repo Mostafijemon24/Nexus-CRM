@@ -1,5 +1,6 @@
 // Numbers that stand in one place only: an ad, a website or a flyer. Whoever calls one came from there.
 import type { FastifyInstance } from 'fastify';
+import { far } from '../agencies/guard.ts';
 import { at as atOf, crud } from '../crud.ts';
 import { tx, type Q } from '../db.ts';
 import { account, fail, maybe, oneOf, text } from '../http.ts';
@@ -17,9 +18,9 @@ export const swaps = async (q: Q) => (await q.all(`select phone, site_phone, vis
 
 export async function sourceRoutes(app: FastifyInstance) {
   crud(app, { path: 'line/sources', table: 'line_sources', what: 'a number for a source', own: 'all', need: 'admin', search: ['x.name', 'x.phone'], order: 'x.created_at', max: 300,
-    read: async (b, q, _c, old) => {
+    read: async (b, q, c, old) => {
       const t = await channel(q, 'twilio'), n = await q.one('select phone from numbers where phone = $1', [String(b.phone || '')]); if (!t || !n) return fail(400, 'Choose one of your numbers', 'phone'); const raw = maybe(b.forward, 'forward', 40), forward = raw ? e164(raw, t.config.dial) || fail(400, 'Enter a full phone number with its country code', 'forward') : null, swap = !!b.swap, own = swap ? e164(b.site_phone, t.config.dial) || fail(400, 'Enter the number that stands on your website now', 'site_phone') : null;
-      if (forward && await q.one('select 1 from numbers where phone = $1', [forward])) fail(400, 'This number is one of your own here. The call would come back to it.', 'forward'); const visitors = oneOf(b.visitors || 'all', VISITORS, 'the visitors');
+      const away = forward && await far(q, c.agency.id, forward, 'calls'); if (away) fail(400, away, 'forward'); if (forward && await q.one('select 1 from numbers where phone = $1', [forward])) fail(400, 'This number is one of your own here. The call would come back to it.', 'forward'); const visitors = oneOf(b.visitors || 'all', VISITORS, 'the visitors');
       if (await q.one('select 1 from line_sources where phone = $1 and id is distinct from $2', [n.phone, old?.id || null])) fail(409, 'This number already belongs to a source', 'phone');
       return { phone: n.phone, name: text(b.name, 'a name', 80, 1, 'name'), kind: oneOf(b.kind, ['Ad', 'Website', 'Flyer', 'Other'], 'a kind'), forward, is_on: b.is_on !== false, swap, site_phone: own, visitors, word: visitors === 'tag' ? text(b.word, 'the word in the link', 80, 1, 'word') : '', shown: maybe(b.shown, 'shown', 40) || '', updated_at: new Date() };
     },

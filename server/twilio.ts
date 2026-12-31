@@ -2,6 +2,7 @@
 import { createHmac } from 'node:crypto';
 import { config, baseHost, urlFor } from './config.ts';
 import { same } from './crypto.ts';
+import { t } from './words.ts';
 
 const HOST = config.twilioApi || 'https://api.twilio.com';
 export type Login = { sid: string; token: string; /** another phone company, see server/carriers/base.ts */ co?: Other };
@@ -36,12 +37,15 @@ export const recording = (l: Login, sid: string, range?: string, two = false) =>
 export const hookUrl = (hook: string, what: string, q: Record<string, string> = {}) => { const s = new URLSearchParams(q).toString(), o = /^(telnyx|plivo|vonage)-(\w+)$/.exec(hook); return `${urlFor(baseHost)}/hooks/${o ? o[1] : 'twilio'}/${o ? o[2] : hook}/${what}${s ? '?' + s : ''}` };
 /** The rule is the one in Twilio's own library: HMAC-SHA1 of the address and all fields in order, with and without the port. */
 export function signed(token: string, header: string, path: string, body: Record<string, string>) {
+  if (!token || !header) return false; // Without a secret anybody could sign.
   const tail = Object.keys(body).sort().map(k => k + body[k]).join(''), full = urlFor(baseHost), bare = full.replace(/:\d+$/, ''), port = /:\d+$/.exec(full)?.[0] || (full.startsWith('https') ? ':443' : ':80');
   return [bare, bare + port].some(b => same(Buffer.from(createHmac('sha1', token).update(b + path + tail).digest('base64')), Buffer.from(header)));
 }
 
 const xesc = (s: string) => s.replace(/[<>&"']/g, c => `&#${c.charCodeAt(0)};`).replace(/[\0-\x08\x0b\x0c\x0e-\x1f]/g, '');
 export const el = (tag: string, a: Record<string, string | number | boolean | undefined> = {}, inside = '') => `<${tag}${Object.entries(a).filter(([, v]) => v !== undefined).map(([k, v]) => ` ${k}="${xesc(String(v))}"`).join('')}>${inside}</${tag}>`;
+/** What people hear before a recording when nobody has written a sentence for it. Nobody is recorded without being told. */
+export const taped = (lang?: string | null) => t(({ cmn: 'zh', arb: 'ar' } as Record<string, string>)[String(lang).split('-')[0]!] || String(lang || 'en').split('-')[0]!, 'This call is recorded so that we can help you better.');
 export const say = (text: string, lang: string) => el('Say', { language: lang }, xesc(text)), plain = xesc;
 export const twiml = (...x: string[]) => `<?xml version="1.0" encoding="UTF-8"?><Response>${x.join('')}</Response>`;
 

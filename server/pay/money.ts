@@ -8,7 +8,7 @@ import { channel, clean, queue } from '../talk.ts';
 import { ahead, because, type By, type Opt } from '../meta/touch.ts';
 import { e164 } from '../twilio.ts';
 import { t } from '../words.ts';
-import { AFTER, DONE, FAILED, desks, intentOf, invoiceOf, paypalOf, secretOf, SYS, start, type Desk, type Paid, type Try } from './desk.ts';
+import { AFTER, closeTries, DONE, FAILED, desks, intentOf, invoiceOf, paypalOf, secretOf, SYS, start, type Desk, type Paid, type Try } from './desk.ts';
 import { refundSquare } from '../native/square.ts';
 import { fromStripe, PayError, stripe, toStripe } from './stripe.ts';
 import { amountOf, paypal } from './paypal.ts';
@@ -118,17 +118,25 @@ export async function cart(q: Q, list: { product: string; qty: number }[], c: st
   for (const x of list) { const p = rows.find(r => r.id === x.product), n = Math.floor(Number(x.qty)); if (!p || !(n > 0)) continue; if (n > 1000) fail(400, 'Enter how many', 'items'); if (p.currency !== c) fail(409, 'This product has a price in another currency'); if (p.stock !== null && p.stock < n) fail(409, 'There are not enough of these left'); items.push({ product: p.id, name: p.name, about: p.about, qty: n, price: p.price, taxed: p.taxed, ...(p.unit ? { every: p.every, unit: p.unit, trial: p.trial } : {}) }) }
   if (!items.length) fail(400, 'Choose something first', 'items'); if (items.filter(isSub).length > 1) fail(400, 'Choose one subscription at a time', 'items'); return items;
 }
-export async function makeOrder(q: Q, at: At, o: { items: Item[]; currency: string; contact: string | null; code?: unknown; gift?: unknown; tip?: number; link?: string | null; entry?: string | null; source?: string; address?: string | null }) {
-  const s = await quote(q, o), no = await number(q, at, 'order');
+export async function makeOrder(q: Q, at: At, o: { items: Item[]; currency: string; contact: string | null; code?: unknown; gift?: unknown; tip?: number; link?: string | null; entry?: string | null; source?: string; address?: string | null; /** The caller has taken the goods from the stock already. */ taken?: boolean }) {
+  const s = await quote(q, o), kept = o.taken ? [] : await aside(q, o.items), no = await number(q, at, 'order');
+  // A use of the code is set aside too: many people who open the payment page at the same moment do not all get a code that works once.
+  if (s.coupon && !await q.one('update coupons set used = used + 1 where id = $1 and is_on and (max_uses is null or used < max_uses) returning id', [s.coupon.id])) fail(400, 'This code is not valid.', 'code');
   // The amount on a gift card is set aside at once, so that nobody can spend it twice.
   if (s.card && !await q.one('update gift_cards set balance = balance - $2 where id = $1 and balance >= $2 returning id', [s.card.id, s.gift])) fail(409, 'This gift card is not valid.', 'gift');
-  const r = (await q.one('insert into orders (agency_id, account_id, contact_id, link_id, entry_id, number, items, currency, subtotal, discount, tax, tip, gift, total, coupon_id, gift_id, source, address, gift_held) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $13::bigint > 0) returning *', [at.agency, at.account, o.contact, o.link || null, o.entry || null, no, JSON.stringify(o.items), o.currency, s.subtotal, s.discount, s.tax, s.tip, s.gift, s.total, s.coupon?.id || null, s.card?.id || null, clean(o.source, 120) || null, o.address || null]))!;
-  return { order: r, s };
+  const r = (await q.one('insert into orders (agency_id, account_id, contact_id, link_id, entry_id, number, items, currency, subtotal, discount, tax, tip, gift, total, coupon_id, gift_id, source, address, gift_held, coupon_held) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $13::bigint > 0, $15::uuid is not null) returning *', [at.agency, at.account, o.contact, o.link || null, o.entry || null, no, JSON.stringify(o.items), o.currency, s.subtotal, s.discount, s.tax, s.tip, s.gift, s.total, s.coupon?.id || null, s.card?.id || null, clean(o.source, 120) || null, o.address || null]))!;
+  for (const k of kept) await q.all(`insert into sh_holds (agency_id, account_id, order_id, product_id, qty, until) values ($1, $2, $3, $4, $5, now() + interval '1 hour')`, [at.agency, at.account, r.id, k.id, k.n]); return { order: r, s };
+}
+/** Goods with a stock are kept for this order while the customer pays. Always in the same order, so two orders never wait for each other. */
+async function aside(q: Q, items: Item[]) {
+  const n = new Map<string, number>(); for (const i of items) if (isId(i.product)) n.set(i.product, (n.get(i.product) || 0) + Math.ceil(i.qty)); if (!n.size) return [];
+  const l = (await q.all('select id from products where id = any($1::uuid[]) and stock is not null order by id', [[...n.keys()]])).map(p => ({ id: p.id as string, n: n.get(p.id)! }));
+  for (const p of l) if (!(await q.one('select sh_take($1, null, $2) as ok', [p.id, p.n]))!.ok) fail(409, 'There are not enough of these left'); return l;
 }
 /** Opens the payment page for an order. An order that costs nothing is ready at once. */
 export async function payOrder(at: At, h: Home, r: any, s: Awaited<ReturnType<typeof quote>>, o: { provider?: string; email?: string | null; lang?: string; cancel: string; autoTax?: boolean; /** Where to go after paying, instead of the page of the order. */ back?: string }) {
   const back = o.back || `${h.base}/order/${r.code}`, sub = (r.items as Item[]).find(isSub), name = (r.items as Item[]).map(i => i.qty > 1 ? `${i.qty} × ${i.name}` : i.name).join(', ').slice(0, 200) || r.number;
-  if (!sub && s.due <= 0) { await tx(acc(at), q => orderPaid(q, at, r.id, null)); await receipt(at, r.id).catch(() => {}); return back }
+  if (!sub && s.due <= 0) { await tx(acc(at), async q => { if (!await q.one(`select 1 from orders where id = $1 and status = 'Open' for update`, [r.id])) fail(409, 'This order was cancelled'); await orderPaid(q, at, r.id, null) }); await receipt(at, r.id).catch(() => {}); return back }
   const k = s.coupon; return await start(at, { what: 'order', ref: r.id, provider: o.provider, amount: s.due, tip: r.tip, currency: r.currency, name: `${h.name}: ${name}`, email: o.email, lang: o.lang, base: h.base, back, cancel: o.cancel, autoTax: o.autoTax && !s.taxRows.length,
     ...(sub ? { sub: { lines: [...(r.items as Item[]).map(i => ({ name: i.name, amount: i.price, qty: i.qty, every: i.every, unit: i.unit || undefined, taxes: i.taxed ? s.taxRows : [] })), ...(r.tip ? [{ name: t(o.lang || 'en', 'Tip'), amount: r.tip, qty: 1 }] : [])], trial: sub.trial, off: k ? { ...(k.percent ? { percent: k.percent } : { amount: k.off }), always: k.always } : undefined } } : {}) });
 }
@@ -141,10 +149,26 @@ export async function orderPaid(q: Q, at: At, id: string, p: Paid | null) {
   if (p && p.amount > 0) await add(p.provider, p.id, p.method, p.amount, p.live); if (o.gift) await add('Gift card', 'gift:' + o.id, 'Gift card', o.gift);
   if (p?.sub && p.amount !== o.total) await q.all('update orders set total = $2 where id = $1', [o.id, p.amount]);
   for (const i of items) if (i.product) await q.all('update products set sold = sold + ceil($2::numeric)::int, stock = case when stock is null then null else greatest(0, stock - ceil($2::numeric)::int) end where id = $1', [i.product, i.qty]);
-  if (o.coupon_id) await q.all('update coupons set used = used + 1 where id = $1', [o.coupon_id]);
+  if (o.coupon_id && !o.coupon_held) await q.all('update coupons set used = used + 1 where id = $1', [o.coupon_id]);
 }
-/** After an hour without a payment. The gift card gets its money back, and automations can write to the customer. */
-export const leftOrders = () => tx(SYS, async q => { for (const o of await q.all(`select id, agency_id, account_id from orders where status = 'Open' and not on_site and created_at < now() - interval '1 hour' limit 200`)) await tx(acc({ agency: o.agency_id, account: o.account_id }), async q => { const x = await q.one(`update orders set status = 'Left' where id = $1 and status = 'Open' returning gift, gift_id, gift_held`, [o.id]); if (x?.gift_held && x.gift_id) { await q.all('update gift_cards set balance = least(value, balance + $2) where id = $1', [x.gift_id, x.gift]); await q.all('update orders set gift_held = false where id = $1', [o.id]) } }) });
+/** Gives back what an unpaid order had set aside: the money of the gift card and the use of the code. Its payment pages are closed first. Whoever still had one open could pay the lower price later, and spend the gift card twice. */
+export async function letGo(at: At, id: string) {
+  if (!await closeTries(at, 'order', id)) return; // tried again by leftOrders
+  await tx(acc(at), async q => {
+    const o = await q.one(`select gift, gift_id, gift_held, coupon_id, coupon_held from orders where id = $1 and status in ('Left', 'Cancelled') and (gift_held or coupon_held) for update`, [id]); if (!o) return;
+    if (o.gift_held && o.gift_id) await q.all('update gift_cards set balance = least(value, balance + $2) where id = $1', [o.gift_id, o.gift]);
+    if (o.coupon_held && o.coupon_id) await q.all('update coupons set used = greatest(0, used - 1) where id = $1', [o.coupon_id]); await q.all('update orders set gift_held = false, coupon_held = false where id = $1', [id]);
+  });
+}
+/** Takes an order out of the way that somebody has not paid, because they start again or changed the cart. */
+export async function drop(q: Q, id: string | null) { if (!id) return; const o = await q.one(`update orders set status = 'Cancelled' where id = $1 and status = 'Open' and not on_site returning id`, [id]); return o?.id as string | undefined }
+/** The same, and what it had set aside is free again. */
+export async function dropped(x: { at: At; scope: any }, find: (q: Q) => Promise<string | null | undefined>) { const id = await tx(x.scope, async q => drop(q, await find(q) || null)); if (id) await letGo(x.at, id) }
+/** After an hour without a payment. Automations can write to the customer then. */
+export async function leftOrders() {
+  await tx(SYS, async q => { for (const o of await q.all(`select id, agency_id, account_id from orders where status = 'Open' and not on_site and created_at < now() - interval '1 hour' limit 200`)) await tx(acc({ agency: o.agency_id, account: o.account_id }), q => q.all(`update orders set status = 'Left' where id = $1 and status = 'Open'`, [o.id])) });
+  for (const o of await tx(SYS, q => q.all(`select id, agency_id, account_id from orders where status in ('Left', 'Cancelled') and (gift_held or coupon_held) order by random() limit 100`))) await letGo({ agency: o.agency_id, account: o.account_id }, o.id).catch(e => console.error('unpaid order:', e.message));
+}
 
 /* ---- Receipts ---- */
 export async function receipt(at: At, order: string, force = false) {

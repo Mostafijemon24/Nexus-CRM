@@ -104,8 +104,9 @@ export async function tellTeam(q: Q, at: At, id: string, what: 'booked' | 'moved
 export const planReminders = (q: Q) => q.all(`insert into booking_mails (agency_id, account_id, appointment_id, kind, send_at) select a.agency_id, a.account_id, a.id, 'reminder', a.starts_at - h * interval '1 hour' from appointments a join calendars c on c.id = a.calendar_id and c.mails, unnest(c.remind) h where a.status = 'Confirmed' and a.starts_at - h * interval '1 hour' > now() and not exists (select 1 from booking_mails m where m.appointment_id = a.id)`);
 
 /* The link in the email. It opens only this one booking. */
-export const bookingToken = (at: At, id: string) => sign({ k: 'booking', g: at.agency, c: at.account, a: id }, 400 * 86400_000);
-export const readToken = (s: string): { g: string; c: string; a: string } | null => { try { const x = unsign(s); return x?.k === 'booking' ? x : null } catch { return null } };
+/** name: what a stranger typed who booked with the address of somebody we know. Their page shows only that, never the name we have. */
+export const bookingToken = (at: At, id: string, name?: string | null) => sign({ k: 'booking', g: at.agency, c: at.account, a: id, ...(name ? { n: name } : {}) }, 400 * 86400_000);
+export const readToken = (s: string): { g: string; c: string; a: string; n?: string } | null => { try { const x = unsign(s); return x?.k === 'booking' ? x : null } catch { return null } };
 
 /* iCalendar */
 const esc = (s: string) => s.replace(/[\\;,]/g, '\\$&').replace(/\r\n?|\n/g, '\\n'), stamp = (d: Date) => d.toISOString().replace(/[-:]|\.\d+/g, '');

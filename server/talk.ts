@@ -2,7 +2,7 @@
 
 import { barred, healthGate } from './law/hipaa.ts';
 import { reveal } from './bits/hide.ts';
-import { held, refuse, stopped } from './agencies/guard.ts';
+import { far, held, refuse, stopped } from './agencies/guard.ts';
 import { tx, type Q } from './db.ts';
 import { open, sign } from './crypto.ts';
 import { api, hookUrl, spellings, TwilioError, type Login } from './twilio.ts';
@@ -48,10 +48,12 @@ export async function say(q: Q, at: At, m: { contact: string; visitor: string; b
   await touch(q, at, m.contact, { channel: 'Chat', text: m.body, out: true }); if (m.user) await byHand(q, m.contact, id); return id;
 }
 
+/** The address of this contact did not only come from somebody who said it (043_money.sql). */
+export const SURE = '(email_said is distinct from lower(email))';
 /** Finds the contact with this number or address, or makes one. Two messages at the same moment do not make two contacts. */
-export async function personFor(q: Q, at: At, o: { phone?: string; email?: string; name?: string; dial?: string; source: string; make?: boolean }) {
+export async function personFor(q: Q, at: At, o: { phone?: string; email?: string; name?: string; dial?: string; source: string; make?: boolean; /** Only somebody whose address is sure. */ sure?: boolean }) {
   const key = o.email || o.phone || 'hidden'; await q.all('select pg_advisory_xact_lock(hashtext($1))', [`person:${at.account}:${key}`]);
-  const hit = o.email ? await q.one(`select id from contacts where deleted_at is null and lower(email) = $1 order by updated_at desc limit 1`, [o.email])
+  const hit = o.email ? await q.one(`select id from contacts where deleted_at is null and lower(email) = $1 and (not $2 or ${SURE}) order by ${SURE} desc, updated_at desc limit 1`, [o.email, !!o.sure])
     : o.phone ? await q.one(`select id from contacts where deleted_at is null and regexp_replace(phone, '\\D', '', 'g') = any($1) order by updated_at desc limit 1`, [spellings(o.phone, o.dial)])
     : await q.one(`select id from contacts where deleted_at is null and phone is null and email is null and source = 'Hidden number' limit 1`);
   if (hit) return hit.id as string; if (o.make === false) return null;
@@ -81,7 +83,7 @@ class Stop extends Error {}
 export const EMPTY = 'The wallet is empty. Add money to it first.';
 export const canCall = async (q: Q, account: string, c: { config: any }) => c.config.payer !== 'agency' || !!(await q.one('select wallet_open($1) as ok', [account]))!.ok;
 /** Why no call may start now, or null. */
-export const noCall = async (q: Q, account: string, c: { config: any; company?: string }) => await stopped(q, account) || await barred(q, account, c.company || 'twilio') || (!await canCall(q, account, c) ? EMPTY : (await q.one(`select rp_over($1, 'calls') as x`, [account]))!.x ? 'The limit for call minutes of this month is reached' : null);
+export const noCall = async (q: Q, account: string, c: { config: any; company?: string }, /** A new call to this number. alone: nobody of the team started it. */ to?: string | null, alone = false) => await stopped(q, account) || await barred(q, account, c.company || 'twilio') || (!await canCall(q, account, c) ? EMPTY : (await q.one(`select rp_over($1, 'calls') as x`, [account]))!.x ? 'The limit for call minutes of this month is reached' : !to ? null : (await q.one('select calls_over() as x', []))!.x ? 'Your agency has reached the limit for calls. Try again later.' : await far(q, (await q.one('select agency_id from accounts where id = $1', [account]))!.agency_id, to, 'calls', alone));
 async function sendOne(m: any) {
   const at = { agency: m.agency_id, account: m.account_id }, acc = { scope: 'account', ...at } as const, sms = m.channel === 'SMS', net = NETWORK[m.channel];
   const x = await tx(acc, async q => ({ no: await refuse(q, m), h: await healthGate(q, m), g: await gate(q, m), open: net === 'whatsapp' ? (await q.one('select mt_open($1) as ok', [at.account]))!.ok : !sms || (await q.one('select wallet_open($1) as ok', [at.account]))!.ok, c: sms ? await phoneOf(q, m) : await channel(q, net || 'email'), k: await q.one('select no_sms, no_email, no_wa, no_dm, deleted_at from contacts where id = $1', [m.contact_id]), files: await q.all('select id, name, type, data from files where message_id = $1 order by created_at, id', [m.id]), home: m.bulk ? await homeOf(q, at) : null, html: m.mail_id ? (await q.one('select html from mail_bodies where id = $1', [m.mail_id]))?.html as string : null, sign: m.channel === 'Email' && m.user_id && !m.bulk && !m.auto && !m.mail_id ? await signOf(q, m.user_id, await homeOf(q, at), !!m.extra?.made) : null }));

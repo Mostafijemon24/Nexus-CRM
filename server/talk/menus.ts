@@ -1,4 +1,5 @@
 // Call menus: what callers hear and where each key takes them. One document is a set of blocks that point to each other.
+import { far } from '../agencies/guard.ts';
 import { apart } from '../line/calls.ts';
 import type { FastifyInstance } from 'fastify';
 import { createHash } from 'node:crypto';
@@ -74,7 +75,7 @@ async function go(h: Hook, menu: any, m: any, n: any, i: string, help: Help, out
     if (b.k === 'say') { out += await speak(h, d, b); i = b.to || ''; continue } if (b.k === 'hours') { i = (await inHours(h.q, h.at, { on: true, from: b.from!, to: b.until!, days: b.days! }) ? b.yes : b.no) || ''; continue }
     if (b.k === 'menu') return twiml(out, el('Gather', { input: 'dtmf', numDigits: 1, timeout: b.wait || 8, finishOnKey: '', actionOnEmptyResult: true, action: url('menu', { b: i, t: String(t) }) }, await speak(h, d, b)));
     if (b.k === 'ring') { const users = await help.ringing(h.q, { ring: b.who!.length ? b.who : n?.ring || [] }, m.contact_id); if (!users.length) { i = b.to || ''; continue } ringPhones(h.at, users, { name: m.name, phone: m.theirs, call: m.id }); return twiml(out, help.dial(h, m, n, 1, help.client(h, m, m.name, users).join(''), { timeout: b.seconds, action: url('menu-rang', { b: i }) })) }
-    if (b.k === 'forward') { const to = e164(b.phone, h.c.config.dial); if (!to) { i = b.to || ''; continue } return twiml(out, help.dial(h, m, n, 1, el('Number', { url: hookUrl(h.c.hook, 'screen', { m: m.id }) }, plain(to)), { callerId: m.ours, timeout: b.seconds, action: url('menu-rang', { b: i }) })) }
+    if (b.k === 'forward') { const to = e164(b.phone, h.c.config.dial); if (!to || await far(h.q, h.at.agency, to, 'calls')) { i = b.to || ''; continue } return twiml(out, help.dial(h, m, n, 1, el('Number', { url: hookUrl(h.c.hook, 'screen', { m: m.id }) }, plain(to)), { callerId: m.ours, timeout: b.seconds, action: url('menu-rang', { b: i }) })) }
     if (b.k === 'agent') { const a = await h.q.one(`select id, name, live from ai_agents where id = $1 and kind = 'voice' and is_on and deleted_at is null`, [b.agent]); if (a && await ready(h.q)) return (await take(h, a, m)).replace('<Response>', '<Response>' + out) }
     if (b.k === 'end') { await h.q.all(`update messages set status = 'In progress', note = coalesce(note, 'The call menu answered this call') where id = $1 and status = 'Ringing'`, [m.id]); return twiml(out, await speak(h, d, b), el('Hangup')) }
     return twiml(out, await speak(h, d, b.k === 'voicemail' ? b : { k: 'voicemail' }, VM), el('Record', { action: hookUrl(h.c.hook, 'voicemail', { m: m.id }), maxLength: 180, playBeep: true, finishOnKey: '#' }), el('Hangup'));

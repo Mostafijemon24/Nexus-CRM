@@ -36,6 +36,7 @@ export default async function (app: FastifyInstance) {
       }
       if (k.deleted_at) fail(409, 'This contact was deleted'); if (k.no_calls && !b.anyway) return { ask: true, name: k.name };
       if (can.some((x: any) => x.phone === to)) fail(400, 'This is one of your own numbers', 'number');
+      const away = await noCall(q, c.account.id, (await channel(q, 'twilio'))!, to); if (away) fail(403, away);
       const n = (await pick(q, at(c), { kind: 'voice', use: 'calls', to, contact: k.id, asked: b.number_id, free: true }))!, line = await phoneOf(q, { ours: n.phone }), bar = line && line.kind !== 'twilio' ? await noCall(q, c.account.id, line) : null; if (bar) fail(402, bar); const i = (await q.one(`insert into messages (agency_id, account_id, contact_id, channel, is_out, status, ours, theirs, user_id, record) values ($1, $2, $3, 'Call', true, 'Ringing', $4, $5, $6, $7) returning id`, [c.agency.id, c.account.id, k.id, n.phone, to, c.me.id, !!b.record]))!.id; await touch(q, at(c), k.id, { channel: 'Call', text: 'Outgoing call', out: true }); return { id: i, contact: { id: k.id, name: k.name }, to, company: line?.company };
     });
   });
