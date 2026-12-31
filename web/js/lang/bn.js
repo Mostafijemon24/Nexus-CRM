@@ -3504,6 +3504,7 @@ I18N.bn={
 "Enter your phone number":"আপনার ফোন নম্বর লিখুন",
 "Entries of":"যার এন্ট্রি",
 "Equipment":"সরঞ্জাম",
+"Error":"সমস্যা",
 "Errors":"ত্রুটি",
 "Errors of the program appear here, without data of anybody.":"প্রোগ্রামের ত্রুটি এখানে দেখা যায়, কারও ডেটা ছাড়া।",
 "Español":"Español",

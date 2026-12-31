@@ -3504,6 +3504,7 @@ I18N.ur={
 "Enter your phone number":"اپنا فون نمبر درج کریں",
 "Entries of":"اندراجات از",
 "Equipment":"سامان",
+"Error":"خرابی",
 "Errors":"خرابیاں",
 "Errors of the program appear here, without data of anybody.":"پروگرام کی خرابیاں یہاں نظر آتی ہیں، کسی کے ڈیٹا کے بغیر۔",
 "Español":"Español",

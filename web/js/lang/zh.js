@@ -3504,6 +3504,7 @@ I18N.zh={
 "Enter your phone number":"请输入您的电话号码",
 "Entries of":"条目所属",
 "Equipment":"设备",
+"Error":"错误",
 "Errors":"错误",
 "Errors of the program appear here, without data of anybody.":"程序错误会显示在这里，不包含任何人的数据。",
 "Español":"Español",

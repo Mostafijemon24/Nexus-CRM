@@ -3504,6 +3504,7 @@ I18N.hi={
 "Enter your phone number":"अपना फ़ोन नंबर डालें",
 "Entries of":"किसकी एंट्री",
 "Equipment":"उपकरण",
+"Error":"त्रुटि",
 "Errors":"गड़बड़ियाँ",
 "Errors of the program appear here, without data of anybody.":"प्रोग्राम की गड़बड़ियाँ यहाँ दिखती हैं, किसी के डेटा के बिना।",
 "Español":"Español",

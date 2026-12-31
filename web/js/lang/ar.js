@@ -3504,6 +3504,7 @@ I18N.ar={
 "Enter your phone number":"أدخل رقم هاتفك",
 "Entries of":"سجلات",
 "Equipment":"المعدات",
+"Error":"خطأ",
 "Errors":"الأخطاء",
 "Errors of the program appear here, without data of anybody.":"تظهر هنا أخطاء البرنامج، دون بيانات أي أحد.",
 "Español":"Español",

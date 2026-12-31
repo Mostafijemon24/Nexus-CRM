@@ -3504,6 +3504,7 @@ I18N.pt={
 "Enter your phone number":"Digite seu número de telefone",
 "Entries of":"Lançamentos de",
 "Equipment":"Equipamentos",
+"Error":"Erro",
 "Errors":"Erros",
 "Errors of the program appear here, without data of anybody.":"Os erros do programa aparecem aqui, sem dados de ninguém.",
 "Español":"Español",

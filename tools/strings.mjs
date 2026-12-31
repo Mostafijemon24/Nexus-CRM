@@ -27,7 +27,7 @@ export function strings() {
   // Problems with a mail server name the one of the two that made them.
   for (const m of read('server/mailbox.ts').matchAll(/`(The \$\{what\}[^`$]*)`/g)) for (const w of ['server for sending', 'server for receiving']) add(m[1].replace('${what}', w));
   // Pieces that only look like texts: the rest of the sentence stands in the code, or it is a list of values.
-  for (const w of ['D.n?', "D.n?'':note('", '# month - # day', 'Amount (', 'Error', 'It shows your plans. After the payment,', 'Physical Digital Service', 'Promise.all(', 'What was read (']) out.delete(w);
+  for (const w of ['D.n?', "D.n?'':note('", '# month - # day', 'Amount (', 'It shows your plans. After the payment,', 'Physical Digital Service', 'Promise.all(', 'What was read (']) out.delete(w);
   return [...out].sort();
 }
 export const load = f => { const w = {}; new Function('I18N', readFileSync(f, 'utf8'))(w); return Object.values(w)[0] };

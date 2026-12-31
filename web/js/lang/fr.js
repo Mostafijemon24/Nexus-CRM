@@ -3504,6 +3504,7 @@ I18N.fr={
 "Enter your phone number":"Saisissez votre numéro de téléphone",
 "Entries of":"Entrées de",
 "Equipment":"Équipement",
+"Error":"Erreur",
 "Errors":"Erreurs",
 "Errors of the program appear here, without data of anybody.":"Les erreurs du programme apparaissent ici, sans aucune donnée personnelle.",
 "Español":"Español",

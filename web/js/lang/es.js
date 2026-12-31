@@ -3504,6 +3504,7 @@ I18N.es={
 "Enter your phone number":"Ingresa tu número de teléfono",
 "Entries of":"Entradas de",
 "Equipment":"Equipo",
+"Error":"Error",
 "Errors":"Errores",
 "Errors of the program appear here, without data of anybody.":"Aquí aparecen los errores del programa, sin datos de nadie.",
 "Español":"Español",

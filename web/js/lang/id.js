@@ -3504,6 +3504,7 @@ I18N.id={
 "Enter your phone number":"Masukkan nomor telepon Anda",
 "Entries of":"Entri milik",
 "Equipment":"Peralatan",
+"Error":"Kesalahan",
 "Errors":"Error",
 "Errors of the program appear here, without data of anybody.":"Error program muncul di sini, tanpa data siapa pun.",
 "Español":"Español",

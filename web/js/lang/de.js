@@ -3504,6 +3504,7 @@ I18N.de={
 "Enter your phone number":"Geben Sie Ihre Telefonnummer ein",
 "Entries of":"Einträge von",
 "Equipment":"Ausstattung",
+"Error":"Fehler",
 "Errors":"Fehler",
 "Errors of the program appear here, without data of anybody.":"Fehler des Programms erscheinen hier, ohne Daten von irgendjemandem.",
 "Español":"Español",
