@@ -26,7 +26,7 @@ import { friendOf, redeem } from './loyalty.ts';
 
 const ICONS = new Function(readFileSync(new URL('../../web/js/icons.js', import.meta.url), 'utf8') + '\nreturn ICONS')() as Record<string, string>;
 const icon = (n: string) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ''}</svg>`;
-const CSP = PAGE_CSP.replace('frame-ancestors *', "frame-ancestors 'self'") + "; media-src 'self' https:; manifest-src 'self'; worker-src 'self'";
+const CSP = PAGE_CSP.replace('frame-ancestors *', "frame-ancestors 'self'").replace("media-src 'self'", "media-src 'self' https:") + "; manifest-src 'self'; worker-src 'self'";
 const out = (p: FastifyReply, s: string, status = 200) => p.status(status).type('text/html; charset=utf-8').removeHeader('x-frame-options').header('content-security-policy', CSP).header('cache-control', 'no-store').header('referrer-policy', 'strict-origin-when-cross-origin').header('x-frame-options', 'SAMEORIGIN').send(s);
 type W = (s: string) => string;
 /** One request for a page: who, where, in which language. look: the team only looks. */

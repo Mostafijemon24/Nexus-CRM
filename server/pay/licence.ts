@@ -4,7 +4,7 @@ import { baseHost, config } from '../config.ts';
 import { sha } from '../crypto.ts';
 import { tx } from '../db.ts';
 
-export const VERSION = '0.6';
+export const VERSION = '0.7';
 const B = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const newKey = () => 'NX-' + [...randomBytes(25)].map(b => B[b % 32]).join('').replace(/(.{5})(?=.)/g, '$1-');
 const norm = (k: string) => k.toUpperCase().replace(/[^A-Z0-9]/g, '');

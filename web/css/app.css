@@ -305,3 +305,6 @@ aside .iedr,.modal .iedr{grid-template-columns:1fr 1fr auto}aside .iedr>.col{gri
 @media(max-width:860px){.pbp{padding:16px 8px;min-height:300px}.pbtop .btn{flex:none}}
 @media(max-width:560px){.pbtop #pbst{order:5;flex-basis:100%}}
 .wmany.all{max-height:none;grid-template-columns:repeat(auto-fill,minmax(210px,1fr))}
+/* A group with many pages has a list of all of them at the end of the bar. */
+.subnav:has(.suball){scroll-padding-inline-end:150px}.suball{position:sticky;inset-inline-end:-20px;margin-inline-start:auto;flex:none;background:var(--surface);padding-inline:8px 14px;border-inline-start:1px solid var(--line)}.subnav .suball button{color:var(--ink)}
+.submenu{display:grid;grid-template-columns:1fr 1fr;gap:2px}.pop:has(.submenu){max-width:min(520px,calc(100vw - 16px))}.submenu [aria-current]{background:var(--soft,var(--sunken));font-weight:650}
