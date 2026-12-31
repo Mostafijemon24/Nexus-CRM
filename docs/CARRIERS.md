@@ -8,7 +8,7 @@ The CRM needs a public https address. It makes the application, the message sett
 
 ## Telnyx
 
-1. Make an account at portal.telnyx.com and add money to it. Telnyx may ask you to verify the account before calls work.
+1. Make an account at portal.telnyx.com and add money to it.
 2. Under **Account, Keys & Credentials** make an API key and copy it. It starts with `KEY`. On the same page copy the **Public Key**.
 3. In the CRM press **Connect** at Telnyx, enter both and the country code of your numbers.
 4. Add a number that you have there, or press **Buy a new number**.
@@ -16,7 +16,7 @@ The CRM needs a public https address. It makes the application, the message sett
 
 ## Plivo
 
-1. Make an account at console.plivo.com and add money to it. A trial account reaches only numbers that you have verified there.
+1. Make an account at console.plivo.com and add money to it.
 2. Copy **Auth ID** and **Auth Token** from the first page of the console.
 3. In the CRM press **Connect** at Plivo and enter both.
 4. Add or buy a number.
