@@ -21,6 +21,7 @@ import { checkAll, rulesOf, tidy } from '../people/clean.ts';
 import { guard, known, mode, seen, shy } from '../people/visitors.ts';
 import { bubble } from '../meta/touch.ts';
 import { qr } from '../sites/qr.ts';
+import { PdfError, pdfReply, wantsPdf } from '../bits/pdf.ts';
 
 const EMBED = readFileSync(new URL('../../web/js/embed.js', import.meta.url), 'utf8'), GIF = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
 /** The question before somebody is counted as a visitor. Also in server/pages.ts. */
@@ -35,7 +36,7 @@ async function find(r: FastifyRequest, table: 'designs' | 'forms', by: { slug?: 
   const at = { agency: s.agency.id, account: x.account_id as string }; await active(at); return { id: x.id as string, at, scope: { scope: 'account', ...at } as Scope, site: s };
 }
 const count = (q: Q, at: At, ref: string, step: number, what: 'seen' | 'started' | 'sent') => q.all(`insert into hits (agency_id, account_id, ref, step, day, ${what}) select $1, $2, $3, $4, (now() at time zone timezone)::date, 1 from accounts where id = $2 on conflict (ref, step, day) do update set ${what} = hits.${what} + 1`, [at.agency, at.account, ref, step]);
-export const html = (p: FastifyReply, s: string, status = 200, frames = '') => p.status(status).type('text/html; charset=utf-8').header('content-security-policy', PAGE_CSP.replace("frame-src 'self'", `frame-src 'self' ${frames}`)).header('cache-control', 'no-cache').header('referrer-policy', 'strict-origin-when-cross-origin').removeHeader('x-frame-options').send(s);
+export const html = (p: FastifyReply, s: string, status = 200, frames = ''): FastifyReply => wantsPdf(p, s) ? pdfReply(p, s).catch(e => e instanceof PdfError ? html(p, notice(/<html lang="([a-z]{2})/.exec(s)?.[1] || 'en', 'The PDF file could not be made', 'Try again in a moment. You can also open the page and print it.'), 503) : Promise.reject(e)) as unknown as FastifyReply : p.status(status).type('text/html; charset=utf-8').header('content-security-policy', PAGE_CSP.replace("frame-src 'self'", `frame-src 'self' ${frames}`)).header('cache-control', 'no-cache').header('referrer-policy', 'strict-origin-when-cross-origin').removeHeader('x-frame-options').send(s);
 const cookies = (r: FastifyRequest) => Object.fromEntries((r.headers.cookie || '').split(/;\s*/).map(c => [c.slice(0, c.indexOf('=')), c.slice(c.indexOf('=') + 1)]));
 const put = (p: FastifyReply, k: string, v: string, days: number) => p.header('set-cookie', `${k}=${v}; Path=/; HttpOnly; Max-Age=${days * 86400}; ${config.https ? 'SameSite=None; Secure; Partitioned' : 'SameSite=Lax'}`);
 export const missing = (p: FastifyReply, lang = 'en') => html(p, notice(lang, 'This page is not here', 'The address may be wrong, or the page was turned off.'), 404);

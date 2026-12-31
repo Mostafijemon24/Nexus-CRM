@@ -8,6 +8,7 @@ import { setOf } from '../report/settings.ts';
 import { channel, type At } from '../talk.ts';
 import { freeNow, isNet, NAMES, NETS, waToken, wayTo, type Net, type Page } from './base.ts';
 import { graph, MetaError } from './graph.ts';
+import type { Attach } from '../bits/pdf.ts';
 import { queueNet, queueTemplate, varsOf, wordsOf } from './out.ts';
 
 export type By = 'Email' | 'SMS' | Net;
@@ -39,7 +40,7 @@ export type Use = keyof typeof USES;
 const DEF = USES as Record<string, Def>, isUse = (s: unknown): s is Use => typeof s === 'string' && Object.hasOwn(USES, s);
 /** What can stand for a variable, as people see it, with an example for WhatsApp. */
 export const VARS: Record<string, [string, string]> = { first_name: ['First name', 'Anna'], name: ['Full name', 'Anna Miller'], business: ['Name of the business', 'Green Garden'], what: ['What it is about', 'Consultation'], when: ['Date and time', 'Monday, 4 May, 10:00'], amount: ['Amount', '$120.00'], number: ['Number', 'INV-1001'], worker: ['First name of the worker', 'Tom'], text: ['The words of the notice', 'Your order is on its way.'], link: ['Link', 'https://example.com/i/abc123'], link_end: ['End of the link, for a button', 'i/abc123'] };
-export type Opt = { use?: Use; vars?: Values; /** Another text for these channels. */ wa?: string; /** Never twice for the same key. */ once?: string; subject: string; text: string; sms?: string; key?: string; user?: string | null; auto?: string | null; /** Comes back: what to tell the person who sent it. */ note?: string };
+export type Opt = { use?: Use; vars?: Values; /** Another text for these channels. */ wa?: string; /** Never twice for the same key. */ once?: string; subject: string; text: string; sms?: string; key?: string; user?: string | null; auto?: string | null; /** This page goes with the email as a PDF file. */ pdf?: Attach; /** Comes back: what to tell the person who sent it. */ note?: string };
 
 export const useOf = async (q: Q, use: Use) => { const x = await q.one('select mode, template_id, vals, fallback from mt_uses where use = $1', [use]); return { mode: DEF[use]!.pick ? 'Off' : x?.mode || 'Off', template: x?.template_id as string | null || null, vals: (x?.vals || {}) as Record<string, string>, fallback: (x?.fallback || DEF[use]!.first) as 'Email' | 'SMS' | 'None' } };
 const flat = (s: string) => s.replace(/\{\{|\}\}/g, '').replace(/\s*\n\s*/g, ' ').trim();
@@ -59,7 +60,7 @@ export async function ahead(q: Q, at: At, contact: string, by: By, o: Opt): Prom
   const plain = !isNet(by), set = o.use ? await useOf(q, o.use) : null; if (plain && (!set || set.mode === 'Off')) return { by };
   const net: Net = plain ? 'WhatsApp' : by, also = plain && set!.mode === 'Also', back = plain ? by : set ? set.fallback : 'None';
   if (o.once && await q.one('select 1 from mt_notices where key = $1 and message_id is not null', [o.once])) return also ? { by: by as 'Email' } : { done: true };
-  const r = await notice(q, at, contact, net, o, set), ok = 'id' in r, again = ok && !also && back !== 'None' ? { by: back, subject: o.subject, text: o.text, sms: o.sms || null, user: o.user || null, auto: o.auto || null } : null;
+  const r = await notice(q, at, contact, net, o, set), ok = 'id' in r, again = ok && !also && back !== 'None' ? { by: back, subject: o.subject, text: o.text, sms: o.sms || null, user: o.user || null, auto: o.auto || null, pdf: o.pdf } : null;
   await q.all(`insert into mt_notices (agency_id, account_id, contact_id, use, key, channel, message_id, went, why, again) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) on conflict (account_id, key) do update set message_id = excluded.message_id, went = excluded.went, why = excluded.why, again = excluded.again, at = now()`, [at.agency, at.account, contact, o.use || 'message', o.once || null, net, ok ? r.id : null, ok ? net : back === 'None' ? null : back, ok ? null : r.why, again]);
   if (ok) return also ? { by: by as 'Email' } : { done: true, id: r.id }; if (also) return { by: by as 'Email', why: r.why }; if (back === 'None') return { done: true, why: r.why };
   o.note = `${NAMES[net]} was not possible: ${r.why}. ${back === 'Email' ? 'An email was sent instead.' : 'A text message was sent instead.'}`.replace('..', '.'); return { by: back, why: r.why };
@@ -94,7 +95,7 @@ export async function touchRound() {
     const at = { agency: n.agency_id as string, account: n.account_id as string };
     await tx({ scope: 'account', ...at }, async q => {
       const x = await q.one('select * from mt_notices where id = $1 and again is not null for update skip locked', [n.id]); if (!x) return; const a = x.again, m = await q.one('select error from messages where id = $1', [x.message_id]), why = m?.error || 'The message did not arrive';
-      const no = await tell(q, at, x.contact_id, a.by, { key: 'again:' + x.id, subject: a.subject, text: a.text, sms: a.sms || undefined, user: a.user, auto: a.auto || 'Automation', why, news: DEF[x.use]?.kind === 'MARKETING' });
+      const no = await tell(q, at, x.contact_id, a.by, { key: 'again:' + x.id, subject: a.subject, text: a.text, sms: a.sms || undefined, pdf: a.pdf || undefined, user: a.user, auto: a.auto || 'Automation', why, news: DEF[x.use]?.kind === 'MARKETING' });
       await q.all('update mt_notices set again = null, went = $2, why = $3 where id = $1', [x.id, no ? null : a.by, no ? `${why} ${no}` : why]);
     }).catch(e => console.error('notice:', (e as Error).message));
   }

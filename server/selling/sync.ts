@@ -6,17 +6,18 @@ import { move, setStatus, tellTeam } from '../calendar.ts';
 import { connection, service, told, type Use } from '../connections.ts';
 import { tx, type Q } from '../db.ts';
 import { homeOf, type At } from '../fill.ts';
-import { account, Fail, fail, limit } from '../http.ts';
+import { account, Fail, fail, id, limit } from '../http.ts';
 import { notify } from '../notify.ts';
 import { good, OutError } from '../out.ts';
+import { caldav, choose } from '../bits/caldav.ts';
 
-const G = 'https://www.googleapis.com/calendar/v3/calendars/primary/events', M = 'https://graph.microsoft.com/v1.0', KINDS = ['google-calendar', 'outlook-calendar'], AHEAD = 370, DAY = 86400_000, MARK = 'String {6f1c7d52-3a0e-4c53-9f4e-2b7d5a90c1e4} Name booking';
+const G = 'https://www.googleapis.com/calendar/v3/calendars/primary/events', M = 'https://graph.microsoft.com/v1.0', KINDS = ['google-calendar', 'outlook-calendar', 'icloud-calendar', 'caldav-calendar'], AHEAD = 370, DAY = 86400_000, MARK = 'String {6f1c7d52-3a0e-4c53-9f4e-2b7d5a90c1e4} Name booking';
 const MS = { prefer: 'outlook.timezone="UTC", IdType="ImmutableId", odata.maxpagesize=100' };
 service('google-calendar', { name: 'Google Calendar', icon: 'calendar', own: true, about: 'Times in your Google calendar are not offered to customers. Your bookings appear there, and changes go both ways.', oauth: { provider: 'google', scope: 'https://www.googleapis.com/auth/calendar.events' }, approval: 'Google has to verify your app before people outside your own organization can connect without a warning.', check: async use => { const r = good(await use.call(G + '?maxResults=1')); return { label: r.summary || '', config: { zone: r.timeZone || '' } } } });
 service('outlook-calendar', { name: 'Microsoft Outlook', icon: 'calendar', own: true, about: 'Times in your Outlook calendar are not offered to customers. Your bookings appear there, and changes go both ways.', oauth: { provider: 'microsoft', scope: 'offline_access User.Read Calendars.ReadWrite' }, check: async use => { const r = good(await use.call(M + '/me')); return { label: r.mail || r.userPrincipalName || '' } } });
 
 /** One entry of the other calendar, the same for both. gone: it was deleted. day: a whole day, without a time zone. */
-type Event = { id: string; gone?: boolean; title?: string; free?: boolean; day?: boolean; from?: string; to?: string; head?: boolean };
+type Event = { id: string; gone?: boolean; title?: string; free?: boolean; day?: boolean; from?: string; to?: string; head?: boolean; /** Everything that belongs to this entry is told anew. */ wipe?: boolean; /** The booking with this key has this number now. */ was?: string };
 type Mine = { id: string; title: string; about: string; place: string; starts: Date; ends: Date };
 /* What the two sides are called. pull returns everything new and the marker for the next time. */
 type Side = { pull: (u: Use, c: { mark: string | null; q: (id: string) => Promise<boolean | null> }) => Promise<{ list: Event[]; mark: string; full: boolean }>; put: (u: Use, id: string | null, key: string, e: Mine) => Promise<string>; drop: (u: Use, id: string) => Promise<void>; look: (u: Use, id: string) => Promise<Event> };
@@ -67,7 +68,7 @@ const microsoft: Side = (() => {
     look: async (u, id) => { const r = await u.call(`${M}/me/events/${encodeURIComponent(id)}`, { headers: MS }); return r.status === 404 ? { id, gone: true } : read(good(r)) },
   };
 })();
-const SIDE: Record<string, Side> = { 'google-calendar': google, 'outlook-calendar': microsoft };
+const SIDE: Record<string, Side> = { 'google-calendar': google, 'outlook-calendar': microsoft, 'icloud-calendar': caldav, 'caldav-calendar': caldav };
 
 /** Somebody changed one of our bookings in the other calendar. */
 async function changed(q: Q, a: At, c: { id: string; user_id: string }, e: Event, zone: string) {
@@ -89,9 +90,11 @@ async function changed(q: Q, a: At, c: { id: string; user_id: string }, e: Event
 }
 type Con = { id: string; agency_id: string; account_id: string; kind: string; user_id: string; state: any; error: string | null; pull: boolean };
 async function pull(u: Use, a: At, c: Con, side: Side) {
-  const S = { scope: 'account', ...a } as const, old = c.state.full_at && Date.now() - c.state.full_at > 7 * DAY, start = new Date(), r = await side.pull(u, { mark: old ? null : c.state.mark || null, q: i => tx(S, async q => { const x = await q.one('select busy is not null as free from outside_events where connection_id = $1 and ext_id = $2', [c.id, i]); return x ? x.free : null }) });
-  const zone = await tx(S, async q => (await homeOf(q, a)).timezone), days = u.config.zone && await tx(S, q => q.one('select 1 from pg_timezone_names where name = $1', [u.config.zone])) ? u.config.zone as string : zone;
+  const S = { scope: 'account', ...a } as const, old = c.state.full_at && Date.now() - c.state.full_at > 7 * DAY, start = new Date(), zone = await tx(S, async q => (await homeOf(q, a)).timezone); if (SIDE[c.kind] === caldav) u.config.zone ||= zone; const r = await side.pull(u, { mark: old ? null : c.state.mark || null, q: i => tx(S, async q => { const x = await q.one('select busy is not null as free from outside_events where connection_id = $1 and ext_id = $2', [c.id, i]); return x ? x.free : null }) });
+  const days = u.config.zone && await tx(S, q => q.one('select 1 from pg_timezone_names where name = $1', [u.config.zone])) ? u.config.zone as string : zone;
   for (let i = 0; i < r.list.length; i += 100) await tx(S, async q => { for (const e of r.list.slice(i, i + 100)) {
+    if (e.was) { await q.all(`update outside_links set ext_id = $2 where connection_id = $1 and ext_id is not null and ext_id <> $2 and left(encode(sha256(convert_to($1::text || appointment_id::text, 'UTF8')), 'hex'), 40) = $3`, [c.id, e.id, e.was]); continue }
+    if (e.wipe) { await q.all(`delete from outside_events where connection_id = $1 and (ext_id = $2 or starts_with(ext_id, $2 || '#'))`, [c.id, e.id]); continue }
     if (await changed(q, a, c, e, days)) continue;
     if (e.gone || (e.free && !e.head) || !e.from || !e.to) { await q.all('delete from outside_events where connection_id = $1 and ext_id = $2', [c.id, e.id]); continue }
     // The head of a series only says whether its times are free: an empty time means free.
@@ -99,7 +102,7 @@ async function pull(u: Use, a: At, c: Con, side: Side) {
       on conflict (connection_id, ext_id) do update set title = excluded.title, all_day = excluded.all_day, busy = excluded.busy, seen_at = excluded.seen_at`, [a.agency, a.account, c.id, c.user_id, e.id, (e.title || '').slice(0, 300), !!e.day, e.from, e.to, days, !!e.head, !!e.free]);
   } });
   if (r.full) { // what was not in the whole list is gone. Before a booking is cancelled because of that, we ask once more.
-    const lost = await tx(S, async q => { await q.all('delete from outside_events where connection_id = $1 and seen_at < $2', [c.id, start]); return await q.all(`select ext_id from outside_links where connection_id = $1 and ext_id is not null and sent is not null and starts_at > now() + interval '10 minutes' and starts_at < now() + interval '360 days' and ext_id <> all($2::text[]) limit 100`, [c.id, r.list.map(e => e.id)]) });
+    const lost = await tx(S, async q => { await q.all('delete from outside_events where connection_id = $1 and seen_at < $2', [c.id, start]); return await q.all(`select ext_id from outside_links where connection_id = $1 and ext_id is not null and sent is not null and starts_at > now() + interval '10 minutes' and starts_at < now() + interval '360 days' and ext_id <> all($2::text[]) limit 100`, [c.id, r.list.filter(e => !e.was && !e.wipe).map(e => e.id)]) });
     for (const l of lost) { const e = await side.look(u, l.ext_id); await tx(S, q => changed(q, a, c, e, days)) }
   } else await tx(S, q => q.all('delete from outside_events where connection_id = $1 and upper(busy) < now() - interval \'2 days\'', [c.id]));
   return { mark: r.mark, ...(r.full ? { full_at: Date.now() } : {}) };
@@ -137,11 +140,15 @@ export async function syncCalendars(only?: { account: string; user: string }) {
   };
   for (let i = 0; i < l.length; i += 5) await Promise.all(l.slice(i, i + 5).map(one)); return l.length;
 }
-const NAME: Record<string, string> = { 'google-calendar': 'Google Calendar', 'outlook-calendar': 'Microsoft Outlook' };
+const NAME: Record<string, string> = { 'google-calendar': 'Google Calendar', 'outlook-calendar': 'Microsoft Outlook', 'icloud-calendar': 'Apple iCloud', 'caldav-calendar': 'CalDAV' };
 export async function sync(app: FastifyInstance) {
   const B = '/api/accounts/:acc/calendar-sync';
-  app.get(B, async r => { const c = await account(r); return { rows: (await tx(c.scope, q => q.all(`select x.id, x.kind, x.label, x.error, (x.state->>'ok_at')::bigint::float8 as ok, coalesce((x.state->>'busy')::bigint, 0) > extract(epoch from now()) * 1000 as busy, (select count(*)::int from outside_events e where e.connection_id = x.id and e.busy is not null and not isempty(e.busy) and upper(e.busy) > now()) as events, (select count(*)::int from outside_links l where l.connection_id = x.id and l.ends_at > now()) as bookings from connections x where x.kind = any($1::text[]) and x.user_id = $2 order by x.created_at`, [KINDS, c.me.id]))).map(x => ({ ...x, name: NAME[x.kind] })) } });
+  app.get(B, async r => { const c = await account(r); return { rows: (await tx(c.scope, q => q.all(`select x.id, x.kind, x.label, x.error, x.config->'cals' as cals, x.config->'write' as write, x.config->'read' as read, (x.state->>'ok_at')::bigint::float8 as ok, coalesce((x.state->>'busy')::bigint, 0) > extract(epoch from now()) * 1000 as busy, (select count(*)::int from outside_events e where e.connection_id = x.id and e.busy is not null and not isempty(e.busy) and upper(e.busy) > now()) as events, (select count(*)::int from outside_links l where l.connection_id = x.id and l.ends_at > now()) as bookings from connections x where x.kind = any($1::text[]) and x.user_id = $2 order by x.created_at`, [KINDS, c.me.id]))).map(x => ({ ...x, name: NAME[x.kind] })) } });
   app.post(B, async r => { const c = await account(r); await limit('sync:' + c.me.id, 10, 10); if (!await tx(c.scope, q => q.one('select 1 from connections where kind = any($1::text[]) and user_id = $2', [KINDS, c.me.id]))) fail(409, 'Connect a calendar first'); await syncCalendars({ account: c.account.id, user: c.me.id }); return {} });
+  app.put(B + '/:id/calendars', async r => { const c = await account(r); await limit('sync:' + c.me.id, 10, 10); await tx(c.scope, async q => {
+    const x = await q.one(`select id, config from connections where id = $1 and user_id = $2 and kind = any($3::text[]) and config ? 'cals' for update`, [id((r.params as any).id), c.me.id, KINDS]); if (!x) return fail(404, 'Not found'); let n; try { n = choose(x.config, r.body) } catch (e) { return fail(400, (e as Error).message) }
+    await q.all(`update connections set config = $2, state = state - 'mark' - 'sync_at' where id = $1`, [x.id, n]); if (n.write !== x.config.write) await q.all('update outside_links set sent = null, next_at = now() where connection_id = $1 and starts_with(ext_id, $2)', [x.id, x.config.write]);
+  }); return {} });
   /** What others planned outside, for the calendar of the team. Titles are only for the person themselves. */
   app.get('/api/accounts/:acc/outside-events', async r => { const c = await account(r), z = r.query as any, d = (v: unknown) => /^\d{4}-\d\d-\d\d$/.test(String(v)) && !isNaN(+new Date(String(v))) ? String(v) : fail(400, 'Choose a day'); return await tx(c.scope, q => q.all(`select e.id, e.user_id, u.name as who, case when e.user_id = $1 then e.title end as title, e.all_day, to_char(lower(e.busy) at time zone $4, 'YYYY-MM-DD HH24:MI') as at, to_char(upper(e.busy) at time zone $4, 'YYYY-MM-DD HH24:MI') as until from outside_events e join users u on u.id = e.user_id where not isempty(e.busy) and e.busy && tstzrange($2::date::timestamp at time zone $4, ($3::date + 1)::timestamp at time zone $4) and (not $5 or e.user_id = $1) order by e.busy limit 1000`, [c.me.id, d(z.from), d(z.to), c.account.timezone, c.onlyMine])) });
 }

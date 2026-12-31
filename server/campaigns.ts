@@ -10,6 +10,7 @@ import { asHtml, outside, sendMail, type MailLogin } from './mailbox.ts';
 import { channel, queue, secret } from './talk.ts';
 import { e164 } from './twilio.ts';
 import { waFill, waPart, waReach } from './meta/flows-campaign.ts';
+import { pdfTry } from './bits/pdf.ts';
 
 const SYS = { scope: 'system' } as const;
 /** So many at a time, so many seconds apart. */
@@ -64,11 +65,11 @@ async function one(d: any) {
       const own = Object.fromEntries(String(p.headers || '').split(/\r?\n/).map(l => { const i = l.indexOf(':'); return [l.slice(0, i).trim(), l.slice(i + 1).trim()] }).filter(([k, v]) => k && v && /^[\w-]+$/.test(k) && !FORBIDDEN.test(k))), text = typeof p.body === 'string', body = p.method === 'GET' ? undefined : text ? p.body : JSON.stringify(p.body);
       const r = await call(p.url, { method: p.method, headers: { ...(body === undefined ? {} : { 'content-type': text && !/^\s*[[{]/.test(p.body) ? 'text/plain; charset=utf-8' : 'application/json' }), 'x-nexus-delivery': d.id, ...own }, body }); if (r.status < 200 || r.status > 299) { gone = r.status >= 400 && r.status < 500 && ![408, 425, 429].includes(r.status); throw new Error(`The other side answered with ${r.status}`) }
     } else {
-      const box = await tx({ scope: 'account', ...at }, q => channel(q, 'email')), head = p.head ? `---------- ${p.head.from} ----------\n${p.head.to}\n\n` : '';
+      const box = await tx({ scope: 'account', ...at }, q => channel(q, 'email')), pdf = await pdfTry(at, p.pdf, d.tries), head = p.head ? `---------- ${p.head.from} ----------\n${p.head.to}\n\n` : '';
       if (p.forward || (!canMail() && !config.test)) {
         if (!box) { gone = true; throw new Error('Email is not connected') }
-        await sendMail({ ...box.config, password: secret(box).password } as MailLogin, { id: d.id, to: p.to, subject: p.subject, text: head + p.text, html: p.html ? asHtml(head) + p.html : asHtml(head + p.text), from: p.from, replyTo: p.reply, headers: p.forward ? { 'X-Nexus-Forwarded': '1', 'Auto-Submitted': 'auto-forwarded' } : { 'Auto-Submitted': 'auto-generated' }, files: (d.files || []).map((f: any) => ({ name: f.name, type: f.type, data: Buffer.from(f.data, 'base64') })) });
-      } else if (!await mail(p.to, String(p.subject).replace(/[\r\n]+/g, ' '), p.text, { from: p.from, replyTo: p.reply })) throw new Error('The email could not be sent');
+        await sendMail({ ...box.config, password: secret(box).password } as MailLogin, { id: d.id, to: p.to, subject: p.subject, text: head + p.text, html: p.html ? asHtml(head) + p.html : asHtml(head + p.text), from: p.from, replyTo: p.reply, headers: p.forward ? { 'X-Nexus-Forwarded': '1', 'Auto-Submitted': 'auto-forwarded' } : { 'Auto-Submitted': 'auto-generated' }, files: [...(d.files || []).map((f: any) => ({ name: f.name, type: f.type, data: Buffer.from(f.data, 'base64') })), ...pdf] });
+      } else if (!await mail(p.to, String(p.subject).replace(/[\r\n]+/g, ' '), p.text, { from: p.from, replyTo: p.reply, files: pdf })) throw new Error('The email could not be sent');
     }
   } catch (e: any) { error = String(e.message || 'Unknown problem').slice(0, 300) }
   const wait = gone ? undefined : AGAIN[d.tries - 1];

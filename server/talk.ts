@@ -10,6 +10,7 @@ import { homeOf, mergeHtml, outLink, prefsLink, track } from './fill.ts';
 import { t } from './words.ts';
 import { gate, setOf } from './report/settings.ts';
 import { readyNet, refused, sendNet } from './meta/out.ts';
+import { pdfTry } from './bits/pdf.ts';
 
 export type At = { agency: string; account: string };
 export type Channel = { id: string; agency_id: string; account_id: string; kind: 'twilio' | 'email' | 'whatsapp' | 'meta'; app: string | null; config: any; secret_enc: string; hook: string; state: any; error: string | null; checked_at: Date | null; created_at: Date };
@@ -82,6 +83,7 @@ async function sendOne(m: any) {
     if (!x.open && (net || x.c.config.payer === 'agency')) throw new Stop(EMPTY);
     if (!x.k || x.k.deleted_at) throw new Stop('This contact was deleted'); if (sms ? x.k.no_sms : net ? x.k[net === 'whatsapp' ? 'no_wa' : 'no_dm'] : x.k.no_email) throw new Stop(sms ? 'This person has opted out of text messages' : net ? 'This person does not want messages here' : 'This person does not want email');
     if (x.g.stop) throw new Stop(x.g.stop);
+    if (!net && !sms && m.extra?.pdf && !x.files.length) { const l = await pdfTry(at, m.extra.pdf, m.tries).catch(e => { throw Object.assign(e, { again: true, known: true }) }); if (l.length) { await tx(acc, q => addFiles(q, at, m.id, l)); x.files = l } }
     if (net) out = await sendNet(at, m, await tx(acc, q => readyNet(q, at, m)), x.files as any);
     else if (sms) { const l: Login = { sid: x.c.config.sid, token: secret(x.c).token }, r = await api(l, 'POST', '/Messages.json', { To: m.theirs, From: m.ours, StatusCallback: hookUrl(x.c.hook, 'status', { m: m.id }), ...(m.body ? { Body: m.body } : {}), ...(x.files.length ? { MediaUrl: x.files.map(f => fileLink(at, f.id)) } : {}) }); out = { provider: r.sid, segments: Number(r.num_segments) || 1 } }
     else out = { provider: await sendMail({ ...x.c.config, password: secret(x.c).password } as MailLogin, { id: m.id, to: m.theirs, subject: m.subject || '', text: m.body, reply: m.reply_to, files: x.files, ...(x.home ? designed(m, x.home, x.html) : {}) }) };

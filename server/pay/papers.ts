@@ -66,7 +66,7 @@ export async function sign(at: At, code: string, b: any, ip: string, agent: stri
       const P = (d.body as Block[]).filter(x => x.t === 'Price table'), one = P.length === 1 ? P[0]!.doc! : { items: P.map((x, i) => ({ name: P.length > 1 ? `${d.name} ${i + 1}` : d.name, qty: 1, price: draw.msums(x.doc).total, taxed: false })), taxes: [], discount: null };
       const id = await saveInvoice(q, at, { contact: d.contact_id, title: d.name, doc: one, currency: d.currency, due_on: new Date().toISOString().slice(0, 10), document: d.id }); await sendInvoice(q, at, id, { by: 'Link' }); await q.all('update documents set invoice_id = $2 where id = $1', [d.id, id]); const i = (await q.one('select code from invoices where id = $1', [id]))!; if (s.contact_id === d.contact_id || l.length === 1) next = `/i/${i.code}`;
     }
-    for (const x of l) if (x.email) await deliver(q, at, 'mail', `signed:${x.id}`, { to: x.email, from: h.name, reply: h.profile.email || undefined, subject: `${w('Signed by everybody')}: ${d.name}`, text: [`${w('Hello')} ${x.name},`, '', w('Everybody has signed. Here you can read, print and save the document:'), `${h.base}/d/${x.code}`, '', h.name].join('\n') });
+    for (const x of l) if (x.email) await deliver(q, at, 'mail', `signed:${x.id}`, { pdf: { kind: 'document', id: d.id }, to: x.email, from: h.name, reply: h.profile.email || undefined, subject: `${w('Signed by everybody')}: ${d.name}`, text: [`${w('Hello')} ${x.name},`, '', w('Everybody has signed. Here you can read, print and save the document:'), `${h.base}/d/${x.code}`, '', h.name].join('\n') });
     await tellOwner('Everybody has signed'); return { next };
   });
 }

@@ -6,14 +6,14 @@ export const canMail = () => !!t;
 let last: { error: string | null; at: string | null } = { error: null, at: null };
 /** How the last email went, for the owner of the server. */
 export const mailState = () => last;
-export type MailExtra = { from?: string; replyTo?: string; ics?: { name: string; text: string } };
+export type MailExtra = { from?: string; replyTo?: string; ics?: { name: string; text: string }; files?: { name: string; type: string; data: Buffer }[] };
 /** Invitations, resets, backup alerts and messages about bookings. Returns false when it could not be sent. */
 export async function mail(to: string, subject: string, text: string, from?: string | MailExtra) {
   const x: MailExtra = typeof from === 'string' ? { from } : from || {};
   if (config.test) { outbox.push({ to, subject, text, ...x }); return true }
   if (!t) return false;
   const addr = config.mailFrom.replace(/^.*<|>.*$/g, '');
-  try { await t.sendMail({ to, subject, text, from: x.from ? { name: x.from, address: addr } : config.mailFrom, ...(x.replyTo ? { replyTo: x.replyTo } : {}), ...(x.ics ? { attachments: [{ filename: x.ics.name, content: x.ics.text, contentType: 'text/calendar; charset=utf-8' }] } : {}) }); last = { error: null, at: new Date().toISOString() }; return true } catch (e) { last = { error: (e as Error).message.slice(0, 200), at: new Date().toISOString() }; console.error('mail not sent:', (e as Error).message); return false }
+  try { await t.sendMail({ to, subject, text, from: x.from ? { name: x.from, address: addr } : config.mailFrom, ...(x.replyTo ? { replyTo: x.replyTo } : {}), ...(x.ics || x.files?.length ? { attachments: [...(x.ics ? [{ filename: x.ics.name, content: x.ics.text, contentType: 'text/calendar; charset=utf-8' }] : []), ...(x.files || []).map(f => ({ filename: f.name, content: f.data, contentType: f.type }))] } : {}) }); last = { error: null, at: new Date().toISOString() }; return true } catch (e) { last = { error: (e as Error).message.slice(0, 200), at: new Date().toISOString() }; console.error('mail not sent:', (e as Error).message); return false }
 }
 /** Only in the automated tests: what would have been sent. */
 export const outbox: ({ to: string; subject: string; text: string } & MailExtra)[] = [];
