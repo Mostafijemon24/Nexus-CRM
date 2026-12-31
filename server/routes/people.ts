@@ -1,4 +1,5 @@
 // Team screens. The same code serves an agency's own team and the team of one sub-account.
+import { agencySkin } from '../gaps/look.ts';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { tx } from '../db.ts';
 import { account, agency, audit, email, fail, hostOf, id, limit, oneOf } from '../http.ts';
@@ -28,7 +29,7 @@ export default async function (app: FastifyInstance) {
         const l = await sendLink(q, { kind: 'invite', email: to, host: hostOf(r), hours: 168, by: c.me.id, agency: c.agency.id, account: c.acc, role, onlyAssigned: role === 'user' && !!b.only_assigned });
         await audit(q, r, c.me, 'Invited a person', to, { agency: c.agency.id, account: c.acc }); return l;
       });
-      const sent = canMail() && await mail(to, `${c.me.name} invited you to ${where_}`, `${c.me.name} invited you to work in ${where_}.\n\nOpen this link to join. It works for 7 days.\n\n${link}`, c.agency.name);
+      const sent = canMail() && await mail(to, `${c.me.name} invited you to ${where_}`, `${c.me.name} invited you to work in ${where_}.\n\nOpen this link to join. It works for 7 days.\n\n${link}`, { from: c.agency.name, skin: agencySkin(c.agency) });
       return { link, sent };
     });
     app.delete(base + '/invites/:id', async r => { const c = await ctx(r); await tx(c.scope, async q => { const l = await q.one(`delete from links m where id = $1 and kind = 'invite' and ${where} returning email`, [id((r.params as any).id)]); if (l) await audit(q, r, c.me, 'Cancelled an invitation', l.email, { agency: c.agency.id, account: c.acc }) }); return {} });

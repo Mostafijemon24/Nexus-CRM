@@ -1,4 +1,5 @@
 // Small things that all files of the agency level share: settings by subject, and the plain branded page that clients see and print.
+import { agencySkin } from '../gaps/look.ts';
 import type { FastifyRequest } from 'fastify';
 import { baseHost, config, urlFor } from '../config.ts';
 import { esc } from '../draw.ts';
@@ -26,7 +27,7 @@ export const homeUrl = (a: Agency) => urlFor(agencyHost(a));
 export async function agencyMail(a: Agency, m: { to: string; subject: string; text: string; replyTo?: string; files?: NewFile[] }): Promise<string | null> {
   const c = config.test && !process.env.TEST_AGENCY_MAIL ? null : await connection({ agency: a.id }, 'agency-mail');
   if (c) { try { await sendMail({ address: c.config.address, name: a.brand?.sender || a.name, user: c.config.user, password: c.secret.password, smtp_host: c.config.host, smtp_port: Number(c.config.port) } as MailLogin, { id: randomUUID(), to: m.to, subject: m.subject, text: m.text, replyTo: m.replyTo, files: m.files }); return null } catch (e) { return e instanceof MailError ? e.message : 'The email could not be sent' } }
-  if (!canMail() && !config.test) return 'Email is not set up on this server'; return await mail(m.to, m.subject, m.text, { from: a.brand?.sender || a.name, replyTo: m.replyTo, files: m.files }) ? null : 'The email could not be sent';
+  if (!canMail() && !config.test) return 'Email is not set up on this server'; return await mail(m.to, m.subject, m.text, { from: a.brand?.sender || a.name, replyTo: m.replyTo, files: m.files, skin: agencySkin(a) }) ? null : 'The email could not be sent';
 }
 const ink = (c: string) => parseInt(c.slice(1, 3), 16) * .299 + parseInt(c.slice(3, 5), 16) * .587 + parseInt(c.slice(5, 7), 16) * .114 > 150 ? '#0b0e18' : '#fff';
 /** A page under the name of the agency that also works on paper. body is safe HTML. */

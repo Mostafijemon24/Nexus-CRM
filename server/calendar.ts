@@ -1,4 +1,5 @@
 // Free times, bookings and the emails about them. Used by the staff screens, the public booking page and the worker.
+import { homeSkin } from './gaps/skin.ts';
 import { barred, hipaaOf } from './law/hipaa.ts';
 import { bookLink } from './rooms/core.ts';
 import { randomUUID } from 'node:crypto';
@@ -135,7 +136,7 @@ export async function sendDue() {
       const text = [head, '', ...[line('What', b.calendar), line('When', moment(b.starts_at, zone, lang)), line('Where', b.place), line('Join here', team && b.video ? b.video.replace(/\/[0-9a-f]{32}$/, '') : b.video), line('With', team ? null : b.people.join(', ')), ...(team ? [line('Name', b.contact), line('Phone', b.phone), line('Email', b.email), line('Message', b.guest_note)] : [])].filter(x => x !== null), ...(team || j.kind === 'cancelled' ? [] : ['', ...(j.kind === 'booked' && b.thanks ? [b.thanks, ''] : []), t(lang, 'Change the time or cancel here:'), url]), '', b.business].join('\n');
       const subject = `${head}: ${team ? b.contact : b.calendar}, ${moment(b.starts_at, zone, lang)}`.replace(/[\r\n]+/g, ' '), use = ({ booked: 'booking', moved: 'moved', cancelled: 'cancelled', reminder: 'reminder' } as const)[j.kind as 'booked'];
       const z = team || !b.contact_id ? null : await tx({ scope: 'account', ...at }, q => ahead(q, at, b.contact_id, 'Email', { use, once: 'booking:' + j.id, vars: { what: b.calendar, when: moment(b.starts_at, zone, lang), link: url }, subject, text, auto: 'Booking' }));
-      sent = (!!z && 'done' in z) || !(team ? m.user.email : b.email) || !post || await mail(team ? m.user.email : b.email, subject, text, { from: b.business, replyTo: (team ? b.email : b.profile?.email) || undefined, ...(team || j.kind === 'cancelled' || j.kind === 'reminder' ? {} : { ics: { name: 'booking.ics', text: ics(b.business, [{ id: b.id, title: `${b.calendar}, ${b.business}`, starts: b.starts_at, ends: b.ends_at, place: b.video || b.place, about: url, url }]) } }) });
+      sent = (!!z && 'done' in z) || !(team ? m.user.email : b.email) || !post || await mail(team ? m.user.email : b.email, subject, text, { from: b.business, skin: await tx({ scope: 'account', ...at }, q => homeSkin(q, at)), replyTo: (team ? b.email : b.profile?.email) || undefined, ...(team || j.kind === 'cancelled' || j.kind === 'reminder' ? {} : { ics: { name: 'booking.ics', text: ics(b.business, [{ id: b.id, title: `${b.calendar}, ${b.business}`, starts: b.starts_at, ends: b.ends_at, place: b.video || b.place, about: url, url }]) } }) });
     }
     if (sent || j.tries >= 5) await tx(SYS, q => q.all('delete from booking_mails where id = $1', [j.id]));
   }

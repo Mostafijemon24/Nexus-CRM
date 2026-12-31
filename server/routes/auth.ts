@@ -1,3 +1,4 @@
+import { agencySkin } from '../gaps/look.ts';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { gate } from '../agencies/guard.ts';
 import QR from 'qrcode';
@@ -102,7 +103,7 @@ export default async function (app: FastifyInstance) {
     });
     const name = s.kind === 'agency' ? s.agency.name : undefined;
     const brand = s.kind === 'agency' ? s.agency.brand : {};
-    if (link) void mail(to, 'Choose a new password', `Open this link to choose a new password. It works once and for one hour.\n\n${link}\n\nIf you did not ask for this, you can ignore this email.`, name ? { from: brand.sender || name, replyTo: brand.support || undefined } : undefined);
+    if (link) void mail(to, 'Choose a new password', `Open this link to choose a new password. It works once and for one hour.\n\n${link}\n\nIf you did not ask for this, you can ignore this email.`, name ? { from: brand.sender || name, replyTo: brand.support || undefined, skin: agencySkin({ name, brand }) } : undefined);
     return { mail: canMail() }; // the same answer whether or not the address is known
   });
 

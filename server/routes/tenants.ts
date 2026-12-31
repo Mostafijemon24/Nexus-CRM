@@ -1,4 +1,5 @@
 // Platform owner: agencies. Agency: sub-accounts, brand, domain. Sub-account: profile, custom fields. Everyone: audit log.
+import { names } from '../gaps/look.ts';
 import type { FastifyInstance } from 'fastify';
 import { resolveCname, resolveTxt } from 'node:dns/promises';
 import { baseHost, urlFor } from '../config.ts';
@@ -13,11 +14,11 @@ import { readLogin } from '../profile/agency.ts';
 
 const COLOR = /^#[0-9a-f]{6}$/i;
 /** Logos are kept as small PNG, JPG or WEBP pictures. The first bytes must match, so nothing else gets in (SVG can carry scripts). */
-export const logo = (v: unknown) => {
-  if (!v) return null; const m = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/.exec(String(v)); if (!m) return fail(400, 'Choose a PNG, JPG or WEBP picture', 'logo');
-  const b = Buffer.from(m[2]!, 'base64'); if (b.length > 200_000) fail(400, 'Use a logo smaller than 200 KB', 'logo');
+export const logo = (v: unknown, field = 'logo') => {
+  if (!v) return null; const m = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/.exec(String(v)); if (!m) return fail(400, 'Choose a PNG, JPG or WEBP picture', field);
+  const b = Buffer.from(m[2]!, 'base64'); if (b.length > 200_000) fail(400, 'Use a logo smaller than 200 KB', field);
   const ok = m[1] === 'png' ? b.readUInt32BE(0) === 0x89504e47 : m[1] === 'jpeg' ? b.readUInt16BE(0) === 0xffd8 : b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP';
-  return ok ? String(v) : fail(400, 'Choose a PNG, JPG or WEBP picture', 'logo');
+  return ok ? String(v) : fail(400, 'Choose a PNG, JPG or WEBP picture', field);
 };
 /** An address that people can open. Nothing else gets into a link. */
 const web = (v: unknown, field: string) => { const s = String(v ?? '').trim(); if (!s) return null; try { const u = new URL(s); if (/^https?:$/.test(u.protocol) && s.length <= 500) return u.href } catch {} return fail(400, 'Enter a full web address', field) };
@@ -27,7 +28,8 @@ function brandOf(b: any, old: any) {
   if (has('sender')) n.sender = maybe(b.sender, 'sender', 80); if (has('support')) n.support = b.support ? email(b.support, 'support') : null; if (has('terms')) n.terms = web(b.terms, 'terms'); if (has('privacy')) n.privacy = web(b.privacy, 'privacy'); if (has('hide')) n.hide = !!b.hide; if (has('join')) n.join = maybe(b.join, 'join', 500);
   if (has('login')) n.login = readLogin({ ...old?.login, ...L }); if (has('css')) n.css = maybe(b.css, 'css', 20000);
   if (has('menu')) n.menu = [...new Set((Array.isArray(b.menu) ? b.menu : []).map(String).filter((x: string) => /^[a-z-]{2,30}$/.test(x)))].slice(0, 60);
-  if (has('links')) n.links = (Array.isArray(b.links) ? b.links : []).slice(0, 10).map((x: any) => ({ name: text(x?.name, 'a name', 40, 1, 'links'), url: web(x.url, 'links') || fail(400, 'Enter a full web address', 'links') })); return n;
+  if (has('links')) n.links = (Array.isArray(b.links) ? b.links : []).slice(0, 10).map((x: any) => ({ name: text(x?.name, 'a name', 40, 1, 'links'), url: web(x.url, 'links') || fail(400, 'Enter a full web address', 'links') }));
+  for (const k of ['dark', 'icon']) if (has(k)) n[k] = logo(b[k], k); if (has('names')) n.names = names(b.names); if (has('foot')) n.foot = maybe(b.foot, 'foot', 200); if (has('plain')) n.plain = !!b.plain; return n;
 }
 const keyset = (r: any) => { const n = Number(r.query?.before); return Number.isSafeInteger(n) && n > 0 ? n : null };
 
@@ -53,7 +55,7 @@ export default async function (app: FastifyInstance) {
   app.put('/api/agency', async r => {
     const c = await agency(r), b = r.body as any, name = text(b?.name, 'name', 80), color = String(b.color || '#2f5bff'); if (!COLOR.test(color)) fail(400, 'Choose a colour', 'color');
     const brand = { ...brandOf(b, c.agency.brand), color: color.toLowerCase(), logo: b.logo === undefined ? c.agency.brand.logo || null : logo(b.logo) };
-    await tx(c.scope, async q => { const may = await tops(q), was = c.agency.brand as any; for (const [k, l] of [['brand', ['color', 'logo']], ['login', ['login']], ['css', ['css']]] as const) if (!may[k]) for (const f of l) (brand as any)[f] = was[f] ?? null; await q.all('update agencies set name = $2, brand = $3 where id = $1', [c.agency.id, name, brand]); await audit(q, r, c.me, 'Changed the brand', name, { agency: c.agency.id }) }); return {};
+    await tx(c.scope, async q => { const may = await tops(q), was = c.agency.brand as any; for (const [k, l] of [['brand', ['color', 'logo', 'dark', 'icon']], ['login', ['login']], ['css', ['css']]] as const) if (!may[k]) for (const f of l) (brand as any)[f] = was[f] ?? null; await q.all('update agencies set name = $2, brand = $3 where id = $1', [c.agency.id, name, brand]); await audit(q, r, c.me, 'Changed the brand', name, { agency: c.agency.id }) }); return {};
   });
   app.put('/api/agency/slug', async r => {
     const c = await agency(r), s = slug((r.body as any)?.slug); if (c.role !== 'owner') fail(403, 'Only an owner can do this');

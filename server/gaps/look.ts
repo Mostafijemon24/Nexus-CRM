@@ -1,0 +1,15 @@
+import type { Agency } from '../http.ts';
+
+/** How an email of the program looks: name, colour and logo of the agency or the business. */
+export type Skin = { name: string; color: string; logo?: string | null; foot?: string[] };
+const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`), HEX = /^#[0-9a-f]{6}$/i, RTL = /[\u0590-\u08ff]/;
+/** The text of an email in the look of its sender. The logo travels in the email when it is a picture of ours, because mail programs do not show pictures inside the HTML. */
+export function frame(text: string, s: Skin): { html: string; inline: { cid: string; type: string; data: Buffer }[] } {
+  const color = HEX.test(s.color) ? s.color : '#2f5bff', m = /^data:(image\/(?:png|jpeg|webp));base64,([\w+/=]+)$/.exec(s.logo || ''), src = m ? 'cid:logo@crm' : /^https?:\/\//.test(s.logo || '') ? s.logo! : '', dir = RTL.test(text.slice(0, 300)) ? 'rtl' : 'ltr', F = 'font-family:Arial,Helvetica,sans-serif';
+  const link = (x: string) => esc(x).replace(/https?:\/\/[^\s<]+/g, h => { const t = /(?:[.,)]|&#\d+;)*$/.exec(h)![0], u = h.slice(0, h.length - t.length); return `<a href="${u}" style="color:${color};word-break:break-all">${u}</a>${t}` });
+  const body = text.trim().split(/\n{2,}/).map(p => `<p style="margin:0 0 16px">${p.split('\n').map(link).join('<br>')}</p>`).join('');
+  return { inline: m ? [{ cid: 'logo@crm', type: m[1]!, data: Buffer.from(m[2]!, 'base64') }] : [], html: `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"></head><body style="margin:0;background:#f3f4f7"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3f4f7"><tr><td align="center" style="padding:28px 12px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" dir="${dir}" style="max-width:580px;background:#ffffff;border-radius:10px;border-top:4px solid ${color}"><tr><td style="padding:24px 28px 8px;${F};font-size:18px;font-weight:bold;color:#14181f">${src ? `<img src="${esc(src)}" alt="${esc(s.name)}" height="40" style="display:block;height:40px;max-width:220px;border:0">` : esc(s.name)}</td></tr><tr><td style="padding:12px 28px 12px;${F};font-size:15px;line-height:1.55;color:#14181f">${body}</td></tr></table><p style="${F};font-size:12px;line-height:1.5;color:#5b6472;margin:16px 0 0">${[s.name, ...(s.foot || [])].filter(Boolean).map(esc).join('<br>')}</p></td></tr></table></body></html>` };
+}
+export const agencySkin = (g: Pick<Agency, 'name' | 'brand'>): Skin | undefined => { const b = g.brand || {}; return b.plain ? undefined : { name: b.sender || g.name, color: b.color, logo: b.logo, foot: [b.foot, b.support].filter(Boolean) } };
+/** Own names for parts of the menu. An empty name gives the usual one back. */
+export const names = (v: unknown) => { const o: Record<string, string> = {}; if (v && typeof v === 'object') for (const [k, x] of Object.entries(v).slice(0, 80)) { const n = String(x ?? '').replace(/[\r\n<>]+/g, ' ').trim().slice(0, 40); if (/^[a-z][a-z0-9-]{1,40}$/.test(k) && n) o[k] = n } return o };

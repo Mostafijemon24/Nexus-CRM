@@ -12,7 +12,7 @@ const TONES=[[/^(open|sent|scheduled|viewed|new|invited|in progress|running|trai
 const tag=t=>`<span class="tag ${(TONES.find(([r])=>r.test(t))||[,''])[1]}">${esc(t)}</span>`;
 const HUES=['#cfe5dd','#ffd9c7','#d8defd','#f6d3df','#e4e3c4','#cfe3ee'];
 const av=(n,l,p)=>p&&pfFace(n,l,p)||`<span class="av ${l||''}" style="background:${HUES[[...n].reduce((a,c)=>a+c.charCodeAt(0),0)%6]}" aria-hidden="true">${esc((n.match(/\p{L}\p{M}*\S*/gu)||[n]).map(w=>[...w][0]).slice(0,2).join(''))}</span>`;
-const head=(id,title,desc,actions='')=>`<div class="phead"><div class="t"><div class="crumb">${esc(crumb(id))}</div><h1>${title?.html??esc(title)} <button class="pin" data-act="pin:${id}" aria-pressed="${ST.pins.includes(id)}" aria-label="Pin to menu" title="Pin to menu">${ic('star')}</button></h1>${desc?`<p>${esc(desc)}</p>`:''}</div><div class="row wrap">${actions}</div></div>`;
+const head=(id,title,desc,actions='',own=gpOf(id))=>`<div class="phead"><div class="t"><div class="crumb" ${own?'data-no-tr':''}>${esc(own||crumb(id))}</div><h1>${title?.html??(own&&title===crumb(id)?u(own):esc(title))} <button class="pin" data-act="pin:${id}" aria-pressed="${ST.pins.includes(id)}" aria-label="Pin to menu" title="Pin to menu">${ic('star')}</button></h1>${desc?`<p>${esc(desc)}</p>`:''}</div><div class="row wrap">${actions}</div></div>`;
 const stats=a=>`<div class="stats">${a.map(([l,v,d])=>`<div><span>${esc(l)}</span><strong>${v?.html??esc(v)}</strong><em>${d?.html??esc(d||'')}</em></div>`).join('')}</div>`;
 const tabs=(key,list)=>{const c=ST.tab[key]??list[0];return`<div class="tabs" role="tablist">${list.map(t=>`<button role="tab" aria-selected="${t===c}" data-act="tab:${esc(key)}:${esc(t)}">${esc(t)}</button>`).join('')}</div>`};
 const cur=(key,d)=>ST.tab[key]??d;
