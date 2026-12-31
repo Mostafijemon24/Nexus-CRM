@@ -22,11 +22,11 @@ Switch off with `./scripts/wordpress-hosting.sh off`. The websites go offline, b
 
 ## Part 2: more servers
 
-A second server carries only websites. It needs Ubuntu, nothing else running on ports 80 and 443, and an address of its own such as `sites2.yourcompany-sites.com`.
+A second server carries only websites. It needs Ubuntu, Docker with the compose plugin ([how to install it](https://docs.docker.com/engine/install/)), nothing else running on ports 80 and 443, and an address of its own such as `sites2.yourcompany-sites.com`.
 
 1. DNS: add two A entries that lead to the new server, one for the address and one with `*.` before it.
 2. In the CRM: **WordPress hosting, Add a server**. Type in a name and the address.
-3. **Make the command**, copy it, and run it on the new server as root. It works once and for one hour. It installs Docker if it is missing, and the small service for the websites.
+3. **Make the command**, copy it, and run it on the new server as root. It works once and for one hour. It installs the small service for the websites. If Docker is missing it stops: install Docker and make a new command.
 4. After a few minutes the server shows as connected. New websites go to the server with the most room.
 
 Treat the command like a password until it has run.
