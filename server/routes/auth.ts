@@ -127,7 +127,7 @@ export default async function (app: FastifyInstance) {
       if (!l.mailed && await q.one(`select 1 from users u where id = $1 and (is_platform or $2::uuid is null or exists (select 1 from memberships m where m.user_id = u.id and not exists (select 1 from memberships o where o.user_id = $2 and o.agency_id = m.agency_id and o.account_id is null and o.role = 'owner')))`, [u.id, l.created_by])) fail(403, 'This person also works elsewhere. They must reset their own password by email.');
       const pw = await newPassword(q, b.password, { ...u, email: l.email });
       // The first time somebody shows that they read these emails, everything that others may have set up before stops working.
-      if (l.mailed) { if (!(await q.one('select proven_at from users where id = $1', [u.id]))!.proven_at) await strip(q, u.id); await q.all('update users set proven_at = coalesce(proven_at, now()) where id = $1', [u.id]) }
+      if (l.mailed) { if (!(await q.one('select proven_at from users where id = $1', [u.id]))!.proven_at) await strip(q, u.id, r); await q.all('update users set proven_at = coalesce(proven_at, now()) where id = $1', [u.id]) }
       await keepOld(q, u.id); await q.all('update user_secrets set password_hash = $2 where user_id = $1', [u.id, await hashPassword(pw)]); alarm(r, [u.id], 'password');
       await q.all('delete from sessions where user_id = $1', [u.id]); await q.all(`delete from links where kind = 'reset' and email = $1`, [l.email]);
       const s = await site(r); await audit(q, r, u, 'Chose a new password', '', { agency: s.kind === 'agency' ? s.agency.id : undefined });
