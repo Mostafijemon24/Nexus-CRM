@@ -14,7 +14,7 @@
 .fview .fpics{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
 .fview .fpic{padding:0 0 10px;border:2px solid var(--fln);border-radius:var(--fr);background:none;color:inherit;font:inherit;overflow:hidden;cursor:pointer}.fview .fpic.on{border-color:var(--fc)}.fview .fpic img{display:block;width:100%;aspect-ratio:5/3;object-fit:cover;margin-bottom:8px}
 .fview .frate{display:flex;flex-wrap:wrap;gap:7px}.fview .frate button{min-width:44px;height:44px;border:1.5px solid var(--fln);border-radius:var(--fr);background:none;color:inherit;font:inherit;font-weight:600;cursor:pointer}.fview .frate button.on{background:var(--fc);border-color:var(--fc);color:var(--fci)}
-.fview .frate.star button{border:0;min-width:42px;font-size:32px;line-height:1;color:var(--fln);background:none}.fview .frate.star button.on{color:#f0a020}
+.fview .frate.star button{border:0;min-width:42px;font-size:32px;line-height:1;color:#868ca3;background:none}.fview .frate.star button.on{color:#f0a020}
 .fview .frow{display:flex;align-items:center;gap:14px}.fview input[type=range]{flex:1;min-width:0;height:32px;accent-color:var(--fc)}
 .fview .fmat{width:100%;border-collapse:collapse;font-size:15px}.fview .fmat th,.fview .fmat td{padding:10px 8px;text-align:center;border-bottom:1px solid var(--fln)}.fview .fmat td:first-child{text-align:start}.fview .fmat input{width:20px;height:20px;accent-color:var(--fc)}
 .fview .fbtn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:10px 24px;border:1.5px solid var(--fc);border-radius:var(--fr);background:var(--fc);color:var(--fci);font:inherit;font-weight:700;cursor:pointer}.fview .fbtn.alt{background:none;color:inherit;border-color:var(--fln);font-weight:600}.fview .fbtn[disabled]{opacity:.6}
@@ -67,3 +67,6 @@
 @media(prefers-reduced-motion:no-preference){.fview.fo-an .fgrid{animation:fo-in .28s ease-out}@keyframes fo-in{from{opacity:0;transform:translateY(8px)}}}
 .folang{display:flex;flex-wrap:wrap;gap:6px 14px;justify-content:flex-end;max-width:var(--fo-wd,680px);margin:0 auto 10px;font:15px/1.5 "Hanken Grotesk",Arial,sans-serif}.folang a{color:inherit}.folang a[aria-current]{font-weight:700;text-decoration:none}
 .fview .foitem .grow>span{display:block;margin-top:2px}
+/* A form that stands on a dark part of a page */
+.fview.mz-in{--fln:#ffffff66}.fview.mz-in .freq{color:inherit}.fview.mz-in .ferrm:not(:empty){display:inline-block;background:#fff;color:#b0261e;border-radius:6px;padding:3px 9px}
+.fview.mz-in .frate.star button:not(.on){color:#ffffffa6}.fview input[type=file]::file-selector-button{font:600 14px var(--ff);border:1.5px solid #8d93a8;border-radius:min(var(--fr),10px);background:#fff;color:#161a2b;padding:8px 14px;margin-inline-end:10px;cursor:pointer}

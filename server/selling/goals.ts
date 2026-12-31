@@ -6,6 +6,7 @@ import { draw } from '../draw.ts';
 import { homeOf, type At } from '../fill.ts';
 import { account, fail, isId, oneOf, text } from '../http.ts';
 import { notify } from '../notify.ts';
+import { fx } from '../more1/rates.ts';
 import { PEOPLE } from '../routes/deals.ts';
 
 export const METRICS = ['income', 'won', 'paid', 'bookings', 'calls', 'contacts', 'replies'] as const; type Metric = typeof METRICS[number];
@@ -14,7 +15,7 @@ const PERIODS = ['week', 'month', 'quarter', 'year'] as const;
 const SQL: Record<Metric, string> = {
   income: `select owner_id as who, sum(value)::float8 as n from deals where status = 'Won' and closed_at >= $1 and closed_at < $2 and $3::text is not null group by 1`,
   won: `select owner_id as who, count(*)::float8 as n from deals where status = 'Won' and closed_at >= $1 and closed_at < $2 and $3::text is not null group by 1`,
-  paid: `select coalesce(k.owner_id, i.user_id) as who, sum(p.amount - p.refunded)::float8 as n from payments p left join contacts k on k.id = p.contact_id left join invoices i on i.id = p.invoice_id where p.status not in ('Failed', 'Disputed') and p.provider <> 'Gift card' and p.at >= $1 and p.at < $2 and p.currency = $3 group by 1`,
+  paid: `select coalesce(k.owner_id, i.user_id) as who, coalesce(sum(mz_in(p.amount - p.refunded, p.currency, $3, p.at::date)), 0)::float8 as n from payments p left join contacts k on k.id = p.contact_id left join invoices i on i.id = p.invoice_id where p.status not in ('Failed', 'Disputed') and p.provider <> 'Gift card' and p.at >= $1 and p.at < $2 group by 1`,
   bookings: `select x.user_id as who, count(distinct a.id)::float8 as n from appointments a left join appointment_people x on x.appointment_id = a.id where a.calendar_id is not null and a.status <> 'Cancelled' and a.created_at >= $1 and a.created_at < $2 and $3::text is not null group by 1`,
   calls: `select user_id as who, count(*)::float8 as n from messages where channel = 'Call' and (is_out or status = 'Answered') and at >= $1 and at < $2 and $3::text is not null group by 1`,
   contacts: `select owner_id as who, count(*)::float8 as n from contacts where deleted_at is null and created_at >= $1 and created_at < $2 and $3::text is not null group by 1`,
@@ -38,7 +39,7 @@ export async function goals(app: FastifyInstance) {
       const list = await q.all(`select id, name, metric, target::float8 as target, period, people from goals where $1::uuid is null or people = array[$1::uuid] order by array_position(array['week', 'month', 'quarter', 'year'], period), created_at limit 200`, [mine]), done: any[] = [];
       for (const g of list) { const w = g.period === period ? now : await range(q, zone, g.period, 0); done.push({ ...g, value: await count.sum(g.metric, w, g.people), day: w.day, last: w.last, past: w.past }) }
       const names = new Map((await q.all(PEOPLE)).map(x => [x.id as string, x.name as string])), rows = (await count.by(metric, now)).filter(x => x.who && names.has(x.who) && (!mine || x.who === mine) && x.n).map(x => ({ id: x.who, name: names.get(x.who!), n: x.n })).sort((a, b) => b.n - a.n || String(a.name).localeCompare(String(b.name)));
-      return { currency: C, goals: done, board: rows, day: now.day, last: now.last, period, back, metric, people: [...names].map(([id, name]) => ({ id, name })) };
+      return { currency: C, fxc: await fx(q, c.agency.id, C, z.cur), goals: done, board: rows, day: now.day, last: now.last, period, back, metric, people: [...names].map(([id, name]) => ({ id, name })) };
     });
   });
 }

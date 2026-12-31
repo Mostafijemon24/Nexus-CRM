@@ -9,6 +9,7 @@ import { sha } from '../crypto.ts';
 import { at, type Acc } from '../crud.ts';
 import { tx, type Q } from '../db.ts';
 import { audit, fail, id, isId, limit, maybe, text } from '../http.ts';
+import { lottieOf } from '../more1/lottie.ts';
 import { maker } from '../routes/designs.ts';
 import { active, placeOf } from '../routes/public.ts';
 
@@ -49,7 +50,7 @@ async function receive(r: FastifyRequest) {
       if (n > SMALL) { const head = Buffer.concat(parts); parts = []; type = kindOf(head); if (!type) fail(400, 'Use a picture, a PDF, an MP4 or WebM video, or MP3, M4A, WAV or OGG sound'); if (type!.startsWith('image/')) fail(413, 'A picture may have up to 8 MB'); disk = randomUUID(); await mkdir(DIR, { recursive: true }); w = createWriteStream(join(DIR, disk)); await write(head) }
     }
     if (w) { await new Promise<void>((ok, no) => w!.end((e: any) => e ? no(e) : ok())); return { type: type!, size: n, data: null, disk } }
-    const data = Buffer.concat(parts); type = kindOf(data); if (!type) return fail(400, 'Use a picture, a PDF, an MP4 or WebM video, or MP3, M4A, WAV or OGG sound'); return { type, size: n, data, disk: null };
+    const data = Buffer.concat(parts); type = kindOf(data) || lottieOf(data); if (!type) return fail(400, 'Use a picture, a PDF, an MP4 or WebM video, or MP3, M4A, WAV or OGG sound'); return { type, size: n, data, disk: null };
   } catch (e) { if (w) { w.destroy(); await unlink(join(DIR, disk!)).catch(() => {}) } throw e }
 }
 /** Puts the address of the new file wherever the old one stood, also in what is online. */
@@ -78,7 +79,7 @@ export async function media(app: FastifyInstance) {
       const f = await receive(r), n = (v: unknown) => { const x = Math.round(Number(v)); return x > 0 && x < 30000 ? x : null };
       try {
         return await tx(c.scope, async q => {
-          if (was && was.type.split('/')[0] !== f.type.split('/')[0]) fail(400, 'Choose a file of the same kind'); const x = await putMedia(q, c, { ...f, name, folder: was ? was.folder_id : await folderOf(q, q0.folder), wide: n(q0.wide), high: n(q0.high) });
+          if (was && (was.type.split('/')[0] !== f.type.split('/')[0] || (was.type === 'application/json') !== (f.type === 'application/json'))) fail(400, 'Choose a file of the same kind'); const x = await putMedia(q, c, { ...f, name, folder: was ? was.folder_id : await folderOf(q, q0.folder), wide: n(q0.wide), high: n(q0.high) });
           if (was && x.id !== was.id) { await swap(q, URL_OF(was as any), URL_OF(x)); await q.all(`update ${x.src === 'asset' ? 'assets' : 'media_files'} set alt = $2, folder_id = $3 where id = $1`, [x.id, was.alt, was.folder_id]); await q.all(`delete from ${was.src === 'asset' ? 'assets' : 'media_files'} where id = $1`, [was.id]); await audit(q, r, c.me, 'Replaced a file', was.name, at(c)) }
           return { ...x, url: URL_OF(x), type: f.type };
         });

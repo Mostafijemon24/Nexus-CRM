@@ -44,7 +44,7 @@ const waits = (n: Node) => n.t === 'wait' && n.k === 'answer' ? ['replied'] : (n
 export const listens = (d: Doc, inside = false) => [...new Set([...(inside ? [] : d.trig.map(t => STARTS[t.t]).filter(Boolean) as string[]), ...every(d).flatMap(waits), ...(d.set.stop_reply ? ['replied'] : []), ...(d.set.stop_book ? ['booked'] : []), 'moved', 'visit'])];
 
 const LOADED = new Map<string, Doc>();
-async function docOf(q: Q, r: Pick<Run, 'workflow_id' | 'version' | 'doc'>, kind?: string): Promise<Doc | null> {
+export async function docOf(q: Q, r: Pick<Run, 'workflow_id' | 'version' | 'doc'>, kind?: string): Promise<Doc | null> {
   if (r.doc) return r.doc; const k = r.workflow_id + ':' + r.version, hit = LOADED.get(k); if (hit) return hit;
   const v = await q.one(`select v.data, w.kind from versions v join workflows w on w.id = v.ref where v.ref = $1 and v.version = $2`, [r.workflow_id, r.version]); if (!v) return null; const d = asFlow(kind || v.kind, v.data);
   if (LOADED.size > 500) LOADED.clear(); LOADED.set(k, d); return d;
