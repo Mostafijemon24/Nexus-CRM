@@ -14,9 +14,11 @@ export const pass = (v: unknown) => { const s = typeof v === 'string' ? v : ''; 
 export const slug = (v: unknown) => { const s = String(v || '').toLowerCase().trim(); if (!/^[a-z0-9]([a-z0-9-]{1,38}[a-z0-9])$/.test(s) || s.startsWith('xn--')) fail(400, 'Use 3 to 40 letters, numbers or hyphens for the address', 'slug'); if (RESERVED.has(s)) fail(400, 'This address is reserved. Try another.', 'slug'); return s };
 const setting = async (q: Q, k: string, d: any) => (await q.one('select value from settings where key = $1', [k]))?.value ?? d;
 
-export async function startSession(q: Q, r: FastifyRequest, p: FastifyReply, user: string) {
-  const s = await q.one('select totp_on from user_secrets where user_id = $1', [user]), t = token(), wait = !!s?.totp_on;
-  await q.all(`insert into sessions (token_hash, user_id, host, step, ip, agent, expires_at) values ($1, $2, $3, $4, $5, $6, now() + $7::interval)`, [sha(t), user, hostOf(r), wait ? 'totp' : 'ok', r.ip, String(r.headers['user-agent'] || '').slice(0, 300), wait ? '10 minutes' : '30 days']);
+/** how: a passkey or the login of the company does the second step itself. */
+export async function startSession(q: Q, r: FastifyRequest, p: FastifyReply, user: string, o: { how?: 'password' | 'passkey' | 'sso'; strong?: boolean; sso?: string } = {}) {
+  const at = await site(r); if (o.how !== 'sso' && at.kind === 'agency') { const m = (await q.one('select lw_must_all($1, $2) as x', [at.agency.id, user]))!.x; if (m) return { step: 'sso', url: '/sso/start/' + m } }
+  const s = await q.one('select totp_on from user_secrets where user_id = $1', [user]), t = token(), wait = !!s?.totp_on && (o.how || 'password') === 'password';
+  await q.all(`insert into sessions (token_hash, user_id, host, step, ip, agent, expires_at, how, strong, sso_id) values ($1, $2, $3, $4, $5, $6, now() + $7::interval, $8, $9, $10)`, [sha(t), user, hostOf(r), wait ? 'totp' : 'ok', r.ip, String(r.headers['user-agent'] || '').slice(0, 300), wait ? '10 minutes' : o.how === 'sso' ? '12 hours' : '30 days', o.how || 'password', !!o.strong, o.sso || null]);
   if (!wait) await q.all('update users set last_login = now() where id = $1', [user]);
   setCookie(p, t); return wait ? { step: 'totp' } : { step: 'ok' };
 }

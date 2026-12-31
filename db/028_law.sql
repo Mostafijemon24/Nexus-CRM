@@ -200,11 +200,14 @@ create index on lw_idents (user_id);
 /* A login that is on its way: started here, waiting for the answer of the other side. */
 create table lw_flows (hash bytea primary key, sso_id uuid not null references lw_sso on delete cascade, host text not null, nonce text, proof text, req text, test boolean not null default false, done jsonb, expires_at timestamptz not null);
 create index on lw_flows (expires_at);
+/* People that the login provider looks after by SCIM. */
+create table lw_scim (sso_id uuid not null references lw_sso on delete cascade, user_id uuid not null references users on delete cascade, external text, active boolean not null default true, created_at timestamptz not null default now(), primary key (sso_id, user_id));
+create index on lw_scim (user_id);
 create table lw_passkeys (
   id uuid primary key default gen_random_uuid(), user_id uuid not null references users on delete cascade, host text not null, cred text not null unique, key bytea not null, counter bigint not null default 0, transports text[] not null default '{}', name text not null, synced boolean not null default false, created_at timestamptz not null default now(), used_at timestamptz);
 create index on lw_passkeys (user_id);
 create table lw_asks (hash bytea primary key, user_id uuid references users on delete cascade, host text not null, challenge text not null, expires_at timestamptz not null);
-do $$ declare t text; begin foreach t in array array['lw_idents', 'lw_flows', 'lw_passkeys', 'lw_asks'] loop execute format('alter table %I enable row level security', t); execute format($p$create policy auth_only on %I using (app_scope() = 'auth')$p$, t); execute format('grant select, insert, update, delete on %I to nexus_app', t); end loop; end $$;
+do $$ declare t text; begin foreach t in array array['lw_idents', 'lw_scim', 'lw_flows', 'lw_passkeys', 'lw_asks'] loop execute format('alter table %I enable row level security', t); execute format($p$create policy auth_only on %I using (app_scope() = 'auth')$p$, t); execute format('grant select, insert, update, delete on %I to nexus_app', t); end loop; end $$;
 
 /** The single sign-on that somebody has to use here, or null. ac: for this sub-account. The owner for emergencies needs two-step login instead. */
 create function lw_must(ag uuid, usr uuid, ac uuid) returns uuid language plpgsql stable security definer set search_path = public as $$
@@ -220,8 +223,10 @@ create function lw_must_all(ag uuid, usr uuid) returns uuid language sql stable 
 create function lw_gate(ag uuid, usr uuid, who inet, ses uuid, ac uuid) returns text language plpgsql stable security definer set search_path = public as $$
 declare s sessions; o jsonb; t boolean; m uuid; begin
   select * into s from sessions where id = ses; select value into o from agency_opts where agency_id = ag and key = 'security'; t := coalesce((select totp_on from user_secrets where user_id = usr), false);
+  -- A login of one sub-account opens only that one, and it ends with its settings.
+  if s.how = 'sso' and not exists (select 1 from lw_sso x where x.id = s.sso_id and x.is_on and x.agency_id = ag and (x.account_id is null or x.account_id = ac)) then return 'sso'; end if;
   m := lw_must(ag, usr, ac); if m is not null and s.sso_id is distinct from m then return 'sso'; end if;
-  if not t and not coalesce(s.strong, false) and (coalesce((o->>'two')::boolean, false) or case when ac is null then coalesce((select (value->>'force')::boolean from agency_opts where agency_id = ag and key = 'hipaa'), false) else coalesce((lw_hipaa(ac)->>'two')::boolean, false) end) then return 'two'; end if;
+  if not (case when s.how = 'sso' then coalesce(s.strong, false) else t or coalesce(s.strong, false) end) and (coalesce((o->>'two')::boolean, false) or case when ac is null then coalesce((select (value->>'force')::boolean from agency_opts where agency_id = ag and key = 'hipaa'), false) else coalesce((lw_hipaa(ac)->>'two')::boolean, false) end) then return 'two'; end if;
   if jsonb_array_length(coalesce(o->'ips', '[]')) > 0 and not exists (select 1 from jsonb_array_elements_text(o->'ips') x where who <<= x::inet)
     and not ((t or coalesce(s.strong, false)) and exists (select 1 from memberships where user_id = usr and agency_id = ag and account_id is null and role = 'owner')) then return 'ip'; end if;
   return null; end $$;
