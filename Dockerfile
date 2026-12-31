@@ -18,7 +18,7 @@ COPY scripts ./scripts
 COPY web ./web
 COPY mobile ./mobile
 COPY CHANGELOG.md ./
-RUN mkdir -p /data && chown node:node /data
+RUN mkdir -p /data /video && chown node:node /data && chmod 0777 /video
 ENV NODE_ENV=production DATA_DIR=/data
 USER node
 EXPOSE 3000

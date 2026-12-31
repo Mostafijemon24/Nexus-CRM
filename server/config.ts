@@ -18,6 +18,8 @@ export const config = {
   // Only the automated tests may point these at a fake server.
   googleApi: (test && process.env.TEST_GOOGLE) || '', s3Api: (test && process.env.TEST_S3) || '', twilioApi: (test && process.env.TEST_TWILIO) || '', aiApi: (test && process.env.TEST_AI) || '', stripeApi: (test && process.env.TEST_STRIPE) || '', paypalApi: (test && process.env.TEST_PAYPAL) || '',
   outApi: (test && process.env.TEST_OUT) || '',
+  // The video server that runs beside this program (docs/VIDEO.md). api: how this program reaches it, url: how browsers do.
+  video: { domain: (process.env.VIDEO_DOMAIN || '').toLowerCase(), url: process.env.VIDEO_URL || (process.env.VIDEO_DOMAIN ? `wss://${process.env.VIDEO_DOMAIN.toLowerCase()}` : ''), api: process.env.VIDEO_API || '', key: process.env.VIDEO_KEY || '', secret: process.env.VIDEO_SECRET || '', record: process.env.VIDEO_RECORDING === 'on', dir: process.env.VIDEO_DIR || `${process.env.DATA_DIR || './data'}/video` },
   licence: { key: process.env.LICENCE_KEY || '', server: process.env.LICENCE_SERVER || '' }, // only for copies that were bought
 };
 export const baseHost = config.baseDomain.split(':')[0];
