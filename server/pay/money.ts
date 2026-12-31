@@ -12,6 +12,7 @@ import { AFTER, DONE, FAILED, desks, intentOf, invoiceOf, paypalOf, secretOf, SY
 import { fromStripe, PayError, stripe, toStripe } from './stripe.ts';
 import { amountOf, paypal } from './paypal.ts';
 import { gate } from '../selling/gate.ts';
+import { pick } from '../line/pools.ts';
 
 export type Item = { product?: string | null; name: string; about?: string | null; qty: number; price: number; taxed: boolean; every?: number; unit?: string | null; trial?: number; /** The cost of sending: a coupon does not make it cheaper. */ ship?: true };
 export type Doc = { items: Item[]; discount?: { k: 'percent' | 'amount'; v: number } | null; taxes: { name: string; rate: number; included: boolean }[]; notes?: string | null; terms?: string | null };
@@ -46,7 +47,7 @@ export async function tell(q: Q, at: At, contact: string, way: By, o: Opt & { ke
   const z = await ahead(q, at, contact, way, o); if ('done' in z) return z.why ?? null; const by = z.by, extra = because(way, o.why || z.why);
   const k = await q.one('select email, phone, no_sms, no_email from contacts where id = $1 and deleted_at is null', [contact]); if (!k) return 'This contact was deleted';
   if (by === 'SMS') {
-    const c = await channel(q, 'twilio'), n = await q.one('select phone from numbers where sms order by is_main desc, created_at limit 1'); if (!c || !n) return 'Text messages are not connected'; const to = e164(k.phone, c.config.dial); if (!to) return 'This contact has no phone number'; if (k.no_sms) return 'This person has opted out of text messages';
+    const c = await channel(q, 'twilio'), n = c && await pick(q, at, { kind: 'sms', use: 'automations', to: e164(k.phone, c.config.dial), contact, free: true }); if (!c || !n) return 'Text messages are not connected'; const to = e164(k.phone, c.config.dial); if (!to) return 'This contact has no phone number'; if (k.no_sms) return 'This person has opted out of text messages';
     await queue(q, at, { contact, channel: 'SMS', body: (o.sms || o.text).slice(0, 1600), ours: n.phone, theirs: to, user: o.user, auto: o.auto, extra }); return null;
   }
   if (!k.email) return z.why ? `${z.why}. This contact has no email address either` : 'This contact has no email address'; if (o.news && k.no_email) return 'This person does not want email'; const c = await channel(q, 'email');
