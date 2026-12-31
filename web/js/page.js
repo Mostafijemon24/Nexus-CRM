@@ -16,7 +16,7 @@ const tidyUrl=s=>s.replace(/([?&])(k|go)=[^&#]*&?/g,'$1').replace(/[?&](?=#|$)/,
 const size=()=>{if(framed)parent.postMessage({nexus:D.ref,height:Math.ceil(document.body.getBoundingClientRect().height)},'*')};
 // Parts of the program that want to add something to forms (such as a bot check) put a function here: foGuards.push((place, form) => ...). What it returns goes with the answers.
 globalThis.foGuards||=[];
-for(const el of document.querySelectorAll('[data-form]')){const f=D.forms[el.dataset.form];if(!f)continue;const v=document.createElement('div');v.className='fview'+(f.doc.th.dark?' dark':'');v.style.cssText=fstyle(f.doc.th);if(f.hit)v.dataset.fo=f.hit;el.append(v);
+for(const el of document.querySelectorAll('[data-form]')){const f=D.forms[el.dataset.form];if(!f)continue;const v=document.createElement('div');const dk=el.dataset.mzDark&&!f.doc.th.dark;v.className='fview'+(dk?' dark mz-in':f.doc.th.dark?' dark':'');v.style.cssText=fstyle(f.doc.th);if(dk&&ratio(el.dataset.mzDark,fth(f.doc.th).c)<2){v.style.setProperty('--fc','#ffffff');v.style.setProperty('--fci','#161a2b')}if(f.hit)v.dataset.fo=f.hit;el.append(v);
 const P=new URLSearchParams(location.search),visit=uid(),t0=Date.now(),mine=f.hit&&!f.doc.shut,W={visit,page:0,pages:1,phone:innerWidth<561};let code=f.resume?.code||'',wt,guards=[],save=Promise.resolve();
 // How far people come in the form, so that the owner sees where they stop. Nothing about the person goes with it.
 const way=now=>{if(!mine)return;clearTimeout(wt);wt=setTimeout(()=>ask(f.url+'/way',{...W,secs:(Date.now()-t0)/1000}).catch(()=>{}),now?0:1500)};

@@ -1,6 +1,7 @@
 // The designer for pages and emails: drag blocks, columns and ready sections; change words on the page itself; undo; saves by itself.
 // Address: build/<id> for a page or an email template, build/flow/<automation>/<step> and build/send/<campaign> for an email that belongs to one of those.
-const thumb=(d,w)=>`<div class="dthumb" inert aria-hidden="true" data-no-tr><div data-w="${w||(d.k==='email'?600:1040)}" style="width:${w||(d.k==='email'?600:1040)}px;font-family:${ff(d.th?.ff)};background:${themeOf(d.th).paper}">${docHTML({...d,s:(d.s||[]).slice(0,d.k==='email'?5:4)},{scope:'.dthumb'})}</div></div>`;
+// The small picture stands inside a button, and a button in a button breaks the whole list. So its own buttons become plain words.
+const thumb=(d,w)=>`<div class="dthumb" inert aria-hidden="true" data-no-tr><div data-w="${w||(d.k==='email'?600:1040)}" style="width:${w||(d.k==='email'?600:1040)}px;font-family:${ff(d.th?.ff)};background:${themeOf(d.th).paper}">${docHTML({...d,s:(d.s||[]).slice(0,d.k==='email'?5:4)},{scope:'.dthumb'}).replace(/<(\/?)button\b/g,'<$1span')}</div></div>`;
 const fitThumbs=()=>$$('.dthumb>div').forEach(e=>{e.style.transform=`scale(${e.parentNode.clientWidth/e.dataset.w})`});addEventListener('resize',()=>setTimeout(fitThumbs,90));
 /* The open design */
 const DS={k:'page',name:'',dev:'desk',prev:0,sel:null,hist:[],fut:[],steps:[{n:'Page',s:[]}],step:0,th:TH(),left:'Blocks',meta:{},back:null};
