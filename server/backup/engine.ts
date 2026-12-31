@@ -114,7 +114,7 @@ export async function runBackup(id: string) {
   await prune(w).catch(e => console.error('old copies not cleared:', message(e)));
 }
 /** A copy goes to the owner's own places and to the level above: a sub-account's also to its agency, an agency's also to the platform owner. */
-const placesFor = (q: Q, w: Who) => q.all(`select * from backup_places where (level = $1 and agency_id is not distinct from $2 and account_id is not distinct from $3) or ($1 = 'account' and level = 'agency' and agency_id = $2) or ($1 = 'agency' and level = 'platform') order by created_at`, [w.level, w.agency, w.account]);
+export const placesFor = (q: Q, w: Who) => q.all(`select * from backup_places where (level = $1 and agency_id is not distinct from $2 and account_id is not distinct from $3) or ($1 = 'account' and level = 'agency' and agency_id = $2) or ($1 = 'agency' and level = 'platform') order by created_at`, [w.level, w.agency, w.account]);
 export const openPlace = (p: any) => place(p.kind, JSON.parse(open(p.config_enc, 'place:' + p.id)), c => sys(async q => { await q.all('update backup_places set config_enc = $2 where id = $1', [p.id, seal(JSON.stringify(c), 'place:' + p.id)]) }));
 async function send(b: Row, path: string, size: number) {
   const out: any[] = [], safe = b.name.normalize('NFKD').replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'copy', name = `nexus-backups/${b.level}/${safe}-${b.created_at.toISOString().slice(0, 16).replace(':', '')}-${b.id.slice(0, 8)}.nxb`;
@@ -145,7 +145,7 @@ export async function runRestore(id: string) {
     if (j.mode === 'test') { result = head.type === 'pg_dump' ? await testDump(plain, dir) : await testRows(plain); await sys(q => q.all('update backups set tested_at = now() where id = $1', [b.id])) }
     else { if (b.level !== 'platform' && j.mode !== 'copy' && await sys(q => q.one(b.level === 'account' ? 'select 1 from accounts where id = $1' : 'select 1 from agencies where id = $1', [b.account_id || b.agency_id]))) await backupNow(whoOf(b), 'Before restore');
     if (b.level === 'agency') result = await restoreAgency(b, plain, j.who);
-    else if (b.level === 'account') result = await restoreAccount(b, plain, head.tables || {}, j.mode, j.part, j.who);
+    else if (b.level === 'account') { result = await restoreAccount(b, plain, head.tables || {}, j.mode, j.part, j.who); const f = await (await import('./vault.ts')).fetchFiles(result.account).catch(e => { console.error('files:', message(e)); return null }); if (f?.lost) result.lost_files = f.lost }
     else throw new Error('The whole system is restored on the server with scripts/restore-system.sh') }
     await sys(q => q.all(`update restores set status = 'Completed', result = $2, finished_at = now() where id = $1`, [id, result]));
   } catch (e) { await sys(q => q.all(`update restores set status = 'Failed', error = $2, finished_at = now() where id = $1`, [id, message(e)])) }

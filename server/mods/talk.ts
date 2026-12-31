@@ -1,6 +1,7 @@
 // Calls and AI: power dialer, call menus, scripts, managed agents, agent studio, tests, content, MCP.
 import { register } from '../registry.ts';
 import { randomUUID } from 'node:crypto';
+import { config } from '../config.ts';
 import { contentRoutes } from '../talk/content.ts';
 import { dialRoutes } from '../talk/dialer.ts';
 import { lineRoutes } from '../talk/lines.ts';
@@ -12,7 +13,7 @@ import { begin, lookForWork, workRoutes, workRuns } from '../talk/work.ts';
 
 /** The worker starts rounds every 20 seconds. Somebody waits on the screen for these, so they look again until the next round. */
 let up = true;
-const steady = (f: () => Promise<unknown>) => async () => { if (!process.listeners('SIGTERM').includes(down)) process.on('SIGTERM', down).on('SIGINT', down); for (const end = Date.now() + 18_000; up && Date.now() < end; await new Promise(r => setTimeout(r, 1500))) await f() };
+const steady = (f: () => Promise<unknown>) => async () => { if (!process.listeners('SIGTERM').includes(down)) process.on('SIGTERM', down).on('SIGINT', down); for (const end = Date.now() + 18_000; up && Date.now() < end; ) { await f(); if (config.test) return; await new Promise(r => setTimeout(r, 1500)) } };
 const down = () => { up = false };
 
 register({

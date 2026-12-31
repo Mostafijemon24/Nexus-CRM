@@ -1,5 +1,6 @@
 // Backup screens on three levels: the platform owner, an agency, and one sub-account.
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { filesState } from '../backup/vault.ts';
 import { createReadStream, existsSync, writeFileSync, rmSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -29,7 +30,7 @@ export default async function (app: FastifyInstance) {
     app.get(B, async r => {
       const c = await ctx(r); return await tx(c.scope, async q => {
         const s = await q.one(`select is_on, every_hours, to_char(at_time, 'HH24:MI') as at, timezone, keep_daily, keep_weekly, keep_monthly, alert, next_run from backup_settings where ${ME}`, v(c.who));
-        return { settings: s || null, google: !!config.google.id, parts: level === 'account' ? Object.keys(PARTS) : [],
+        return { settings: s || null, google: !!config.google.id, parts: level === 'account' ? Object.keys(PARTS) : [], files: level === 'account' ? await filesState(q) : null,
           places: await q.all(`select id, kind, label, error from backup_places where ${ME} order by created_at`, v(c.who)),
           list: await q.all(`select id, kind, status, size, counts, stored, error, tested_at, created_at from backups where ${ME} order by created_at desc limit 100`, v(c.who)),
           restores: await q.all(`select id, backup_id, mode, part, status, result, error, created_at from restores where created_at > now() - interval '1 day' and ${level === 'agency' ? `agency_id = $2 and $1::text is not null and $3::uuid is null` : ME} order by created_at desc limit 20`, v(c.who)),

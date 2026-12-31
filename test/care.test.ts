@@ -99,3 +99,9 @@ test('automations start from tickets and make projects', async () => {
 });
 
 test('another account sees nothing of all this', async () => { for (const t of ['tickets', 'help_articles', 'survey_answers', 'health_scores', 'projects', 'field_jobs', 'time_entries']) { assert.ok((await q(`select 1 from ${t}`)).length, t); eq((await q(`select 1 from ${t}`, [], acc2)).length, 0, t) } });
+
+test('finishing a course asks the survey that waits for it, once', async () => {
+  await good(A.b.post(K + '/surveys', { name: 'After a course', kind: 'CSAT', after: 'course', by: 'Email', wait: 0, low: 2, rest_days: 0, is_on: true }));
+  const [c] = await q(`insert into courses (agency_id, account_id, name, slug) values ($1, $2, 'Paddling', 'paddling') returning id`, [A.id, acc]), [m] = await q(`insert into member_access (agency_id, account_id, contact_id, course_id) values ($1, $2, $3, $4) returning id`, [A.id, acc, ben, c!.id]), n = async () => (await q('select 1 from survey_answers where about = $1', [m!.id])).length;
+  eq(await n(), 0); await q('update member_access set done_at = now() where id = $1', [m!.id]); eq(await n(), 1); await q('update member_access set done_at = now() where id = $1', [m!.id]); eq(await n(), 1);
+});

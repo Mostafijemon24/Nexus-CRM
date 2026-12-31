@@ -8,7 +8,7 @@ import { Transform, type Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { createGunzip, createGzip } from 'node:zlib';
 
-export type Header = { v: 1; level: string; name: string; at: string; type: 'rows' | 'pg_dump'; tables?: Record<string, string[]>; iv: string };
+export type Header = { v: 1; level: string; name: string; at: string; type: 'rows' | 'pg_dump' | 'file'; tables?: Record<string, string[]>; iv: string };
 const MAGIC = 'NXB1\n';
 
 export async function writeFile(path: string, key: Buffer, head: Omit<Header, 'v' | 'iv'>, from: Readable) {
