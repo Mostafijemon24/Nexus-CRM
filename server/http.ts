@@ -1,0 +1,88 @@
+// Shared request plumbing: which agency an address belongs to, who is signed in, and what they may do.
+import type { FastifyRequest, FastifyReply } from 'fastify';
+import { baseHost, config } from './config.ts';
+import { tx, type Q, type Scope } from './db.ts';
+import { sha } from './crypto.ts';
+
+export class Fail extends Error { status: number; field?: string; constructor(status: number, message: string, field?: string) { super(message); this.status = status; this.field = field } }
+export const fail = (status: number, message: string, field?: string): never => { throw new Fail(status, message, field) };
+
+export type Agency = { id: string; name: string; slug: string; custom_domain: string | null; domain_ok: boolean; brand: any; status: string };
+export type Site = { kind: 'platform' } | { kind: 'agency'; agency: Agency };
+export type Me = { id: string; email: string; name: string; is_platform: boolean; lang: string; session: string; step: string };
+export type AccountAccess = { agency: Agency; account: { id: string; name: string; timezone: string; profile: any }; admin: boolean; onlyMine: boolean; me: Me };
+
+export const RESERVED = new Set(['www', 'app', 'api', 'admin', 'mail', 'smtp', 'imap', 'ftp', 'status', 'static', 'cdn', 'assets', 'support', 'help', 'login', 'account', 'billing', 'platform', 'ns1', 'ns2', 'dev', 'test']);
+export const hostOf = (r: FastifyRequest) => String(r.headers.host || '').toLowerCase().replace(/:\d+$/, '').replace(/\.$/, '');
+
+const AG = 'id, name, slug, custom_domain, domain_ok, brand, status';
+export async function findSite(host: string): Promise<Site | null> {
+  if (host === baseHost) return { kind: 'platform' };
+  const slug = host.endsWith('.' + baseHost) ? host.slice(0, -baseHost.length - 1) : null;
+  const agency = await tx({ scope: 'auth' }, q => slug ? q.one<Agency>(`select ${AG} from agencies where slug = $1`, [slug]) : q.one<Agency>(`select ${AG} from agencies where custom_domain = $1 and domain_ok`, [host]));
+  return agency ? { kind: 'agency', agency } : null;
+}
+export const site = async (r: FastifyRequest) => ((r as any).site ??= await findSite(hostOf(r))) as Site || fail(404, 'There is nothing at this address');
+
+export const COOKIE = config.https ? '__Host-nexus' : 'nexus';
+const cookie = (r: FastifyRequest) => (r.headers.cookie || '').split(/;\s*/).find(c => c.startsWith(COOKIE + '='))?.slice(COOKIE.length + 1);
+export const setCookie = (p: FastifyReply, v: string, days = 30) => p.header('set-cookie', `${COOKIE}=${v}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${v ? days * 86400 : 0}${config.https ? '; Secure' : ''}`);
+
+export async function session(r: FastifyRequest): Promise<Me | null> {
+  const t = cookie(r); if (!t) return null;
+  return await tx({ scope: 'auth' }, async q => {
+    const m = await q.one<Me & { old: boolean }>(`select u.id, u.email, u.name, u.is_platform, u.lang, s.id as session, s.step, s.seen_at < now() - interval '5 minutes' as old from sessions s join users u on u.id = s.user_id where s.token_hash = $1 and s.host = $2 and s.expires_at > now()`, [sha(t), hostOf(r)]);
+    if (m?.old) await q.all('update sessions set seen_at = now() where id = $1', [m.session]);
+    return m || null;
+  });
+}
+export const me = async (r: FastifyRequest): Promise<Me> => { const m = await session(r); return m && m.step === 'ok' ? m : fail(401, 'Please log in') };
+
+export async function platform(r: FastifyRequest) {
+  const s = await site(r), m = await me(r);
+  if (s.kind !== 'platform' || !m.is_platform) fail(403, 'You do not have access to this');
+  return { me: m, scope: { scope: 'platform' } as Scope };
+}
+/** role: owner or admin manage the agency. Staff may only list and open the sub-accounts they were added to. */
+export async function agency(r: FastifyRequest, staffToo = false) {
+  const s = await site(r), m = await me(r); if (s.kind !== 'agency') return fail(404, 'There is nothing at this address');
+  if (s.agency.status !== 'Active') fail(403, 'This agency is suspended');
+  const x = await tx({ scope: 'auth' }, q => q.one<{ role: string }>('select role from memberships where user_id = $1 and agency_id = $2 and account_id is null', [m.id, s.agency.id]));
+  if (!x || (x.role === 'staff' && !staffToo)) return fail(403, 'You do not have access to this');
+  return { me: m, agency: s.agency, role: x.role, scope: { scope: 'agency', agency: s.agency.id } as Scope };
+}
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+export const isId = (s: unknown): s is string => typeof s === 'string' && UUID.test(s);
+export const id = (s: unknown) => isId(s) ? s : fail(404, 'Not found');
+
+export async function account(r: FastifyRequest, need: 'any' | 'admin' = 'any') {
+  const s = await site(r), m = await me(r), acc = id((r.params as any).acc); if (s.kind !== 'agency') return fail(404, 'There is nothing at this address');
+  if (s.agency.status !== 'Active') fail(403, 'This agency is suspended');
+  const f = await tx({ scope: 'auth' }, async q => {
+    const a = await q.one('select id, name, timezone, profile, status from accounts where id = $1 and agency_id = $2', [acc, s.agency.id]);
+    return a && { a, ms: await q.all<{ account_id: string | null; role: string; only_assigned: boolean }>('select account_id, role, only_assigned from memberships where user_id = $1 and agency_id = $2 and (account_id is null or account_id = $3)', [m.id, s.agency.id, acc]) };
+  });
+  const top = f?.ms.some((x: any) => !x.account_id && x.role !== 'staff'), own = f?.ms.find((x: any) => x.account_id);
+  if (!f || (!top && !own)) return fail(404, 'Not found'); // the same answer whether it is missing or not yours
+  if (f.a.status !== 'Active' && !top) fail(403, 'This account is suspended');
+  const admin = !!top || own!.role === 'admin'; if (need === 'admin' && !admin) fail(403, 'Only an admin of this account can do this');
+  return { me: m, agency: s.agency, account: f.a, admin, top: !!top, onlyMine: !admin && !!own?.only_assigned, scope: { scope: 'account', agency: s.agency.id, account: acc } as Scope };
+}
+
+export const audit = (q: Q, r: FastifyRequest | null, who: { id?: string; name: string } | null, action: string, item = '', at: { agency?: string; account?: string } = {}) =>
+  q.all('insert into audit_log (agency_id, account_id, user_id, who, action, item, ip) values ($1, $2, $3, $4, $5, $6, $7)', [at.agency || null, at.account || null, who?.id || null, who?.name || 'System', action, item.slice(0, 200), r?.ip || null]);
+
+/** Counts tries for a key and refuses when there were too many. */
+export async function limit(key: string, max: number, minutes: number) {
+  await tx({ scope: 'auth' }, async q => {
+    await q.all('select pg_advisory_xact_lock(hashtext($1))', [key]);
+    const n = (await q.one(`select count(*)::int n from attempts where key = $1 and at > now() - $2 * interval '1 minute'`, [key, minutes])).n;
+    if (n >= max) fail(429, 'Too many tries. Wait a few minutes and try again.');
+    await q.all('insert into attempts (key) values ($1)', [key]);
+  });
+}
+export const text = (v: unknown, name: string, max = 200, min = 1) => { const s = typeof v === 'string' ? v.trim() : ''; if (s.length < min) fail(400, `Enter ${name}`, name); if (s.length > max) fail(400, 'This text is too long', name); return s };
+export const maybe = (v: unknown, name: string, max = 200) => { const s = typeof v === 'string' ? v.trim() : ''; if (s.length > max) fail(400, 'This text is too long', name); return s || null };
+export const email = (v: unknown, name = 'email') => { const s = text(v, name, 254).toLowerCase(); return /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[^\s@<>"',;]{2,}$/.test(s) ? s : fail(400, 'Enter a full email address', name) };
+export const oneOf = <T extends string>(v: unknown, list: readonly T[], name: string): T => list.includes(v as T) ? v as T : fail(400, `Choose ${name}`, name);
+export const zone = (v: unknown) => { try { new Intl.DateTimeFormat('en', { timeZone: String(v) }); return String(v) } catch { return fail(400, 'Choose a time zone', 'timezone') } };

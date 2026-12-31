@@ -1,0 +1,190 @@
+// Makes, sends, tests, restores and clears out copies on three levels. Used by the worker, and by the server before a deletion.
+import { spawn } from 'node:child_process';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { mkdirSync, existsSync } from 'node:fs';
+import { rm, mkdtemp, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { Readable } from 'node:stream';
+import { config } from '../config.ts';
+import { tx, type Q, type Scope } from '../db.ts';
+import { b32, open, seal } from '../crypto.ts';
+import { audit } from '../http.ts';
+import { mail } from '../mail.ts';
+import { gunzipTo, lines, unlock, writeFile } from './file.ts';
+import { place } from './places.ts';
+
+export type Level = 'platform' | 'agency' | 'account';
+export type Who = { level: Level; agency: string | null; account: string | null };
+type Row = { id: string; level: Level; agency_id: string | null; account_id: string | null; name: string; key_enc: string; kind: string; stored: { place: string; label: string; ref?: string; error?: string }[]; created_at: Date };
+
+/** What each part of a sub-account's copy holds. Every new tenant table must be added here; a test fails when one is forgotten. */
+export const PARTS: Record<string, string[]> = { 'Settings': ['custom_fields'], 'Contacts and notes': ['contacts', 'notes'] };
+export const TABLES = Object.values(PARTS).flat();
+
+const DIR = resolve(config.dataDir, 'backups'); mkdirSync(DIR, { recursive: true, mode: 0o700 });
+export const fileOf = (id: string) => join(DIR, id + '.nxb');
+const SYS: Scope = { scope: 'system' }, sys = <T>(f: (q: Q) => Promise<T>) => tx(SYS, f);
+const about = (w: Who) => `backup:${w.level}:${w.agency || ''}:${w.account || ''}`;
+const whoOf = (r: Row): Who => ({ level: r.level, agency: r.agency_id, account: r.account_id });
+export const keyOf = (enc: string, w: Who) => Buffer.from(open(enc, about(w)), 'base64');
+export const keyText = (enc: string, w: Who) => b32(keyOf(enc, w)).replace(/(.{4})(?=.)/g, '$1-');
+const message = (e: unknown) => ((e as any)?.cause?.code ? 'The other side did not answer' : (e as Error).message || 'Unknown problem').slice(0, 300);
+
+/** Every account, agency and the system itself always has a schedule, from the first minute. Times are spread over the night. */
+export async function ensureSettings() {
+  await sys(async q => {
+    const miss: Who[] = [...await q.all(`select 'account' as level, agency_id as agency, id as account from accounts a where not exists (select 1 from backup_settings where account_id = a.id)`), ...await q.all(`select 'agency' as level, id as agency, null as account from agencies a where not exists (select 1 from backup_settings where agency_id = a.id and level = 'agency')`), ...await q.all(`select 'platform' as level, null as agency, null as account where not exists (select 1 from backup_settings where level = 'platform')`)];
+    for (const w of miss) {
+      const at = w.level === 'platform' ? '04:00' : `0${1 + Math.floor(Math.random() * 3)}:${String(Math.floor(Math.random() * 60)).padStart(2, '0')}`, z = w.account ? (await q.one('select timezone from accounts where id = $1', [w.account]))?.timezone : 'UTC';
+      await q.all(`insert into backup_settings (level, agency_id, account_id, at_time, timezone, key_enc, next_run) values ($1, $2, $3, $4::time, $5, $6, ${NEXT('$4::time', '$5', "'24 hours'")}) on conflict do nothing`, [w.level, w.agency, w.account, at, z || 'UTC', seal(randomBytes(32).toString('base64'), about(w))]);
+    }
+  });
+}
+/** The next planned moment after now, in the account's own time zone. */
+export const NEXT = (at: string, zone: string, step: string) => `(select min(t) at time zone ${zone} from generate_series(date_trunc('day', now() at time zone ${zone}) - interval '1 day' + ${at}, date_trunc('day', now() at time zone ${zone}) + interval '2 days' + ${at}, interval ${step}) t where t at time zone ${zone} > now())`;
+export async function planDue() {
+  await sys(async q => {
+    for (const s of await q.all(`select * from backup_settings where is_on and next_run <= now() order by next_run limit 200 for update skip locked`)) {
+      await queue(q, { level: s.level, agency: s.agency_id, account: s.account_id }, 'Daily');
+      await q.all(`update backup_settings set next_run = ${NEXT('at_time', 'timezone', `'${Number(s.every_hours)} hours'`)} where id = $1`, [s.id]);
+    }
+  });
+}
+export async function queue(q: Q, w: Who, kind: string) {
+  const s = await q.one('select key_enc from backup_settings where level = $1 and agency_id is not distinct from $2 and account_id is not distinct from $3', [w.level, w.agency, w.account]); if (!s) throw new Error('Backups are being prepared. Try again in a minute.');
+  const busy = await q.one(`select id from backups where level = $1 and agency_id is not distinct from $2 and account_id is not distinct from $3 and status in ('Waiting', 'Running') and kind = $4`, [w.level, w.agency, w.account, kind]); if (busy) return busy.id as string;
+  const name = w.account ? (await q.one('select name from accounts where id = $1', [w.account]))?.name : w.agency ? (await q.one('select name from agencies where id = $1', [w.agency]))?.name : 'Whole system';
+  return (await q.one('insert into backups (level, agency_id, account_id, name, key_enc, kind) values ($1, $2, $3, $4, $5, $6) returning id', [w.level, w.agency, w.account, name || '', s.key_enc, kind]))!.id as string;
+}
+
+async function* accountRows(q: Q, cols: Record<string, string[]>, counts: Record<string, number>) {
+  yield JSON.stringify({ t: 'account', r: await q.one('select name, profile, timezone from accounts where id = app_account()') }) + '\n';
+  for (const t of TABLES) { let last = '00000000-0000-0000-0000-000000000000'; counts[t] = 0; for (;;) { const rows = await q.all(`select row_to_json(x)::text as j, x.id from (select ${cols[t]!.map(c => `"${c}"`).join(', ')} from ${t} where id > $1 order by id limit 2000) x`, [last]); if (!rows.length) break; counts[t]! += rows.length; last = rows.at(-1)!.id; yield rows.map(r => `{"t":"${t}","r":${r.j}}`).join('\n') + '\n' } }
+}
+async function* agencyRows(q: Q, counts: Record<string, number>) {
+  yield JSON.stringify({ t: 'agency', r: await q.one('select name, slug, custom_domain, brand from agencies where id = app_agency()') }) + '\n';
+  const p = await q.all('select u.email, u.name, m.role, m.account_id, m.only_assigned from memberships m join users u on u.id = m.user_id'), a = await q.all('select id, name, status, timezone, profile from accounts'); counts.people = p.length; counts.accounts = a.length;
+  for (const r of p) yield JSON.stringify({ t: 'person', r }) + '\n'; for (const r of a) yield JSON.stringify({ t: 'sub-account', r }) + '\n';
+}
+const columns = async (q: Q) => { const o: Record<string, string[]> = {}; for (const r of await q.all(`select table_name t, column_name c from information_schema.columns where table_schema = 'public' and table_name = any($1) and is_generated = 'NEVER' order by ordinal_position`, [TABLES])) (o[r.t] ||= []).push(r.c); return o };
+
+const pgEnv = (url: string) => { const u = new URL(url); return { PATH: process.env.PATH, PGHOST: u.searchParams.get('host') || u.hostname, PGPORT: u.port || '5432', PGUSER: decodeURIComponent(u.username), PGPASSWORD: decodeURIComponent(u.password), PGDATABASE: u.pathname.slice(1) } };
+/** pg_dump, as a stream that fails when the program fails. Without this a broken dump could look like a short, good one. */
+async function* dump() {
+  if (!config.adminUrl) throw new Error('DATABASE_ADMIN_URL is not set');
+  const p = spawn('pg_dump', ['-Fc', '-Z0', '--no-password'], { env: pgEnv(config.adminUrl) as any, stdio: ['ignore', 'pipe', 'pipe'] }); let err = ''; p.stderr.on('data', d => { err = (err + d).slice(-500) });
+  const end = new Promise<number | null>((ok, no) => { p.on('close', ok); p.on('error', no) }); end.catch(() => {});
+  try { for await (const b of p.stdout) yield b; const code = await end; if (code !== 0) throw new Error('The database could not be copied: ' + err.trim()) } finally { p.kill() }
+}
+
+export async function runBackup(id: string) {
+  const b = await sys(q => q.one<Row>(`update backups set status = 'Running' where id = $1 and status = 'Waiting' returning *`, [id])); if (!b) return;
+  const w = whoOf(b), key = keyOf(b.key_enc, w), path = fileOf(id), counts: Record<string, number> = {}, at = new Date().toISOString();
+  try {
+    const f = b.level === 'platform' ? await writeFile(path, key, { level: b.level, name: b.name, at, type: 'pg_dump' }, Readable.from(dump()))
+      : b.level === 'agency' ? await tx({ scope: 'agency', agency: b.agency_id! }, q => writeFile(path, key, { level: b.level, name: b.name, at, type: 'rows' }, Readable.from(agencyRows(q, counts))), true)
+      : await tx({ scope: 'account', agency: b.agency_id!, account: b.account_id! }, async q => { const c = await columns(q); return await writeFile(path, key, { level: b.level, name: b.name, at, type: 'rows', tables: c }, Readable.from(accountRows(q, c, counts))) }, true);
+    const tmp = path + '.check'; try { await unlock(path, key, tmp) } finally { await rm(tmp, { force: true }) }
+    const stored = [{ place: 'server', label: 'This server' }, ...await send(b, path, f.size)], lost = stored.filter(x => 'error' in x && x.error);
+    await sys(q => q.all(`update backups set status = 'Completed', size = $2, sha256 = $3, counts = $4, stored = $5, error = $6, finished_at = now() where id = $1`, [id, f.size, f.sha256, counts, JSON.stringify(stored), lost.length ? lost.map(x => `${x.label}: ${(x as any).error}`).join('. ') : null]));
+    if (lost.length) await alert(b, `The copy is safe on the server, but it could not be sent to: ${lost.map(x => `${x.label} (${(x as any).error})`).join(', ')}.`);
+  } catch (e) {
+    await rm(path, { force: true }); await sys(q => q.all(`update backups set status = 'Failed', error = $2, finished_at = now() where id = $1`, [id, message(e)])); await alert(b, `The backup did not work: ${message(e)}.`); return;
+  }
+  await prune(w).catch(e => console.error('old copies not cleared:', message(e)));
+}
+/** A copy goes to the owner's own places and to the level above: a sub-account's also to its agency, an agency's also to the platform owner. */
+const placesFor = (q: Q, w: Who) => q.all(`select * from backup_places where (level = $1 and agency_id is not distinct from $2 and account_id is not distinct from $3) or ($1 = 'account' and level = 'agency' and agency_id = $2) or ($1 = 'agency' and level = 'platform') order by created_at`, [w.level, w.agency, w.account]);
+export const openPlace = (p: any) => place(p.kind, JSON.parse(open(p.config_enc, 'place:' + p.id)), c => sys(async q => { await q.all('update backup_places set config_enc = $2 where id = $1', [p.id, seal(JSON.stringify(c), 'place:' + p.id)]) }));
+async function send(b: Row, path: string, size: number) {
+  const out: any[] = [], safe = b.name.normalize('NFKD').replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'copy', name = `nexus-backups/${b.level}/${safe}-${b.created_at.toISOString().slice(0, 16).replace(':', '')}-${b.id.slice(0, 8)}.nxb`;
+  for (const p of await sys(q => placesFor(q, whoOf(b)))) {
+    let error: string | null = null; for (let i = 0; i < 3; i++) { try { out.push({ place: p.id, label: p.label, ref: await openPlace(p).put(name, path, size) }); error = null; break } catch (e) { error = message(e); if (i < 2) await new Promise(r => setTimeout(r, config.test ? 10 : 5000 * (i + 1))) } }
+    if (error) out.push({ place: p.id, label: p.label, error }); await sys(q => q.all('update backup_places set error = $2 where id = $1', [p.id, error]));
+  }
+  return out;
+}
+async function alert(b: Row, textLine: string) {
+  const to = await sys(async q => (await q.one('select alert from backup_settings where level = $1 and agency_id is not distinct from $2 and account_id is not distinct from $3', [b.level, b.agency_id, b.account_id]))?.alert === false ? [] : b.level === 'platform' ? await q.all('select email from users where is_platform') : await q.all(`select distinct u.email from memberships m join users u on u.id = m.user_id where m.agency_id = $1 and ((m.account_id is null and m.role = 'owner') or (m.account_id = $2 and m.role = 'admin'))`, [b.agency_id, b.account_id]));
+  for (const t of to) await mail(t.email, `Backup needs you: ${b.name}`, textLine + '\n\nOpen Backups in your CRM to see it.');
+}
+
+/** Finds the file: first on this server, then in each cloud it was sent to. */
+async function fetchCopy(b: Row, dir: string) {
+  if (existsSync(fileOf(b.id))) return fileOf(b.id);
+  let last = 'This copy is no longer on the server or in a connected place'; for (const s of b.stored.filter(x => x.ref)) { const p = await sys(q => q.one('select * from backup_places where id = $1', [s.place])); if (p) try { const to = join(dir, 'copy.nxb'); await openPlace(p).get(s.ref!, to); return to } catch (e) { last = message(e) } } throw new Error(last);
+}
+const newId = (old: string, salt: string) => { const h = createHash('sha256').update(salt + old).digest(); h[6] = (h[6]! & 15) | 64; h[8] = (h[8]! & 63) | 128; return h.toString('hex', 0, 16).replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5') };
+
+export async function runRestore(id: string) {
+  const j = await sys(q => q.one(`update restores set status = 'Running' where id = $1 and status = 'Waiting' returning *`, [id])); if (!j) return;
+  const dir = await mkdtemp(join(tmpdir(), 'nexus-restore-'));
+  try {
+    const b = await sys(q => q.one<Row>('select * from backups where id = $1', [j.backup_id])); if (!b) throw new Error('This copy was removed');
+    const plain = join(dir, 'plain.gz'), head = await unlock(await fetchCopy(b, dir), keyOf(b.key_enc, whoOf(b)), plain); let result: any = {};
+    if (j.mode === 'test') { result = head.type === 'pg_dump' ? await testDump(plain, dir) : await testRows(plain); await sys(q => q.all('update backups set tested_at = now() where id = $1', [b.id])) }
+    else { if (b.level !== 'platform' && j.mode !== 'copy' && await sys(q => q.one(b.level === 'account' ? 'select 1 from accounts where id = $1' : 'select 1 from agencies where id = $1', [b.account_id || b.agency_id]))) await backupNow(whoOf(b), 'Before restore');
+    if (b.level === 'agency') result = await restoreAgency(b, plain, j.who);
+    else if (b.level === 'account') result = await restoreAccount(b, plain, head.tables || {}, j.mode, j.part, j.who);
+    else throw new Error('The whole system is restored on the server with scripts/restore-system.sh') }
+    await sys(q => q.all(`update restores set status = 'Completed', result = $2, finished_at = now() where id = $1`, [id, result]));
+  } catch (e) { await sys(q => q.all(`update restores set status = 'Failed', error = $2, finished_at = now() where id = $1`, [id, message(e)])) }
+  finally { await rm(dir, { recursive: true, force: true }) }
+}
+async function testRows(plain: string) { const c: Record<string, number> = {}; for await (const l of lines(plain)) { const t = JSON.parse(l).t; c[t] = (c[t] || 0) + 1 } return c }
+async function testDump(plain: string, dir: string) { const f = join(dir, 'db.dump'); await gunzipTo(plain, f); const n = await new Promise<number>((ok, no) => { const p = spawn('pg_restore', ['--list', f], { stdio: ['ignore', 'pipe', 'ignore'] }); let o = ''; p.stdout.on('data', d => { o += d }); p.on('error', no); p.on('close', c => c === 0 ? ok((o.match(/ TABLE DATA /g) || []).length) : no(new Error('The database copy does not open'))) }); return { tables: n, size: (await stat(f)).size } }
+
+/** Brand and name only. People are never given access again by a restore: that stays a decision somebody makes. */
+async function restoreAgency(b: Row, plain: string, who: string) {
+  let a: any; for await (const l of lines(plain)) { const x = JSON.parse(l); if (x.t === 'agency') { a = x.r; break } } if (!a) throw new Error('This copy has no agency settings');
+  await tx({ scope: 'agency', agency: b.agency_id! }, async q => { await q.all('update agencies set name = $2, brand = $3 where id = $1', [b.agency_id, a.name, a.brand]); await audit(q, null, { name: who }, 'Restored a backup', b.created_at.toISOString().slice(0, 16), { agency: b.agency_id! }) }); return { agency: 1 };
+}
+async function restoreAccount(b: Row, plain: string, saved: Record<string, string[]>, mode: string, part: string | null, who: string) {
+  const gone = !(await sys(q => q.one('select 1 from accounts where id = $1 and agency_id = $2', [b.account_id, b.agency_id]))); if (gone) mode = 'copy';
+  let target = b.account_id!, first: any; for await (const l of lines(plain)) { first = JSON.parse(l); break } if (first?.t !== 'account') throw new Error('This copy is not complete');
+  if (mode === 'copy') { target = randomUUID(); part = null }
+  const tables = part ? PARTS[part] || [] : TABLES, counts: Record<string, number> = {}, remap = (x: string | null) => x && mode === 'copy' ? newId(x, target) : x;
+  const scope: Scope = { scope: 'account', agency: b.agency_id!, account: target };
+  await tx(scope, async q => {
+    if (mode === 'copy') { await q.all(`select set_config('app.scope', 'agency', true)`); await q.all('insert into accounts (id, agency_id, name, timezone, profile) values ($1, $2, $3, $4, $5)', [target, b.agency_id, gone ? first.r.name : `${first.r.name} (copy ${b.created_at.toISOString().slice(0, 10)})`.slice(0, 80), first.r.timezone, first.r.profile]); await q.all(`select set_config('app.scope', 'account', true)`) }
+    else await q.all('select 1 from accounts where id = $1 for update', [target]);
+    if (mode === 'replace') { for (const t of [...tables].reverse()) await q.all(`delete from ${t}`); if (tables.includes('custom_fields')) await q.all('update accounts set name = $2, timezone = $3, profile = $4 where id = $1', [target, first.r.name, first.r.timezone, first.r.profile]) }
+    const team = new Set((await q.all('select user_id from memberships')).map(x => x.user_id)), now = await columns(q); let table = '', batch: any[] = [];
+    const flush = async () => {
+      if (!batch.length) return; const cols = now[table]!.filter(c => saved[table]?.includes(c)), list = cols.map(c => `"${c}"`).join(', '), skipOrphans = table === 'notes' ? ' where exists (select 1 from contacts c where c.id = r.contact_id)' : '', data = JSON.stringify(batch);
+      let n = (await q.all(`insert into ${table} (${list}) select ${list} from jsonb_populate_recordset(null::${table}, $1::jsonb) r${skipOrphans} on conflict do nothing returning id`, [data])).length;
+      if (table === 'contacts' && mode === 'missing') n += (await q.all(`update contacts c set deleted_at = null from jsonb_populate_recordset(null::contacts, $1::jsonb) r where r.id = c.id and c.deleted_at is not null and r.deleted_at is null returning c.id`, [data])).length;
+      counts[table] = (counts[table] || 0) + n; batch = [];
+    };
+    for await (const l of lines(plain)) {
+      const { t, r } = JSON.parse(l); if (!tables.includes(t)) continue; if (t !== table || batch.length >= 1000) { await flush(); table = t }
+      r.agency_id = b.agency_id; r.account_id = target; r.id = remap(r.id); if (r.contact_id) r.contact_id = remap(r.contact_id); for (const k of ['owner_id', 'user_id']) if (r[k] && !team.has(r[k])) r[k] = null; batch.push(r);
+    }
+    await flush(); await audit(q, null, { name: who }, 'Restored a backup', b.created_at.toISOString().slice(0, 16).replace('T', ' '), { agency: b.agency_id!, account: target });
+  });
+  return { ...counts, account: target, made: mode === 'copy' };
+}
+
+/** Keeps one copy a day, a week and a month as set, everything from the last 24 hours, and other copies for 30 days. */
+export function toDrop(list: { id: string; kind: string; status: string; created_at: Date }[], k: { d: number; w: number; m: number }, now = Date.now()) {
+  const keep = new Set<string>(), day = 86400_000, good = list.filter(x => x.status === 'Completed').sort((a, b) => +b.created_at - +a.created_at); if (good[0]) keep.add(good[0].id); // the newest good copy always stays
+  const slot = (n: number, of: (d: Date) => string) => { const seen = new Set<string>(); for (const x of good.filter(x => x.kind === 'Daily')) { const s = of(x.created_at); if (seen.has(s)) continue; if (seen.size >= n) break; seen.add(s); keep.add(x.id) } };
+  slot(k.d, d => d.toISOString().slice(0, 10)); slot(k.w, d => String(Math.floor((+d / day + 3) / 7))); slot(k.m, d => d.toISOString().slice(0, 7));
+  for (const x of list) { const age = now - +x.created_at; if (age < day || (x.kind !== 'Daily' && age < 30 * day) || (x.status === 'Failed' && age < 14 * day) || /Waiting|Running/.test(x.status)) keep.add(x.id) }
+  return list.filter(x => !keep.has(x.id)).map(x => x.id);
+}
+export async function prune(w: Who) {
+  const [s, list] = await sys(async q => [await q.one('select * from backup_settings where level = $1 and agency_id is not distinct from $2 and account_id is not distinct from $3', [w.level, w.agency, w.account]), await q.all<Row & { status: string }>('select * from backups where level = $1 and agency_id is not distinct from $2 and account_id is not distinct from $3', [w.level, w.agency, w.account])] as const); if (!s) return;
+  const drop = new Set(toDrop(list, { d: s.keep_daily, w: s.keep_weekly, m: s.keep_monthly })); for (const b of list) if (drop.has(b.id)) await dropCopy(b);
+}
+async function dropCopy(b: Row) {
+  for (const s of b.stored.filter(x => x.ref)) { const p = await sys(q => q.one('select * from backup_places where id = $1', [s.place])); if (p) await openPlace(p).del(s.ref!) }
+  await rm(fileOf(b.id), { force: true }); await sys(q => q.all('delete from backups where id = $1', [b.id]));
+}
+/** Copies of accounts and agencies that were deleted more than 30 days ago. */
+export async function pruneDeleted() { for (const b of await sys(q => q.all<Row>(`select * from backups b where created_at < now() - interval '30 days' and ((level = 'account' and not exists (select 1 from accounts where id = b.account_id)) or (level = 'agency' and not exists (select 1 from agencies where id = b.agency_id))) limit 500`))) await dropCopy(b).catch(e => console.error('old copy not cleared:', message(e))) }
+/** Once a month the newest copy of everything is opened and checked, without anybody asking. */
+export async function planTests() { await sys(q => q.all(`insert into restores (backup_id, level, agency_id, account_id, mode, who) select b.id, b.level, b.agency_id, b.account_id, 'test', 'System' from (select distinct on (level, agency_id, account_id) * from backups where status = 'Completed' order by level, agency_id, account_id, created_at desc) b where not exists (select 1 from backups t where t.level = b.level and t.agency_id is not distinct from b.agency_id and t.account_id is not distinct from b.account_id and t.tested_at > now() - interval '30 days') and not exists (select 1 from restores r where r.backup_id = b.id and r.mode = 'test' and r.created_at > now() - interval '2 days')`)) }
+/** Used before something is deleted: makes a copy right now and refuses to go on when that fails. */
+export async function backupNow(w: Who, kind = 'By hand') { await ensureSettings(); const id = await sys(q => queue(q, w, kind)); await runBackup(id); let b: any; for (let i = 0; i < 600; i++) { b = await sys(q => q.one('select status, error from backups where id = $1', [id])); if (b?.status !== 'Running') break; await new Promise(r => setTimeout(r, 1000)) } if (b?.status !== 'Completed') throw new Error(b?.error || 'The backup did not work'); return id }

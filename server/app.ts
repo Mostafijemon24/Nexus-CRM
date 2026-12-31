@@ -1,0 +1,40 @@
+import Fastify from 'fastify';
+import files from '@fastify/static';
+import { fileURLToPath } from 'node:url';
+import { config } from './config.ts';
+import { tx } from './db.ts';
+import { sha, same } from './crypto.ts';
+import { Fail, findSite, site } from './http.ts';
+import auth from './routes/auth.ts';
+import people from './routes/people.ts';
+import tenants from './routes/tenants.ts';
+import contacts from './routes/contacts.ts';
+import backup from './routes/backup.ts';
+
+const WEB = fileURLToPath(new URL('../web/', import.meta.url));
+const CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
+
+export async function build() {
+  // The proxy in front (Caddy) is the only one that can reach this port, so its X-Forwarded-For is trusted when TRUST_PROXY=on.
+  const app = Fastify({ trustProxy: process.env.TRUST_PROXY === 'on', bodyLimit: 1024 * 1024, logger: config.test ? false : { level: 'info', redact: ['req.headers.cookie'], serializers: { req: (r: any) => ({ method: r.method, url: r.url.split('?')[0], host: r.host }) } } });
+  app.addHook('onRequest', async (r, p) => {
+    p.header('content-security-policy', CSP).header('x-content-type-options', 'nosniff').header('referrer-policy', 'no-referrer').header('x-frame-options', 'DENY').header('permissions-policy', 'camera=(), geolocation=()');
+    if (config.https) p.header('strict-transport-security', 'max-age=31536000');
+    if (!r.url.startsWith('/api/')) return; p.header('cache-control', 'no-store');
+    // Other subdomains count as the "same site" for cookies, so every change must come from exactly this address.
+    if (r.method !== 'GET' && r.method !== 'HEAD') { let from = ''; try { from = new URL(String(r.headers.origin)).host } catch {} if (from !== String(r.headers.host).toLowerCase() || r.headers['x-nexus'] !== '1') throw new Fail(403, 'This request was blocked') }
+    await site(r);
+  });
+  app.setErrorHandler((e: any, r, p) => {
+    if (e instanceof Fail) return p.status(e.status).send({ error: e.message, field: e.field });
+    if (e.code === '23505') return p.status(409).send({ error: 'This already exists' }); if (e.statusCode === 413) return p.status(413).send({ error: 'This file is too large' }); if (e.statusCode && e.statusCode < 500) return p.status(e.statusCode).send({ error: 'This request is not complete' });
+    r.log.error(e); if (config.test) console.error(e); return p.status(500).send({ error: 'Something went wrong on the server. Try again.' });
+  });
+  app.setNotFoundHandler((r, p) => p.status(404).send({ error: 'Not found' }));
+  app.get('/healthz', async () => { await tx({ scope: 'auth' }, q => q.one('select 1')); return { ok: true } });
+  // Caddy asks here before it gets a certificate for an address, so nobody can make it request certificates for random names.
+  app.get('/internal/domain', async (r, p) => { const q = r.query as any; if (!config.internalKey || !same(sha(String(q.key || '')), sha(config.internalKey))) return p.status(403).send(); return p.status(await findSite(String(q.domain || '').toLowerCase()) ? 200 : 404).send() });
+  for (const x of [auth, people, tenants, contacts, backup]) await app.register(x);
+  await app.register(files, { root: WEB, cacheControl: false, setHeaders: (res, path) => { res.header('cache-control', path.includes('/fonts/') ? 'public, max-age=31536000, immutable' : 'no-cache') } });
+  return app;
+}

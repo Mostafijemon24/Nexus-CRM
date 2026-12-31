@@ -1,0 +1,54 @@
+# Install on a VPS
+
+You need a VPS with Ubuntu 24.04, at least 2 GB of memory, and a domain. Nothing else may use ports 80 and 443 on that server.
+
+1. **DNS.** Where you bought the domain, add two A records that point to the IP address of the VPS. For `crm.yourcompany.com` they are named `crm` and `*.crm`. The second one gives every agency its own address.
+2. **Docker.** Log in to the server and install it:
+   ```bash
+   curl -fsSL https://get.docker.com | sh
+   ```
+3. **Files.** Copy the ZIP to the server, unpack it and open the folder:
+   ```bash
+   unzip nexus-crm.zip && cd nexus-crm
+   ```
+4. **Start.** This makes all passwords and starts everything. The end shows your address and your setup code.
+   ```bash
+   ./install.sh crm.yourcompany.com
+   ```
+5. **First login.** Open the address, type the setup code and make your own login.
+6. **Keep `.env` safe.** Copy the file `.env` to a place outside the server. Do the same with the recovery key: Backups, Safety, Show recovery key. Without these two a backup is of no use.
+
+## Email (recommended)
+
+Invitations, password resets and backup warnings need it. Fill in `SMTP_URL` and `MAIL_FROM` in `.env`, then run `docker compose up -d`. Without it, the CRM shows you each link so that you can send it yourself.
+
+## Google Drive for backups
+
+1. In [Google Cloud Console](https://console.cloud.google.com), make a project and turn on **Google Drive API**.
+2. Set up the consent screen with only the scope `drive.file`, and publish the app. In test mode Google ends the connection after 7 days.
+3. Make an **OAuth client ID** of the type *Web application* with this redirect address: `https://crm.yourcompany.com/oauth/google`
+4. Put the ID and the secret in `.env` as `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, then run `docker compose up -d`.
+5. In the CRM: Backups, Where it is kept, Google Drive, Connect.
+
+## Update
+
+Replace the files with the new version, keep `.env`, and run:
+
+```bash
+docker compose up -d --build
+```
+
+## Put the whole system back
+
+Download the copy (`.nxb`) from your cloud to the server. On a new server, first install with your **old** `.env` in the folder. Then:
+
+```bash
+./scripts/restore-system.sh copy.nxb
+```
+
+It asks for the recovery key. The present database is kept as `nexus_old`. One agency or one sub-account is restored inside the CRM, without the server.
+
+## Good to know
+
+- Certificates come from Let's Encrypt, which gives at most 50 new ones per domain each week. Do not add more than about 45 new agencies in one week.
+- See what happens: `docker compose ps` and `docker compose logs -f app worker`

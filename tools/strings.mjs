@@ -1,0 +1,12 @@
+// Lists every English text of the product that has no translation in one language: node tools/strings.mjs web/js/lang/bn.js
+// It reads quoted text and text between tags in web/js, and the messages the server sends.
+import { readFileSync, readdirSync } from 'node:fs';
+const root = new URL('../', import.meta.url), read = f => readFileSync(new URL(f, root), 'utf8');
+export function strings() {
+  const out = new Set(), add = s => { s = s.replace(/\\u2019/g, '’').replace(/\\'/g, "'").trim(); if (/^[A-Z0-9(]/.test(s) && /[a-z]{2}/.test(s) && !/[{}<>=;$_]|\\|^[A-Z][a-z]+[A-Z]|^(GET|POST|Tab|Esc|Enter|Escape|UTC|Bearer|Opera|Edge?|Mac OS X)$|fromEntries|^No action|^Nexus (test|backups)$|^String\(|prefers-color/.test(s)) out.add(s.replace(/\d[\d.,:]*\d|\d/g, '#')) };
+  for (const f of readdirSync(new URL('web/js/', root)).filter(f => f.endsWith('.js') && !/icons|i18n/.test(f))) { const t = read('web/js/' + f).replace(/^\s*\/\/.*$/gm, ''); for (const m of t.matchAll(/'((?:[^'\\\n]|\\.)*)'/g)) add(m[1]); for (const m of t.matchAll(/>([^<>`{}$]+)(?=[<$])/g)) add(m[1]); for (const m of t.matchAll(/="([A-Z][^"<>$]*)"/g)) add(m[1]); for (const m of t.matchAll(/`([A-Z][^`$<]*)`/g)) add(m[1]) }
+  for (const f of [...readdirSync(new URL('server/routes/', root)).map(x => 'routes/' + x), 'http.ts', 'app.ts', 'backup/engine.ts', 'backup/places.ts', 'backup/file.ts', 'worker.ts']) { const t = read('server/' + f).replace(/^\s*\/\/.*$/gm, ''); for (const m of t.matchAll(/'((?:[^'\\\n]|\\.)*)'/g)) if (/\s|^(Active|Suspended|Waiting|Running|Completed|Failed|Daily|Import)$/.test(m[1])) add(m[1]) }
+  return [...out].sort();
+}
+export const load = f => { const w = {}; new Function('I18N', readFileSync(f, 'utf8'))(w); return Object.values(w)[0] };
+if (process.argv[2]) { const d = load(process.argv[2]); for (const s of strings()) if (!(s in d)) console.log(s) }

@@ -1,0 +1,20 @@
+// All settings come from environment variables. See .env.example for what each one means.
+const need = (k: string) => { const v = process.env[k]; if (!v) throw new Error(`${k} is not set. Copy .env.example to .env and fill it in.`); return v };
+const test = process.env.NODE_ENV === 'test';
+export const config = {
+  test,
+  port: Number(process.env.PORT || 3000),
+  baseDomain: need('BASE_DOMAIN').toLowerCase(), // crm.example.com, or localhost:3000 while developing
+  https: process.env.HTTPS !== 'off',
+  adminUrl: process.env.DATABASE_ADMIN_URL || '', // owner of the tables: migrations and whole-system backup only
+  appUrl: need('DATABASE_URL'), // role nexus_app, always behind row level security
+  masterKey: need('MASTER_KEY'),
+  internalKey: process.env.INTERNAL_KEY || '',
+  dataDir: process.env.DATA_DIR || './data',
+  smtp: process.env.SMTP_URL || '', mailFrom: process.env.MAIL_FROM || '',
+  google: { id: process.env.GOOGLE_CLIENT_ID || '', secret: process.env.GOOGLE_CLIENT_SECRET || '' },
+  // Only the automated tests may point these at a fake server.
+  googleApi: (test && process.env.TEST_GOOGLE) || '', s3Api: (test && process.env.TEST_S3) || '',
+};
+export const baseHost = config.baseDomain.split(':')[0];
+export const urlFor = (host: string) => { const port = config.baseDomain.split(':')[1]; return `${config.https ? 'https' : 'http'}://${host}${port ? ':' + port : ''}` };

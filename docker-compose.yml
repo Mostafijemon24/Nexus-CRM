@@ -1,0 +1,50 @@
+name: nexus-crm
+x-app: &app
+  build: .
+  image: nexus-crm:local
+  restart: unless-stopped
+  environment: &env
+    BASE_DOMAIN: ${BASE_DOMAIN:?Run ./install.sh first}
+    DATABASE_URL: postgres://nexus_app:${DB_APP_PASSWORD}@db:5432/nexus
+    DATABASE_ADMIN_URL: postgres://nexus_owner:${DB_OWNER_PASSWORD}@db:5432/nexus
+    MASTER_KEY: ${MASTER_KEY}
+    SETUP_CODE: ${SETUP_CODE}
+    INTERNAL_KEY: ${INTERNAL_KEY}
+    SMTP_URL: ${SMTP_URL:-}
+    MAIL_FROM: ${MAIL_FROM:-}
+    GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+    GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+    TRUST_PROXY: "on"
+  volumes: [data:/data]
+  logging: &log { driver: json-file, options: { max-size: 10m, max-file: "5" } }
+services:
+  db:
+    image: postgres:17-trixie
+    restart: unless-stopped
+    environment: { POSTGRES_USER: nexus_owner, POSTGRES_PASSWORD: "${DB_OWNER_PASSWORD}", POSTGRES_DB: nexus }
+    volumes: [db:/var/lib/postgresql/data]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U nexus_owner -d nexus"], interval: 5s, timeout: 5s, retries: 20 }
+    logging: *log
+  migrate:
+    <<: *app
+    restart: "no"
+    command: ["node", "server/migrate.ts"]
+    depends_on: { db: { condition: service_healthy } }
+  app:
+    <<: *app
+    depends_on: { migrate: { condition: service_completed_successfully } }
+    healthcheck: { test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"], interval: 10s, timeout: 5s, retries: 10 }
+  worker:
+    <<: *app
+    command: ["node", "server/worker.ts"]
+    depends_on: { migrate: { condition: service_completed_successfully } }
+  # The only part the internet can reach. It gets a free certificate for every agency address by itself.
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment: { INTERNAL_KEY: "${INTERNAL_KEY}" }
+    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "caddy:/data"]
+    depends_on: { app: { condition: service_healthy } }
+    logging: *log
+volumes: { db: {}, data: {}, caddy: {} }

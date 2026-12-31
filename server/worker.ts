@@ -1,0 +1,26 @@
+// The background program: plans, makes and tests backups. Run exactly one; a second one waits until the first stops.
+import pg from 'pg';
+import { config } from './config.ts';
+import { tx, pool } from './db.ts';
+import { ensureSettings, planDue, planTests, pruneDeleted, runBackup, runRestore } from './backup/engine.ts';
+
+let on = true; const busy = new Set<Promise<void>>(), SYS = { scope: 'system' } as const;
+const wait = (ms: number) => new Promise(r => setTimeout(r, ms)), safe = async (n: string, f: () => Promise<unknown>) => { try { await f() } catch (e) { console.error(n + ':', (e as Error).message) } };
+export async function tick() {
+  await safe('settings', ensureSettings); await safe('plan', planDue);
+  while (busy.size < 3) {
+    const j = await tx(SYS, q => q.one(`(select id, 'b' as k, created_at from backups where status = 'Waiting' order by created_at limit 1) union all (select id, 'r', created_at from restores where status = 'Waiting' order by created_at limit 1) order by created_at limit 1`)); if (!j) break;
+    const p = safe('job', () => j.k === 'b' ? runBackup(j.id) : runRestore(j.id)).then(() => { busy.delete(p) }); busy.add(p); await wait(150);
+  }
+}
+export const idle = () => Promise.all(busy);
+async function main() {
+  const lock = new pg.Client({ connectionString: config.appUrl }); await lock.connect(); lock.on('error', () => process.exit(1)); await lock.query('select pg_advisory_lock(7423)');
+  // Work that was cut off by a restart is marked as failed, so nobody believes it finished.
+  await tx(SYS, async q => { for (const t of ['backups', 'restores']) await q.all(`update ${t} set status = 'Failed', error = 'The server stopped while this was running', finished_at = now() where status = 'Running'`) });
+  for (const s of ['SIGTERM', 'SIGINT'] as const) process.on(s, () => { on = false });
+  console.log('worker ready'); let hour = 0;
+  while (on) { await safe('tick', tick); if (Date.now() - hour > 3600_000) { hour = Date.now(); await safe('clean', pruneDeleted); await safe('tests', planTests); await safe('attempts', () => tx({ scope: 'auth' }, async q => { await q.all(`delete from attempts where at < now() - interval '1 day'`); await q.all('delete from sessions where expires_at < now()'); await q.all(`delete from links where expires_at < now() - interval '7 days'`) })) } await wait(3000) }
+  await idle(); await lock.end(); await pool.end();
+}
+if (process.argv[1]?.endsWith('worker.ts')) await main();

@@ -1,0 +1,110 @@
+import type { FastifyInstance } from 'fastify';
+import { tx, type Q } from '../db.ts';
+import { account, audit, email, fail, id, isId, maybe, text } from '../http.ts';
+import { csvCell, parseCsv } from '../csv.ts';
+
+type Field = { key: string; label: string; type: string; options: string[] };
+const fields = (q: Q) => q.all<Field>('select key, label, type, options from custom_fields order by position, created_at');
+const tags = (v: unknown) => [...new Set((Array.isArray(v) ? v : String(v ?? '').split(/[,;]/)).map(x => String(x).trim().slice(0, 40)).filter(Boolean))].slice(0, 50);
+const day = (s: string) => /^\d{4}-\d\d-\d\d$/.test(s) && !isNaN(Date.parse(s));
+/** Turns what was typed into the type of the field. Returns undefined when it does not fit. */
+const cast = (f: Field, v: unknown) => { const s = String(v ?? '').trim(); if (f.type === 'toggle') return v === true || /^(true|yes|1|on)$/i.test(s); if (!s) return null; if (f.type === 'number') { const n = Number(s.replace(/,/g, '')); return Number.isFinite(n) ? n : undefined } if (f.type === 'date') return day(s) ? s : undefined; if (f.type === 'select') return f.options.find(o => o.toLowerCase() === s.toLowerCase()); return s.slice(0, 2000) };
+const custom = (fs: Field[], b: any) => { const o: any = {}; for (const f of fs) if (b && f.key in b) { const v = cast(f, b[f.key]); if (v === undefined) fail(400, 'This does not fit the field', f.key); if (v !== null) o[f.key] = v } return o };
+const SORT: Record<string, string> = { new: 'c.created_at desc, c.id', name: 'lower(c.name), c.id', updated: 'c.updated_at desc, c.id' };
+const MINE = '($1::uuid is null or c.owner_id = $1)';
+
+export default async function (app: FastifyInstance) {
+  const B = '/api/accounts/:acc/contacts';
+  const owner = async (q: Q, v: unknown) => { if (!v) return null; if (!isId(v) || !(await q.one('select 1 from memberships where user_id = $1', [v]))) fail(400, 'Choose somebody from the team', 'owner_id'); return v as string };
+  const read = async (q: Q, b: any) => ({ name: text(b?.name, 'name', 160), email: b.email ? email(b.email) : null, phone: maybe(b.phone, 'phone', 40), company: maybe(b.company, 'company', 160), source: maybe(b.source, 'source', 80), tags: tags(b.tags), custom: custom(await fields(q), b.custom) });
+  const filter = (r: any, mine: string | null) => {
+    const v: unknown[] = [mine], w = [MINE, r.query.deleted ? 'c.deleted_at is not null' : 'c.deleted_at is null'], add = (sql: string, x: unknown) => { v.push(x); w.push(sql.replace('?', '$' + v.length)) };
+    for (const t of String(r.query.q || '').toLowerCase().slice(0, 100).split(/\s+/).filter(Boolean).slice(0, 5)) add('c.search like ?', `%${t.replace(/[\\%_]/g, '\\$&')}%`);
+    if (r.query.tag) add('c.tags @> array[?]', String(r.query.tag)); if (r.query.owner && isId(r.query.owner)) add('c.owner_id = ?', r.query.owner); return { v, w: w.join(' and ') };
+  };
+
+  app.get('/api/accounts/:acc/dashboard', async r => {
+    const c = await account(r), mine = c.onlyMine ? c.me.id : null, totp = await tx({ scope: 'auth' }, q => q.one('select totp_on from user_secrets where user_id = $1', [c.me.id]));
+    return await tx(c.scope, async q => ({
+      ...await q.one(`select count(*)::int total, (count(*) filter (where created_at > now() - interval '7 days'))::int week, (count(*) filter (where owner_id is null))::int free, (count(*) filter (where owner_id = $2))::int mine from contacts c where deleted_at is null and ${MINE}`, [mine, c.me.id]),
+      days: await q.all(`select to_char(d, 'YYYY-MM-DD') d, coalesce(n, 0)::int n from generate_series((now() at time zone $2)::date - 29, (now() at time zone $2)::date, interval '1 day') d left join (select (created_at at time zone $2)::date t, count(*) n from contacts c where deleted_at is null and ${MINE} and created_at > now() - interval '32 days' group by 1) x on x.t = d::date order by 1`, [mine, c.account.timezone]),
+      newest: await q.all(`select id, name, created_at from contacts c where deleted_at is null and ${MINE} order by created_at desc limit 6`, [mine]), totp: !!totp?.totp_on,
+      ...(c.admin ? { team: (await q.one('select count(*)::int n from memberships')).n, profile: !!(c.account.profile.phone || c.account.profile.email), places: (await q.one(`select count(*)::int n from backup_places where level = 'account'`)).n, backup: (await q.one(`select max(created_at) t from backups where status = 'Completed' and level = 'account'`)).t } : {}),
+    }));
+  });
+  app.get(B, async r => {
+    const c = await account(r), p = r.query as any, f = filter(r, c.onlyMine ? c.me.id : null), page = Math.min(Math.max(parseInt(p.page) || 1, 1), 2000);
+    return await tx(c.scope, async q => ({
+      total: (await q.one(`select count(*)::int n from contacts c where ${f.w}`, f.v)).n, page,
+      rows: await q.all(`select c.id, c.name, c.email, c.phone, c.company, c.source, c.tags, c.created_at, c.deleted_at, u.name as owner from contacts c left join users u on u.id = c.owner_id where ${f.w} order by ${SORT[p.sort] || SORT.new} limit 50 offset ${(page - 1) * 50}`, f.v),
+      tags: (await q.all('select distinct unnest(tags) t from contacts where deleted_at is null order by 1 limit 200')).map(x => x.t),
+      people: await q.all('select distinct u.id, u.name from users u join memberships m on m.user_id = u.id order by u.name'),
+    }));
+  });
+  app.get(B + '/export', async (r, reply) => {
+    const c = await account(r, 'admin'), f = filter(r, null);
+    const csv = await tx(c.scope, async q => { const fs = await fields(q), rows = await q.all(`select c.*, u.name as owner from contacts c left join users u on u.id = c.owner_id where ${f.w} order by c.created_at limit 200000`, f.v); await audit(q, r, c.me, 'Exported contacts', String(rows.length), { agency: c.agency.id, account: c.account.id }); return [['Name', 'Email', 'Phone', 'Company', 'Source', 'Tags', 'Owner', ...fs.map(x => x.label)], ...rows.map(x => [x.name, x.email, x.phone, x.company, x.source, x.tags, x.owner, ...fs.map(y => x.custom[y.key])])].map(x => x.map(csvCell).join(',')).join('\r\n') });
+    return reply.type('text/csv; charset=utf-8').header('content-disposition', 'attachment; filename="contacts.csv"').send('\uFEFF' + csv);
+  });
+  app.get(B + '/:id', async r => {
+    const c = await account(r), mine = c.onlyMine ? c.me.id : null; return await tx(c.scope, async q => {
+      const x = await q.one(`select c.id, c.name, c.email, c.phone, c.company, c.source, c.tags, c.custom, c.owner_id, c.created_at, c.updated_at, c.deleted_at, u.name as owner from contacts c left join users u on u.id = c.owner_id where ${MINE} and c.id = $2`, [mine, id((r.params as any).id)]); if (!x) return fail(404, 'Not found');
+      return { ...x, fields: await fields(q), people: await q.all('select distinct u.id, u.name from users u join memberships m on m.user_id = u.id order by u.name'), notes: await q.all('select n.id, n.body, n.created_at, u.name as who from notes n left join users u on u.id = n.user_id where n.contact_id = $1 order by n.created_at desc limit 200', [x.id]) };
+    });
+  });
+  app.post(B, async r => {
+    const c = await account(r), b = r.body as any; return await tx(c.scope, async q => {
+      const x = await read(q, b), o = c.onlyMine ? c.me.id : await owner(q, b.owner_id);
+      if (!b.force) { const d = await q.one(`select c.id, c.name from contacts c where ${MINE} and deleted_at is null and ((email is not null and lower(email) = $2) or (length($3) > 6 and regexp_replace(phone, '\\D', '', 'g') = $3)) limit 1`, [c.onlyMine ? c.me.id : null, x.email, (x.phone || '').replace(/\D/g, '')]); if (d) return { duplicate: d } }
+      return await q.one('insert into contacts (agency_id, account_id, name, email, phone, company, source, tags, custom, owner_id) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning id', [c.agency.id, c.account.id, x.name, x.email, x.phone, x.company, x.source, x.tags, x.custom, o]);
+    });
+  });
+  app.put(B + '/:id', async r => {
+    const c = await account(r), b = r.body as any; await tx(c.scope, async q => {
+      const x = await read(q, b), o = await owner(q, b.owner_id);
+      if (!(await q.one(`update contacts c set name = $3, email = $4, phone = $5, company = $6, source = $7, tags = $8, custom = $9, owner_id = case when $1::uuid is null then $10 else owner_id end, updated_at = now() where ${MINE} and c.id = $2 returning id`, [c.onlyMine ? c.me.id : null, id((r.params as any).id), x.name, x.email, x.phone, x.company, x.source, x.tags, x.custom, o]))) fail(404, 'Not found');
+    }); return {};
+  });
+  // Deleting moves contacts to Restore. Only an admin can remove them for good.
+  app.post(B + '/bulk', async r => {
+    const c = await account(r), b = r.body as any, ids = (Array.isArray(b?.ids) ? b.ids : []).filter(isId).slice(0, 1000), mine = c.onlyMine ? c.me.id : null; if (!ids.length) fail(400, 'Choose at least one contact');
+    const n = await tx(c.scope, async q => {
+      const run = async (sql: string, x: unknown[] = []) => (await q.all(`${sql} where ${MINE} and c.id = any($2) returning c.id`, [mine, ids, ...x])).length, log = (a: string, k: number) => audit(q, r, c.me, a, String(k), { agency: c.agency.id, account: c.account.id });
+      if (b.do === 'delete') { const k = await run('update contacts c set deleted_at = now()'); await log('Deleted contacts', k); return k }
+      if (b.do === 'restore') { const k = await run('update contacts c set deleted_at = null'); await log('Restored contacts', k); return k }
+      if (b.do === 'tag') return await run('update contacts c set tags = array(select distinct unnest(tags || $3::text[])), updated_at = now()', [tags(b.tags)]);
+      if (b.do === 'purge') { if (!c.admin) fail(403, 'Only an admin of this account can do this'); const k = (await q.all('delete from contacts where id = any($1) and deleted_at is not null returning id', [ids])).length; await log('Deleted contacts for good', k); return k }
+      return fail(400, 'Unknown action');
+    }); return { n };
+  });
+  app.post(B + '/:id/notes', async r => {
+    const c = await account(r), body = text((r.body as any)?.body, 'a note', 5000); return await tx(c.scope, async q => { const x = await q.one(`select c.id from contacts c where ${MINE} and c.id = $2`, [c.onlyMine ? c.me.id : null, id((r.params as any).id)]); if (!x) return fail(404, 'Not found'); return await q.one('insert into notes (agency_id, account_id, contact_id, user_id, body) values ($1, $2, $3, $4, $5) returning id', [c.agency.id, c.account.id, x.id, c.me.id, body]) });
+  });
+  app.delete(B + '/:id/notes/:note', async r => { const c = await account(r); await tx(c.scope, q => q.all(`delete from notes n using contacts c where c.id = n.contact_id and ${MINE} and n.contact_id = $2 and n.id = $3 and (n.user_id = $4 or $5)`, [c.onlyMine ? c.me.id : null, id((r.params as any).id), id((r.params as any).note), c.me.id, c.admin])); return {} });
+
+  /** CSV import. First call without `map` to see the columns, then with it. */
+  app.post(B + '/import', { bodyLimit: 15 * 1024 * 1024 }, async r => {
+    const c = await account(r, 'admin'), b = r.body as any, rows = parseCsv(String(b?.csv || '')), headRow = rows.shift() || []; if (!rows.length) fail(400, 'This file has no rows', 'csv'); if (rows.length > 50000) fail(400, 'Import up to 50,000 rows at a time', 'csv');
+    return await tx(c.scope, async q => {
+      const fs = await fields(q), known = ['name', 'first', 'last', 'email', 'phone', 'company', 'source', 'tags', ...fs.map(f => 'c.' + f.key)];
+      if (!b.map) { const alias: [RegExp, string][] = [[/^(full.?)?name$|^contact$/i, 'name'], [/first/i, 'first'], [/last|surname/i, 'last'], [/e-?mail/i, 'email'], [/phone|mobile|tel/i, 'phone'], [/company|business|organi/i, 'company'], [/source/i, 'source'], [/tag/i, 'tags']]; return { columns: headRow, sample: rows.slice(0, 3), total: rows.length, guess: headRow.map(h => fs.find(f => f.label.toLowerCase() === h.trim().toLowerCase()) ? 'c.' + fs.find(f => f.label.toLowerCase() === h.trim().toLowerCase())!.key : alias.find(([x]) => x.test(h.trim()))?.[1] || ''), fields: fs } }
+      const map: string[] = headRow.map((_, i) => known.includes(b.map[i]) ? b.map[i] : ''), extra = tags(b.tags), good: any[] = [], bad: { row: number; why: string }[] = [], seen = new Set<string>(); let twice = 0;
+      rows.forEach((row, i) => {
+        const g = (k: string) => { const j = map.indexOf(k); return j < 0 ? '' : (row[j] || '').trim() }, mail = g('email').toLowerCase(), phone = g('phone').slice(0, 40), digits = phone.replace(/\D/g, ''), name = (g('name') || [g('first'), g('last')].filter(Boolean).join(' ') || mail || phone).slice(0, 160);
+        if (!name) return void bad.push({ row: i + 2, why: 'No name, email or phone' }); if (mail && !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]{2,}$/.test(mail)) return void bad.push({ row: i + 2, why: 'This email address is not complete' });
+        const keys = [mail && 'e' + mail, digits.length > 6 && 'p' + digits].filter(Boolean) as string[]; if (keys.some(k => seen.has(k))) return void twice++; keys.forEach(k => seen.add(k));
+        const cu: any = {}; for (const f of fs) { const v = map.includes('c.' + f.key) ? cast(f, g('c.' + f.key)) : null; if (v !== null && v !== undefined) cu[f.key] = v }
+        good.push({ name, email: mail || null, phone: phone || null, digits: digits.length > 6 ? digits : null, company: g('company').slice(0, 160) || null, source: g('source').slice(0, 80) || 'Import', tags: [...new Set([...tags(g('tags')), ...extra])], custom: cu });
+      });
+      const from = `from jsonb_to_recordset($1::jsonb) as n(name text, email text, phone text, digits text, company text, source text, tags text[], custom jsonb)`, hit = `exists (select 1 from contacts c where c.account_id = app_account() and lower(c.email) = n.email) or exists (select 1 from contacts c where c.account_id = app_account() and regexp_replace(c.phone, '\\D', '', 'g') = n.digits)`;
+      let added = 0, updated = 0;
+      for (let i = 0; i < good.length; i += 2000) {
+        const part = JSON.stringify(good.slice(i, i + 2000));
+        if (b.update) updated += (await q.all(`with n as (select * ${from}), m as (select distinct on (c.id) c.id, n.* from n join contacts c on c.account_id = app_account() and (lower(c.email) = n.email or regexp_replace(c.phone, '\\D', '', 'g') = n.digits)) update contacts c set email = coalesce(c.email, m.email), phone = coalesce(c.phone, m.phone), company = coalesce(m.company, c.company), tags = array(select distinct unnest(c.tags || m.tags)), custom = c.custom || m.custom, updated_at = now() from m where c.id = m.id returning c.id`, [part])).length;
+        added += (await q.all(`insert into contacts (agency_id, account_id, name, email, phone, company, source, tags, custom) select app_agency(), app_account(), n.name, n.email, n.phone, n.company, n.source, n.tags, n.custom ${from} where not (${hit}) returning id`, [part])).length;
+      }
+      await audit(q, r, c.me, 'Imported contacts', String(added), { agency: c.agency.id, account: c.account.id });
+      return { added, updated, skipped: good.length + twice - added - updated, bad: bad.slice(0, 100), badTotal: bad.length };
+    });
+  });
+}

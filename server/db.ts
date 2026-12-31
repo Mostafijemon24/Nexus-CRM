@@ -1,0 +1,28 @@
+import pg from 'pg';
+import { config } from './config.ts';
+
+pg.types.setTypeParser(20, Number); // bigint
+export const pool = new pg.Pool({ connectionString: config.appUrl, max: 20 });
+pool.on('error', e => console.error('database connection lost:', e.message));
+
+export type Scope =
+  | { scope: 'auth' | 'platform' | 'system' }
+  | { scope: 'agency'; agency: string }
+  | { scope: 'account'; agency: string; account: string };
+export type Q = { all: <T = any>(sql: string, v?: unknown[]) => Promise<T[]>; one: <T = any>(sql: string, v?: unknown[]) => Promise<T | undefined>; raw: pg.PoolClient };
+
+/** The only way to reach the database. Every transaction says whose data it is about, and PostgreSQL enforces it. */
+export async function tx<T>(s: Scope, fn: (q: Q) => Promise<T>, snapshot = false): Promise<T> {
+  const c = await pool.connect(); let broken: Error | undefined;
+  try {
+    await c.query(snapshot ? 'begin isolation level repeatable read' : 'begin');
+    await c.query(`select set_config('app.scope', $1, true), set_config('app.agency', $2, true), set_config('app.account', $3, true)`, [s.scope, 'agency' in s ? s.agency : '', 'account' in s ? s.account : '']);
+    const all = async (sql: string, v?: unknown[]) => (await c.query(sql, v)).rows as any[];
+    const r = await fn({ all, one: async (sql, v) => (await all(sql, v))[0], raw: c });
+    await c.query('commit');
+    return r;
+  } catch (e) {
+    await c.query('rollback').catch(x => { broken = x });
+    throw e;
+  } finally { c.release(broken) }
+}

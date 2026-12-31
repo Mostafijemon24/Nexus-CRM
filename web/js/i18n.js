@@ -1,0 +1,15 @@
+// Languages. Screens are written in English and translated after they are drawn, so every screen, dialog and message is covered.
+// Keys: the exact English text, numbers written as # and people or business names as @. One file per language in js/lang.
+const LANGS={en:['English','English'],bn:['বাংলা','Bangla'],hi:['हिन्दी','Hindi'],es:['Español','Spanish'],de:['Deutsch','German'],ar:['العربية','Arabic'],fr:['Français','French'],pt:['Português','Portuguese'],ur:['اردو','Urdu'],id:['Bahasa Indonesia','Indonesian'],zh:['简体中文','Chinese']},RTL=['ar','ur'],I18N={};
+const NUM=/\d[\d.,:]*\d|\d/g,SKIP='[data-no-tr],[data-bn],script,style,textarea',ATTR=['placeholder','aria-label','title','data-tip'];
+const keyOf=t=>{const n=[];return[t.replace(NUM,x=>(n.push(x),'#')),n]};
+const MISS=new Map();let missOn=false; // missOn is a tool for translators: it lists text that has no translation yet
+// Exact text first. Messages made of several sentences are translated one sentence at a time.
+const tr=t=>{const s=t.trim();if(!/\p{L}/u.test(s))return t;const[k,n]=keyOf(s);if(!/\p{L}/u.test(k))return t;if(missOn){if(!MISS.has(k))MISS.set(k,ST.route);return t}const v=I18N[ST.lang]?.[k];if(!v){const p=s.split(/(?<=[.!?:]) (?=\p{Lu})/u);return p.length>1?t.replace(s,()=>p.map(tr).join(' ')):t}let i=0;return t.replace(s,()=>v.replace(/#/g,()=>n[i++]??''))};
+const trNode=n=>{if(n.nodeType===3){if(!n.parentElement||n.parentElement.closest(SKIP)||n._t===n.data)return;let v=tr(n.data);if(RTL.includes(ST.lang)&&!v.includes('\u2066'))v=v.replace(/\+?\(?\d{3}\)?[ -]\d{3}-\d{4}/g,'\u2066$&\u2069');if(v!==n.data)n.data=v;n._t=n.data}else if(n.nodeType===1){if(n.closest(SKIP)&&!n.matches('textarea'))return;for(const a of ATTR){const v=n.getAttribute(a);if(v&&n['_'+a]!==v){const w=tr(v);if(w!==v)n.setAttribute(a,w);n['_'+a]=w}}for(const c of n.childNodes)if(n.localName!=='textarea')trNode(c)}};
+const trOn=()=>ST.lang!=='en'||missOn;
+new MutationObserver(l=>{if(!trOn())return;for(const m of l)if(m.type==='childList')m.addedNodes.forEach(trNode);else trNode(m.target)}).observe(document.body,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:ATTR});
+const langDir=()=>{const d=document.documentElement;d.lang=ST.lang;d.dir=RTL.includes(ST.lang)?'rtl':'ltr'};
+const langLoad=k=>k==='en'||I18N[k]?Promise.resolve():new Promise((r,j)=>{const s=document.createElement('script');s.src=`/js/lang/${k}.js`;s.onload=r;s.onerror=j;document.head.append(s)});
+const setLang=k=>langLoad(k).then(()=>{ST.lang=k;store.set('lang',k);langDir();if(ST.boot?.me)api('PUT','/api/me',{lang:k}).catch(()=>{});render(true)},()=>{ST.lang='en';langDir();render(true);toast('This language could not be loaded')});
+Object.assign(ACT,{setlang:k=>{popClose();setLang(k)},lang:()=>pop(EL?.isConnected?EL:$('.topbar'),`<div data-no-tr style="max-height:60vh;overflow:auto">${Object.entries(LANGS).map(([k,[n,e]])=>`<button class="mi ${k===ST.lang?'on':''}" data-act="setlang:${k}" lang="${k}"><span class="grow">${n}</span><span class="muted sm">${e}</span></button>`).join('')}</div>`)});
