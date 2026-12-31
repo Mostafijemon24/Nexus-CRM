@@ -43,7 +43,7 @@ const h = (r: IncomingMessage, k: string) => { const v = r.headers[k]; return Ar
 export const shared = (ip: string) => from.has(ip) || cf.has(ip) || INSIDE.has(ip);
 
 /** Which neighbours may say whom they pass on. on: only machines in our own network (Caddy beside us). A list: exactly those. */
-let was = '', listed = nets([]); const door = (ip: string) => { const t = String(process.env.TRUST_PROXY || '').trim(); if (/^on$/i.test(t)) return INSIDE.has(ip); if (t !== was) { was = t; listed = nets(/^off$/i.test(t) ? [] : t.split(/[\s,]+/)) } return listed.has(ip) };
+let was = '', listed = nets([]); const door = (ip: string) => { const t = String(process.env.TRUST_PROXY || '').trim(); if (/^(on|\d+)$/i.test(t)) return INSIDE.has(ip); if (t !== was) { was = t; listed = nets(/^off$/i.test(t) ? [] : t.split(/[\s,]+/)) } return listed.has(ip) };
 /** The address of the visitor. x-forwarded-for: only its last entry was written by our own front door, everything before it was sent by the visitor. */
 export function whoIs(r: IncomingMessage, trust = door): string {
   let ip = tidyIp(r.socket?.remoteAddress) || '0.0.0.0'; if (trust(ip)) ip = tidyIp(h(r, 'x-forwarded-for').split(',').pop()) || ip;

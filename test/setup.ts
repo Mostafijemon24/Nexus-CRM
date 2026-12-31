@@ -21,7 +21,7 @@ export function browser(host: string) {
   let cookie = ''; const addr = `10.0.${ip >> 8}.${ip++ & 255}`;
   const go = async (method: string, url: string, body?: unknown, headers: Record<string, string> = {}) => {
     const r = await server.inject({ method: method as any, url, remoteAddress: addr, headers: { host, origin: 'https://' + host, 'x-nexus': '1', cookie, ...headers }, ...(body === undefined ? {} : { payload: body as any }) });
-    const s = r.headers['set-cookie']; if (s) cookie = String(s).split(';')[0]!; let json: any; try { json = r.json() } catch {} return { status: r.statusCode, json, raw: r };
+    const s = ([] as string[]).concat(r.headers['set-cookie'] || []).find(x => /^(__Host-)?nexus(-member)?=/.test(x)); if (s) cookie = s.split(';')[0]!; let json: any; try { json = r.json() } catch {} return { status: r.statusCode, json, raw: r };
   };
   return { get: (u: string) => go('GET', u), post: (u: string, b: unknown = {}, h?: any) => go('POST', u, b, h), put: (u: string, b: unknown) => go('PUT', u, b), del: (u: string, b?: unknown) => go('DELETE', u, b), get cookie() { return cookie }, set cookie(v) { cookie = v } };
 }

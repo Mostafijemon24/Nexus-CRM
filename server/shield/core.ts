@@ -140,7 +140,7 @@ export const sweep = (ms = Date.now()) => { for (const x of slow) { const raw = 
 
 export function shieldFirst(app: FastifyInstance) {
   // Nothing may hold a connection for ever: no lock, no forgotten work. How long one question may take is set in tx(): 10 seconds for visitors, 2 minutes for people who are logged in, no end for work of the program itself.
-  pool.options.options = '-c jit=off -c lock_timeout=15000 -c idle_in_transaction_session_timeout=120000'; pool.options.connectionTimeoutMillis = 15_000;
+  pool.options.options += ' -c lock_timeout=15000 -c idle_in_transaction_session_timeout=120000'; pool.options.connectionTimeoutMillis = 15_000;
   const s = app.server; s.headersTimeout = 20_000; s.requestTimeout = 0; s.keepAliveTimeout = 75_000; s.maxHeadersCount = 100; s.maxConnections = 10_000; s.maxRequestsPerSocket = 0;
   const per = new Map<string, number>(); s.on('connection', c => { const ip = netOf(String(c.remoteAddress || '').replace(/^::ffff:/, '')); if (!active() || shared(ip)) return; const n = (per.get(ip) || 0) + 1; if (n > RULES.sockets) return void c.destroy(); per.set(ip, n); c.on('close', () => { const m = (per.get(ip) || 1) - 1; if (m) per.set(ip, m); else per.delete(ip) }) });
 
