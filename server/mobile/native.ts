@@ -3,7 +3,7 @@ import { createPrivateKey, type KeyObject } from 'node:crypto';
 import http2 from 'node:http2';
 import { config } from '../config.ts';
 import { tx } from '../db.ts';
-import { open, sha } from '../crypto.ts';
+import { open, rsaKey, sha } from '../crypto.ts';
 import { fail } from '../http.ts';
 import { OutError, out, why } from '../out.ts';
 import { jwt, type Sent } from './webpush.ts';
@@ -16,7 +16,7 @@ export const about = (agency: string, kind: string) => `push:${agency}:${kind}`;
 export function readFcm(v: unknown): Fcm {
   let j: any; try { j = JSON.parse(String(v || '')) } catch { return fail(400, 'This is not the JSON file of a service account', 'file') }
   if (j?.type !== 'service_account' || !/^[a-z][a-z0-9-]{4,40}$/.test(j.project_id) || !/^[^\s@]{1,100}@[a-z0-9-]+\.iam\.gserviceaccount\.com$/.test(j.client_email)) return fail(400, 'This is not the JSON file of a service account', 'file');
-  try { if (createPrivateKey(j.private_key).asymmetricKeyType !== 'rsa') throw 0 } catch { return fail(400, 'The key in this file cannot be read', 'file') } return { project: j.project_id, email: j.client_email, key: j.private_key, file: JSON.stringify(j) };
+  try { rsaKey(j.private_key) } catch { return fail(400, 'The key in this file cannot be read', 'file') } return { project: j.project_id, email: j.client_email, key: j.private_key, file: JSON.stringify(j) };
 }
 export function readApns(b: any): Apns {
   const team = String(b?.team || '').trim().toUpperCase(), keyId = String(b?.key_id || '').trim().toUpperCase(), key = String(b?.key || '').trim(); if (!/^[A-Z0-9]{10}$/.test(team)) fail(400, 'The team ID has 10 letters and numbers', 'team'); if (!/^[A-Z0-9]{10}$/.test(keyId)) fail(400, 'The key ID has 10 letters and numbers', 'key_id');
