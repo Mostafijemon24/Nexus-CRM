@@ -7,6 +7,7 @@ import { homeOf, merge, values, type At, type Home } from '../fill.ts';
 import { deliver } from '../flows.ts';
 import { clean, personFor } from '../talk.ts';
 import { t } from '../words.ts';
+import type { By } from '../meta/touch.ts';
 import { acc, cleanDoc, cur, currencyOf, day, saveInvoice, sendInvoice, tell, type Doc } from './money.ts';
 
 export const BLOCKS = ['Heading', 'Text', 'Picture', 'Logo', 'Line', 'Price table', 'Signature', 'Initials', 'Date', 'Text field', 'Tick box', 'Payment'] as const;
@@ -31,13 +32,13 @@ export async function savePaper(q: Q, at: At, b: any, user: string | null) {
   return id;
 }
 /** Tells one person that there is something to sign. */
-async function invite(q: Q, at: At, h: Home, d: any, s: any, by: 'Email' | 'SMS', user: string | null) {
+async function invite(q: Q, at: At, h: Home, d: any, s: any, by: By, user: string | null, o: { note?: string } = {}) {
   const w = (x: string) => t(h.lang, x), link = `${h.base}/d/${s.code}`, head = `${w('Please sign')}: ${d.name}`, body = [`${w('Hello')} ${s.name},`, '', w('Here is a document for you to read and sign.'), '', d.name, ...(d.ends_on ? [`${w('Valid until')}: ${day(d.ends_on, h.lang)}`] : []), '', link, '', h.name].join('\n');
-  if (by === 'SMS') { if (!s.contact_id) return 'Text messages need a contact with a phone number'; const why = await tell(q, at, s.contact_id, 'SMS', { key: '', subject: '', text: `${h.name}: ${head}. ${link}`, user }); if (why) return why }
+  if (by !== 'Email') { if (!s.contact_id) return by === 'SMS' ? 'Text messages need a contact with a phone number' : 'This needs a contact. Choose the person from your contacts.'; const sms = `${h.name}: ${head}. ${link}`, x: Parameters<typeof tell>[4] = { key: `sign:${s.id}:${Date.now()}`, use: 'document', vars: { what: d.name, link, first_name: String(s.name).split(/\s+/)[0]! }, subject: `${head} (${h.name})`, text: by === 'SMS' ? sms : body, sms, user, auto: user ? null : 'Documents' }, why = await tell(q, at, s.contact_id, by, x); if (why) return why; if (x.note) o.note = x.note }
   else { if (!s.email) return 'Every person who signs needs an email address'; if (s.contact_id) { const why = await tell(q, at, s.contact_id, 'Email', { key: `sign:${s.id}:${Date.now()}`, subject: `${head} (${h.name})`, text: body, user, auto: user ? null : 'Documents' }); if (why) return why } else await deliver(q, at, 'mail', `sign:${s.id}:${Date.now()}`, { to: s.email, from: h.name, reply: h.profile.email || undefined, subject: `${head} (${h.name})`, text: body }) }
   await q.all(`update signers set status = case when status = 'Waiting' then 'Sent' else status end where id = $1`, [s.id]); return null;
 }
-export async function sendPaper(q: Q, at: At, id: string, o: { by: 'Email' | 'SMS' | 'Link'; user: string | null; who: string }) {
+export async function sendPaper(q: Q, at: At, id: string, o: { by: By | 'Link'; user: string | null; who: string; note?: string }) {
   const d = await q.one('select *, ends_on::text as ends_on from documents where id = $1 for update', [id]) || fail(404, 'Not found'), h = await homeOf(q, at); if (d.template) fail(409, 'This is a template. Make a document from it first.'); if (!['Draft', 'Sent', 'Viewed'].includes(d.status)) fail(409, 'This document is finished'); let l = await signersOf(q, id);
   if (!l.length) fail(400, 'Add at least one person who signs', 'signers'); if (d.status === 'Draft') {
     for (const s of l) if (!(d.body as Block[]).some(b => b.who === s.n && b.t === 'Signature')) fail(400, 'Everybody who signs needs a place for the signature', 'body');
@@ -45,7 +46,7 @@ export async function sendPaper(q: Q, at: At, id: string, o: { by: 'Email' | 'SM
     // From here on the words are fixed. The fingerprint shows later that nobody changed them.
     await q.all(`update documents set body = $2, contact_id = $3, sha = $4, status = 'Sent', sent_at = now() where id = $1`, [id, JSON.stringify(d.body), contact, print(d, l)]); await note(q, id, 'Sent', o.who);
   }
-  if (o.by !== 'Link') { const open = l.filter(s => ['Waiting', 'Sent', 'Viewed'].includes(s.status)); for (const s of d.ordered ? open.slice(0, 1) : open) { const why = await invite(q, at, h, d, s, o.by, o.user); if (why) fail(409, why) } } return (await signersOf(q, id)).map(s => ({ name: s.name, link: `${h.base}/d/${s.code}` }));
+  if (o.by !== 'Link') { const open = l.filter(s => ['Waiting', 'Sent', 'Viewed'].includes(s.status)); for (const s of d.ordered ? open.slice(0, 1) : open) { const why = await invite(q, at, h, d, s, o.by, o.user, o); if (why) fail(409, why) } } return (await signersOf(q, id)).map(s => ({ name: s.name, link: `${h.base}/d/${s.code}` }));
 }
 export const whole = async (q: Q, d: any) => { const l = await signersOf(q, d.id); return !!d.sha && print(d, l) === d.sha };
 const PNG = /^data:image\/png;base64,[A-Za-z0-9+/=]{50,200000}$/;
