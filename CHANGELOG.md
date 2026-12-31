@@ -2,6 +2,23 @@
 
 The newest version stands at the top. The screen Updates of the platform shows this file.
 
+## 0.9 (2026-12-31)
+- Every person, business and agency has a profile of its own: photo, signature, hours, days off, look of the program, business card, public page. The agency decides what clients may change.
+- Calls: hold, transfer, three people, pause of the recording, number pools, numbers for each source, moving a number to Twilio, detection of answering machines.
+- Telnyx, Plivo and Vonage beside Twilio.
+- AI from OpenAI, Google, Mistral, DeepSeek, Groq, OpenRouter or an own server beside Claude. Videos with AI, and a small studio to cut and join films.
+- AI agents on WhatsApp calls, with a sound service on the own server.
+- Video meetings, webinars and live lessons on an own video server, with recording and transcript.
+- QuickBooks and Xero, Shopify and WooCommerce, expenses with receipts.
+- Card readers of Stripe and Square, Tap to Pay in the phone app.
+- A program for Windows, Mac and Linux.
+- WordPress hosting on the own server.
+- Campaigns at LinkedIn, TikTok and Microsoft, Performance Max and Display at Google, results sent back to the networks, directories.
+- Privacy requests, protection for health data, calling rules of the USA, passkeys and single sign-on.
+- PDF files made by the server, iCloud and other calendars, login with Google in the portal.
+
+**Before you update from 0.8:** read "Updating" in INSTALL.md. The update builds one more container (`pdf`).
+
 ## 0.8 (2026-12-31)
 - WhatsApp through the official platform of Meta: connected in one window or with an own Meta app, business profile, opening hours, quality and limits, QR codes and links.
 - WhatsApp templates and WhatsApp forms with live preview, sent to Meta for approval from here.

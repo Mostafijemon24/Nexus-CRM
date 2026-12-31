@@ -1,6 +1,6 @@
 # Install on a VPS
 
-You need a VPS with Ubuntu 24.04, at least 2 GB of memory, and a domain. Nothing else may use ports 80 and 443 on that server.
+You need a VPS with Ubuntu 24.04, at least 4 GB of memory (more for recording video meetings or hosting WordPress websites), and a domain. Nothing else may use ports 80 and 443 on that server.
 
 1. **DNS.** Where you bought the domain, add two A records that point to the IP address of the VPS. For `crm.yourcompany.com` they are named `crm` and `*.crm`. The second one gives every agency its own address.
 2. **Docker.** Log in to the server and install it:
@@ -91,6 +91,19 @@ Nothing to install on the server: open the CRM on the phone and add it to the ho
 
 `./install.sh video` starts an own video server for meetings and webinars, `./install.sh video recording` also the recorder. Address, ports and size of the server: [docs/VIDEO.md](docs/VIDEO.md).
 
+## Extra parts, switched on when you need them
+
+The CRM runs without them. Each one has its own guide.
+
+| What | How | Guide |
+|---|---|---|
+| Video meetings and live lessons | `./install.sh video` | [docs/VIDEO.md](docs/VIDEO.md) |
+| AI agents on WhatsApp calls | `./install.sh voice <IP of the server>` | [docs/VOICE.md](docs/VOICE.md) |
+| WordPress hosting | `./scripts/wordpress-hosting.sh on` | [docs/WORDPRESS.md](docs/WORDPRESS.md) |
+| Program for Windows, Mac and Linux | built at GitHub | [docs/DESKTOP.md](docs/DESKTOP.md) |
+
+Telnyx, Plivo and Vonage: [docs/CARRIERS.md](docs/CARRIERS.md). QuickBooks, Xero and shops: [docs/BOOKS.md](docs/BOOKS.md). Health data and calling rules: [docs/LAW.md](docs/LAW.md).
+
 ## Media storage
 
 `MEDIA_QUOTA_MB` in `.env` is the room for each account (2048 without an entry), `MEDIA_FILE_MB` the largest single file (200). Look at the free disk space before you raise them, then run `docker compose up -d`.
@@ -99,13 +112,15 @@ Nothing to install on the server: open the CRM on the phone and add it to the ho
 
 Invoices, documents, tickets, certificates and reports become PDF files in the container `pdf`. It starts with the rest, has no way to the internet or to the database, and may use 700 MB of memory, only while a file is made. The first build loads a browser and fonts for all languages and takes some minutes. To do without it, write `PDF_URL=` in `.env`, run `docker compose up -d` and `docker compose stop pdf`: the pages can still be printed from the browser.
 
-## Update
+## Updating
 
 Replace the files with the new version, keep `.env`, and run:
 
 ```bash
 docker compose up -d --build
 ```
+
+Make a backup of the whole system first. From 0.8 to 0.9 a new container (`pdf`) is built, so it takes longer and needs a few GB of free space.
 
 ## Put the whole system back
 

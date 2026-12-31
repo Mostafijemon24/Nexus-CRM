@@ -2,7 +2,7 @@
 
 An all-in-one CRM for agencies and their clients. It runs on your own server, under your own name.
 
-**What works today (steps 1 to 8)**
+**What works today (steps 1 to 9)**
 
 - Three levels: platform owner, agencies, sub-accounts. Each agency has its own address, name, colour and logo, and can use its own domain.
 - Logins with roles, invitations, password reset, two-step login and a list of devices.
@@ -14,7 +14,7 @@ An all-in-one CRM for agencies and their clients. It runs on your own server, un
 - A private link that shows bookings in Google Calendar, Outlook or on a phone (one way).
 - Automatic daily backups, separate for the whole system, every agency and every sub-account. Encrypted and checked. Kept on the server and in Google Drive, Amazon S3, Cloudflare R2 or Backblaze B2.
 - One inbox for text messages, email, calls and team notes, one conversation per person. Failed messages are shown with the reason and can be sent again. Messages can be planned, and answers can be saved as snippets.
-- Text messages and calls over each sub-account's own Twilio account: calls in the browser, forwarding, voicemail, recording, transfer, and a text message after a missed call. STOP and START are respected.
+- Text messages and calls over each sub-account's own Twilio, Telnyx, Plivo or Vonage account: calls in the browser, forwarding, voicemail, recording with a pause, hold, transfer, number pools, and a text message after a missed call. STOP and START are respected.
 - Email over the account's own mailbox (IMAP and SMTP).
 - A page and email designer: drag blocks and ready sections, 12 page and 12 email templates, phone and desktop view, earlier versions, split test, countdown, password, page numbers.
 - A form builder: more than 30 kinds of fields, questions that depend on answers, calculation, scores, several pages, file upload, signature, booking inside a form, a spreadsheet of answers.
@@ -47,6 +47,12 @@ An all-in-one CRM for agencies and their clients. It runs on your own server, un
 - Reports about where leads come from, own reports, ready-made automations, an API with its own reference, webhooks, installable apps, and news for the team.
 - WhatsApp through Meta's official platform, Messenger and Instagram in the same inbox, with AI agents, campaigns and automations; WhatsApp templates and forms; calls over WhatsApp in the browser; comments and their private answers; lead forms in ads that become contacts. Each business connects its own accounts, and Meta approves them: see [docs/META.md](docs/META.md).
 - The app on the phone: it is installed from the browser, opens without internet, and sends notifications. For the App Store and Google Play every agency gets a project with its own name and icon: see [docs/MOBILE.md](docs/MOBILE.md). For computers there is a real program too: see [docs/DESKTOP.md](docs/DESKTOP.md).
+- A profile for every person, business and agency, with hours, days off, look, business card and public page.
+- Video meetings, webinars and live lessons on your own video server: [docs/VIDEO.md](docs/VIDEO.md). AI agents on WhatsApp calls: [docs/VOICE.md](docs/VOICE.md).
+- AI from several companies or your own server, and videos with AI: [docs/MODELS.md](docs/MODELS.md).
+- QuickBooks, Xero, Shopify, WooCommerce, and expenses with receipts: [docs/BOOKS.md](docs/BOOKS.md). Cards in person with readers of Stripe and Square.
+- WordPress hosting for clients: [docs/WORDPRESS.md](docs/WORDPRESS.md). More ad networks and directories: [docs/ADSX.md](docs/ADSX.md).
+- Privacy requests, protection for health data, calling rules of the USA, passkeys and single sign-on: [docs/LAW.md](docs/LAW.md). This helps to follow the rules, but it is no legal advice and no certificate.
 - Audit log. 11 languages, right to left included. Light and dark. Phone and desktop.
 
 What needs an account or an approval from somebody else (Meta, Apple, Google, Twilio, Stripe) works only after you have it. The guides say how.
@@ -64,6 +70,9 @@ Node.js 22 (TypeScript runs without a build step), Fastify, PostgreSQL 17 with r
 | `server/pay/` | invoices, documents, plans, wallets, licences; `stripe.ts` and `paypal.ts` are the only places that talk to them |
 | `server/people/`, `selling/`, `talk/`, `sites/`, `shop/`, `members/`, `grow/`, `care/`, `report/`, `agencies/` | one folder for each part of the product. `mods/` tells the program what each of them adds: tables for the backup, steps of automations, notices, background work |
 | `server/meta/`, `meta-wa/`, `meta-call/`, `meta-social/` | WhatsApp, Messenger, Instagram; `meta/graph.ts` is the only place that sends for them |
+| `server/carriers/`, `line/`, `voice-bridge/`, `wavoice/`, `rooms/` | phone companies, numbers, live sound, video meetings |
+| `server/books/`, `native/`, `wphost/`, `adsx/`, `models/`, `law/`, `profile/`, `bits/`, `ends/` | accounting and shops, card readers, WordPress hosting, ad networks, AI companies, rules and access, profiles, smaller parts |
+| `desktop/` | the program for Windows, Mac and Linux |
 | `server/mobile/`, `mobile/` | notifications, and the project for the app stores |
 | `server/ai/` | agents, knowledge, prices and limits; `client.ts` is the only place that talks to the AI service |
 | `web/` | screens, styles, fonts, translations in `js/lang/` |

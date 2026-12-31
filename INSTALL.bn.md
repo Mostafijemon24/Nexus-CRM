@@ -1,6 +1,6 @@
 # VPS-এ ইনস্টল করার নিয়ম
 
-যা লাগবে: Ubuntu 24.04 দেওয়া একটা VPS (কমপক্ষে 2 GB মেমরি, Hostinger-এর VPS চলবে) আর একটা ডোমেইন। ওই সার্ভারের 80 আর 443 পোর্টে অন্য কোনো ওয়েবসাইট চললে হবে না।
+যা লাগবে: Ubuntu 24.04 দেওয়া একটা VPS (কমপক্ষে 4 GB মেমরি, Hostinger-এর VPS চলবে; ভিডিও মিটিংয়ের রেকর্ডিং বা WordPress হোস্টিং চালালে আরও বেশি লাগবে) আর একটা ডোমেইন। ওই সার্ভারের 80 আর 443 পোর্টে অন্য কোনো ওয়েবসাইট চললে হবে না।
 
 1. **DNS।** যেখান থেকে ডোমেইন কিনেছেন, সেখানে দুইটা A রেকর্ড যোগ করুন। দুইটাতেই VPS-এর IP দিন। ঠিকানা `crm.yourcompany.com` হলে রেকর্ডের নাম হবে `crm` আর `*.crm`। দ্বিতীয়টার জন্যই প্রতিটা এজেন্সি নিজের সাবডোমেইন পায়।
 2. **Docker।** সার্ভারে লগইন করে এটা চালান:
@@ -87,6 +87,19 @@ Google, Microsoft, Meta, LinkedIn, TikTok, X, Pinterest, Threads আর Slack-�
 
 সার্ভারে আলাদা কিছু বসাতে হয় না: ফোনে CRM খুলে হোম স্ক্রিনে যোগ করুন। অ্যাপ স্টোরের জন্য দেখুন [docs/MOBILE.bn.md](docs/MOBILE.bn.md)।
 
+## বাড়তি অংশ, দরকার হলে চালু করুন
+
+CRM এগুলো ছাড়াই চলে। প্রতিটার নিয়ম আলাদা ফাইলে আছে।
+
+| কী | কীভাবে | নিয়ম |
+|---|---|---|
+| ভিডিও মিটিং ও লাইভ ক্লাস | `./install.sh video` | [docs/VIDEO.bn.md](docs/VIDEO.bn.md) |
+| WhatsApp কলে AI এজেন্ট | `./install.sh voice <সার্ভারের IP>` | [docs/VOICE.bn.md](docs/VOICE.bn.md) |
+| WordPress হোস্টিং | `./scripts/wordpress-hosting.sh on` | [docs/WORDPRESS.bn.md](docs/WORDPRESS.bn.md) |
+| Windows, Mac ও Linux-এর প্রোগ্রাম | GitHub-এ বানাতে হয় | [docs/DESKTOP.bn.md](docs/DESKTOP.bn.md) |
+
+Telnyx, Plivo আর Vonage: [docs/CARRIERS.bn.md](docs/CARRIERS.bn.md)। QuickBooks, Xero আর দোকান: [docs/BOOKS.bn.md](docs/BOOKS.bn.md)। স্বাস্থ্য-তথ্য ও কলের আইন: [docs/LAW.bn.md](docs/LAW.bn.md)।
+
 ## মিডিয়া রাখার জায়গা
 
 `.env` ফাইলের `MEDIA_QUOTA_MB` হলো প্রতি অ্যাকাউন্টের জায়গা (না লিখলে ২০৪৮), আর `MEDIA_FILE_MB` একটা ফাইলের সর্বোচ্চ মাপ (২০০)। বাড়ানোর আগে ডিস্কে কত জায়গা খালি আছে দেখুন, তারপর `docker compose up -d` চালান।
@@ -102,6 +115,8 @@ Google, Microsoft, Meta, LinkedIn, TikTok, X, Pinterest, Threads আর Slack-�
 ```bash
 docker compose up -d --build
 ```
+
+আগে একটা পুরো সিস্টেমের ব্যাকআপ নিন। ০.৮ থেকে ০.৯-এ গেলে `pdf` নামের নতুন একটা কনটেইনার তৈরি হয়, তাই সময় বেশি লাগবে আর কয়েক GB খালি জায়গা দরকার।
 
 ## পুরো সিস্টেম ফিরিয়ে আনা
 
