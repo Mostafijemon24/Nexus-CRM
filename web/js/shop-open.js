@@ -28,6 +28,7 @@ for(const e of $$('[data-at]')){const d=new Date(e.dataset.at);if(isNaN(d))conti
 
 /* The room of a webinar */
 const R=$('[data-room]');if(R){const box=$('[data-player]',R),d=R.dataset;let playing=false,sec=0,t0=0,known=false;
+const own=$('.so-video video',R);if(own){own.addEventListener('play',()=>{playing=true;ping()});own.addEventListener('pause',()=>playing=false);own.addEventListener('timeupdate',()=>{sec=Math.floor(own.currentTime);known=true})}
 const at=()=>known?sec:t0?Math.floor((Date.now()-t0)/1000)+(+box?.dataset.start||0):0;
 const ping=async()=>{try{const r=await send(d.room,{at:at(),on:playing});if(r.k!==d.k&&!(d.k==='on'&&playing&&r.k!=='off'))return location.reload();const o=$('[data-offer]',R);if(r.offer&&o.hidden){$('p',o).textContent=r.offer.text;$('a',o).textContent=r.offer.button;o.hidden=false}}catch{}};
 $('[data-play]',R)?.addEventListener('click',()=>{const live=box.dataset.live,yt=box.dataset.player==='youtube',late=live?Math.max(0,Math.floor((Date.now()-new Date(d.from))/1000)):0,start=+box.dataset.start?late:0,i=document.createElement('iframe'),q=new URLSearchParams(yt?{autoplay:1,playsinline:1,rel:0,enablejsapi:1,origin:location.origin,start,...(live?{controls:0,disablekb:1}:{})}:{autoplay:1,...(live?{controls:0}:{})});box.dataset.start=start;i.src=`${box.dataset.src}?${q}${!yt&&start?`#t=${start}s`:''}`;i.title=document.title;i.allow='autoplay; fullscreen; picture-in-picture';i.allowFullscreen=true;i.referrerPolicy='strict-origin-when-cross-origin';box.replaceChildren(i);playing=true;t0=Date.now();

@@ -12,3 +12,10 @@ https:// {
 	respond @private 404
 	reverse_proxy app:3000
 }
+# The video server, when it is turned on. See docs/VIDEO.md.
+{$VIDEO_DOMAIN:video.invalid} {
+	tls {
+		on_demand
+	}
+	reverse_proxy livekit:7880
+}
