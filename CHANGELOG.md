@@ -2,6 +2,29 @@
 
 The newest version stands at the top. The screen Updates of the platform shows this file.
 
+## 1.0 (2026-12-31)
+Security
+- Shield against robots and floods: limits for each visitor, automatic blocks, an own check for robots without an outside company, an "Under attack" mode, and suspected spam apart from the inbox. Turnstile, hCaptcha or reCAPTCHA can be used in its place.
+- A stranger who guesses passwords slows only themselves down; the person who owns the login can go on working.
+- Two-step login can be required for the platform, an agency or an account. Passwords from known leaks are refused, new devices are reported by email, and dangerous steps ask again who you are.
+- Customers are kept apart once more in the database itself: links between rows can only lead to rows of the same customer, and the program does not start with a login that sees everything.
+- Protected health fields are encrypted. The log of who saw health data is sealed and kept for six years. Nothing with health data goes to a company without an agreement.
+- The master key can be changed.
+- Files from outside, addresses that somebody typed, large texts and imported pages are checked in one place.
+- Coupons, gift cards, stock and trials hold when many people press at once. Automatic texts and calls reach only countries that were allowed.
+
+Pages and forms
+- Page builder: boxes inside boxes, layers, an own look for each device, 66 parts, conditions, several steps in a page, own fonts and CSS, import and export as file, HTML or ZIP, and design by chat.
+- Form builder: more than 45 kinds of questions, rules within rules, several steps, save and go on later, unfinished answers, own calculations, import and export, and design by chat.
+
+New functions
+- Calls: waiting line with music and call back, listening in, whispering and joining, results with a report, blocked callers, a screen for the wall.
+- Brand: tab icon, dark logo, own names in the menu, emails in the look of the agency, news for all accounts.
+- Calendar: a time for several people, links that work once, waiting list, front desk with a page to check in.
+- Contracts, suppliers and purchases, instalments, equipment of customers, timeline of projects, calculated fields, a board for contacts.
+
+**Before you update from 0.9:** read "Updating" in INSTALL.md. Automatic texts and calls to other countries than those of your own numbers stop until you name the countries under "Rules for texts and calls". If you use Cloudflare or another service in front of the server, enter it under Security, or all visitors look like one.
+
 ## 0.9 (2026-12-31)
 - Every person, business and agency has a profile of its own: photo, signature, hours, days off, look of the program, business card, public page. The agency decides what clients may change.
 - Calls: hold, transfer, three people, pause of the recording, number pools, numbers for each source, moving a number to Twilio, detection of answering machines.
