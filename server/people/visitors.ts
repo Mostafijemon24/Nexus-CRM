@@ -18,7 +18,7 @@ export async function seen(q: Q, a: Place, b: any) {
   const v = (await q.one(`insert into visitors (agency_id, account_id, code, came, place) values ($1, $2, $3, $4, $5) on conflict (account_id, code) do update set seen_at = now(), place = excluded.place returning id, contact_id, pages`, [a.agency, a.account, b.v, from || null, u.host]))!; if (v.pages >= 2000) return;
   const had = await q.one('update visits set seconds = greatest(seconds, $3) where id = $1 and visitor_id = $2 returning id', [b.p, v.id, s]); if (had) return;
   await q.all('insert into visits (id, agency_id, account_id, visitor_id, url, title, seconds) values ($1, $2, $3, $4, $5, $6, $7)', [b.p, a.agency, a.account, v.id, u.url, words(b.title, 200) || null, s]); await q.all('update visitors set pages = pages + 1 where id = $1', [v.id]);
-  if (v.contact_id) await q.all(`select emit($1, $2, 'page', $3, $4)`, [a.agency, a.account, v.contact_id, { url: u.url, title: words(b.title, 200) }]);
+  if (v.contact_id) await q.all(`select score_for($1, $2, 'page', $3, $4), emit($1, $2, 'page', $3, $4)`, [a.agency, a.account, v.contact_id, { url: u.url, title: words(b.title, 200) }]);
 }
 /** Somebody filled in a form or booked: from now on we know who this visitor is. */
 export const known = async (q: Q, code: unknown, contact: string | null) => { if (contact && isId(code)) await q.all('update visitors set contact_id = $2 where code = $1 and contact_id is distinct from $2', [code, contact]) };

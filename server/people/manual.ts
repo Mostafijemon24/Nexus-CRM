@@ -7,6 +7,7 @@ import { notify } from '../notify.ts';
 import { merge } from '../fill.ts';
 import { contactOf, personOf, PEOPLE } from '../routes/deals.ts';
 import type { Card, Place } from '../registry.ts';
+import { local } from './bulk.ts';
 
 type New = { contact: string; kind: 'Call' | 'SMS'; text: string; who: string | null; due: Date; flow?: string; run?: string; by?: string };
 export async function add(q: Q, a: Place, m: New) {
@@ -24,7 +25,7 @@ export default async function (app: FastifyInstance) {
   crud(app, {
     path: 'manual', table: 'manual_actions', what: 'a manual action', own: 'x.assignee_id', search: ['k.name', 'k.phone', 'x.text'], join: 'join contacts k on k.id = x.contact_id and k.deleted_at is null left join users u on u.id = x.assignee_id left join workflows w on w.id = x.workflow_id left join users b on b.id = x.done_by', select: 'x.*, k.name, k.phone, k.email, k.no_sms, k.no_calls, u.name as assignee, w.name as flow, b.name as done_name',
     order: `x.status = 'Pending' desc, case when x.status = 'Pending' then x.due_at end, x.done_at desc nulls last, x.id`, filter: { status: 'x.status = ?', kind: 'x.kind = ?', assignee: 'x.assignee_id = ?::uuid' },
-    read: async (b, q, c, old) => { const k = await contactOf(q, c, b.contact_id), due = b.due_at ? new Date(String(b.due_at)) : new Date(); if (!k) fail(400, 'Choose a contact from the list', 'contact_id'); if (isNaN(+due)) fail(400, 'Enter a full date', 'due_at'); if (old && old.status !== 'Pending') fail(409, 'This is already done'); return { contact_id: k!.id, kind: oneOf(b.kind, ['Call', 'SMS'] as const, 'what to do'), text: maybe(b.text, 'text', 1600) || '', assignee_id: await personOf(q, c, b.assignee_id, 'assignee_id'), due_at: due } },
+    read: async (b, q, c, old) => { const k = await contactOf(q, c, b.contact_id), due = b.due_at ? await local(q, c, b.due_at) : new Date(); if (!k) fail(400, 'Choose a contact from the list', 'contact_id'); if (isNaN(+due)) fail(400, 'Enter a full date', 'due_at'); if (old && old.status !== 'Pending') fail(409, 'This is already done'); return { contact_id: k!.id, kind: oneOf(b.kind, ['Call', 'SMS'] as const, 'what to do'), text: maybe(b.text, 'text', 1600) || '', assignee_id: await personOf(q, c, b.assignee_id, 'assignee_id'), due_at: due } },
     saved: async (q, c, _i, d, old) => { if (d.assignee_id && d.assignee_id !== old?.assignee_id) await notify(q, at(c), { kind: 'manual', title: d.kind === 'Call' ? 'Somebody is waiting for your call' : 'Somebody is waiting for a text message from you', text: (await q.one('select name from contacts where id = $1', [d.contact_id]))!.name, go: 'manual', contact: d.contact_id as string, to: [d.assignee_id as string], but: c.me.id }) },
     extra: async (q, c) => ({ people: await q.all(PEOPLE), waiting: (await q.one(`select count(*)::int n from manual_actions x join contacts k on k.id = x.contact_id and k.deleted_at is null where x.status = 'Pending' and ($1::uuid is null or x.assignee_id = $1)`, [c.onlyMine ? c.me.id : null]))!.n }),
   });

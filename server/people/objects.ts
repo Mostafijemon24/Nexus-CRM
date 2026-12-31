@@ -8,7 +8,7 @@ import type { Card, Place } from '../registry.ts';
 import { setSettings, settingsOf } from './settings.ts';
 
 type Field = { key: string; label: string; type: string; options: string[]; need: boolean };
-const TYPES = ['text', 'area', 'number', 'date', 'select', 'toggle', 'url', 'email', 'phone'] as const, LINK = ['contact', 'company', 'deal'] as const, ICONS = ['box', 'home', 'car', 'heart', 'briefcase', 'file-text', 'package', 'star', 'map-pin', 'wrench', 'graduation-cap', 'building-2'];
+const TYPES = ['text', 'area', 'number', 'date', 'select', 'toggle', 'url', 'email', 'phone'] as const, LINK = ['contact', 'company', 'deal'] as const, ICONS = ['box', 'building', 'building-2', 'truck', 'heart', 'file-text', 'package-check', 'star', 'map-pin', 'hard-hat', 'graduation-cap', 'key', 'monitor', 'ticket', 'gift', 'cat'];
 const mine = (c: Acc) => c.onlyMine ? c.me.id : null, SEE = '($1::uuid is null or x.created_by = $1 or exists (select 1 from record_links l join contacts k on k.id = l.contact_id where l.record_id = x.id and k.owner_id = $1))';
 /** The value in the form its field needs. Throws with the field that is wrong. */
 export function cast(f: Field, v: unknown): unknown {

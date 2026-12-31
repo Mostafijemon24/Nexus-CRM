@@ -30,7 +30,7 @@ export default async function (app: FastifyInstance) {
       // Mail programs open a link twice in the same moment. That is one click.
       if (!count || (k && await q.one(`select 1 from link_clicks where link_id = $1 and contact_id = $2 and created_at > now() - interval '3 seconds'`, [x.id, k.id]))) return;
       await q.all('insert into link_clicks (agency_id, account_id, link_id, contact_id) values ($1, $2, $3, $4)', [a.agency, a.account, x.id, k?.id || null]); await q.all('update trigger_links set clicks = clicks + 1 where id = $1', [x.id]); if (!k) return;
-      if (x.tags.some((g: string) => !k.tags.includes(g))) await q.all('update contacts set tags = array(select distinct unnest(tags || $2::text[])), updated_at = now() where id = $1', [k.id, x.tags]); await q.all(`select emit($1, $2, 'link', $3, $4)`, [a.agency, a.account, k.id, { link: x.id, name: x.name, url: x.url }]);
+      if (x.tags.some((g: string) => !k.tags.includes(g))) await q.all('update contacts set tags = array(select distinct unnest(tags || $2::text[])), updated_at = now() where id = $1', [k.id, x.tags]); await q.all(`select score_for($1, $2, 'link', $3, $4), emit($1, $2, 'link', $3, $4)`, [a.agency, a.account, k.id, { link: x.id, name: x.name, url: x.url }]);
     });
     return p.header('cache-control', 'no-store').header('referrer-policy', 'strict-origin-when-cross-origin').redirect(url, 302);
   };

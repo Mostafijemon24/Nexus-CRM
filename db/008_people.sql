@@ -139,22 +139,22 @@ create index on manual_actions (account_id, status, due_at); create index on man
 select tenant('manual_actions');
 
 /* ---- Team chat ---- */
-create table rooms (
+create table chat_rooms (
   id uuid primary key default gen_random_uuid(), agency_id uuid not null, account_id uuid not null, name text not null default '', kind text not null check (kind in ('group', 'direct')), pair text, created_by uuid references users on delete set null, last_at timestamptz not null default now(), created_at timestamptz not null default now(),
   foreign key (account_id, agency_id) references accounts (id, agency_id) on delete cascade, unique (id, account_id), unique (account_id, pair));
 create table room_people (
   id uuid primary key default gen_random_uuid(), agency_id uuid not null, account_id uuid not null, room_id uuid not null, user_id uuid references users on delete cascade, read_at timestamptz not null default now(),
-  foreign key (account_id, agency_id) references accounts (id, agency_id) on delete cascade, foreign key (room_id, account_id) references rooms (id, account_id) on delete cascade, unique (room_id, user_id));
+  foreign key (account_id, agency_id) references accounts (id, agency_id) on delete cascade, foreign key (room_id, account_id) references chat_rooms (id, account_id) on delete cascade, unique (room_id, user_id));
 create index on room_people (user_id);
 create table room_messages (
   id uuid primary key default gen_random_uuid(), agency_id uuid not null, account_id uuid not null, room_id uuid not null, user_id uuid references users on delete set null, body text not null default '', deleted_at timestamptz, created_at timestamptz not null default clock_timestamp(),
-  foreign key (account_id, agency_id) references accounts (id, agency_id) on delete cascade, foreign key (room_id, account_id) references rooms (id, account_id) on delete cascade, unique (id, account_id));
+  foreign key (account_id, agency_id) references accounts (id, agency_id) on delete cascade, foreign key (room_id, account_id) references chat_rooms (id, account_id) on delete cascade, unique (id, account_id));
 create index on room_messages (room_id, created_at desc);
 create table room_files (
   id uuid primary key default gen_random_uuid(), agency_id uuid not null, account_id uuid not null, message_id uuid not null, name text not null, type text not null, size int not null, data bytea not null,
   foreign key (account_id, agency_id) references accounts (id, agency_id) on delete cascade, foreign key (message_id, account_id) references room_messages (id, account_id) on delete cascade);
 create index on room_files (message_id);
-select tenant('rooms'), tenant('room_people'), tenant('room_messages'), tenant('room_files');
+select tenant('chat_rooms'), tenant('room_people'), tenant('room_messages'), tenant('room_files');
 
 /* ---- Lead scores ---- */
 create table score_rules (
@@ -178,20 +178,35 @@ revoke all on function add_score(uuid, uuid, uuid, int, text, uuid, text) from p
 create function score_for(ag uuid, ac uuid, k text, contact uuid, d jsonb) returns void language plpgsql security definer set search_path = public as $$
 declare r record; m text := case k when 'visit' then case when d->>'status' = 'No-show' then 'no_show' end when 'tag_added' then 'tag' when 'link' then 'link' when 'page' then 'page' when 'form' then 'form' when 'replied' then 'replied' when 'opened' then 'opened' when 'clicked' then 'clicked' when 'booked' then 'booked' when 'paid' then 'paid' end;
 begin
-  if m is null then return; end if;
+  if m is null or contact is null or current_setting('app.quiet', true) = 'on' or coalesce(nullif(current_setting('app.depth', true), '')::int, 0) > 8 then return; end if;
   for r in select * from score_rules where account_id = ac and kind = m order by created_at loop
     if r.what <> '' and not (case m when 'form' then r.what in (coalesce(d->>'form', ''), coalesce(d->>'page', '')) when 'link' then r.what = d->>'link' when 'tag' then exists (select 1 from jsonb_array_elements_text(d->'tags') t where lower(t) = lower(r.what)) when 'page' then position(lower(r.what) in lower(coalesce(d->>'url', ''))) > 0 when 'clicked' then position(lower(r.what) in lower(coalesce(d->>'url', ''))) > 0 else true end) then continue; end if;
     if r.once and exists (select 1 from score_log where rule_id = r.id and contact_id = contact) then continue; end if;
     perform add_score(ag, ac, contact, r.points, m, r.id, case m when 'tag' then r.what when 'page' then d->>'url' when 'link' then d->>'name' else '' end);
   end loop;
 end $$;
-revoke all on function score_for(uuid, uuid, text, uuid, jsonb) from public;
-/** The same as before, and scores listen too. */
-create or replace function emit(ag uuid, ac uuid, k text, contact uuid, d jsonb default '{}') returns void language plpgsql security definer set search_path = public as $$
-declare deep int := coalesce(nullif(current_setting('app.depth', true), '')::int, 0);
+revoke all on function score_for(uuid, uuid, text, uuid, jsonb) from public; grant execute on function score_for(uuid, uuid, text, uuid, jsonb) to nexus_app;
+/** What gives points. These triggers stand beside those that start automations: emit() writes nothing when no automation listens, and points count anyway. */
+create function on_score() returns trigger language plpgsql security definer set search_path = public as $$
+declare k text; c uuid; d jsonb := '{}';
 begin
-  if contact is null or current_setting('app.quiet', true) = 'on' or deep > 8 then return; end if;
-  if k <> 'score' then perform score_for(ag, ac, k, contact, coalesce(d, '{}')); end if;
-  if not exists (select 1 from workflows w where w.account_id = ac and w.listens @> array[k]) or not may(ac, 'flows') then return; end if;
-  insert into events (agency_id, account_id, kind, contact_id, data, depth) values (ag, ac, k, contact, coalesce(d, '{}'), deep);
+  if not exists (select 1 from score_rules r where r.account_id = new.account_id) then return null; end if;
+  case tg_table_name
+    when 'contacts' then k := 'tag_added'; c := new.id; d := jsonb_build_object('tags', case when tg_op = 'INSERT' then to_jsonb(new.tags) else to_jsonb(array(select unnest(new.tags) except select unnest(old.tags))) end); if d->'tags' = '[]' then return null; end if;
+    when 'messages' then k := case when tg_op = 'INSERT' then 'replied' else 'opened' end; c := new.contact_id;
+    when 'clicks' then k := 'clicked'; select contact_id into c from messages where id = new.message_id; d := jsonb_build_object('url', new.url);
+    when 'appointments' then k := case when tg_op = 'INSERT' then 'booked' else 'visit' end; c := new.contact_id; d := jsonb_build_object('status', new.status);
+    when 'form_entries' then k := 'form'; c := new.contact_id; d := jsonb_build_object('form', new.form_id, 'page', new.design_id);
+    when 'payments' then k := 'paid'; c := new.contact_id;
+  end case;
+  perform score_for(new.agency_id, new.account_id, k, c, d); return null;
 end $$;
+create trigger scores_new after insert on contacts for each row when (cardinality(new.tags) > 0) execute function on_score();
+create trigger scores after update of tags on contacts for each row when (new.tags is distinct from old.tags) execute function on_score();
+create trigger scores_new after insert on messages for each row when (not new.is_out and new.channel <> 'Call') execute function on_score();
+create trigger scores after update of opened_at on messages for each row when (new.opened_at is not null and old.opened_at is null) execute function on_score();
+create trigger scores after insert on clicks for each row execute function on_score();
+create trigger scores_new after insert on appointments for each row when (new.calendar_id is not null) execute function on_score();
+create trigger scores after update of status on appointments for each row when (new.calendar_id is not null and new.status is distinct from old.status) execute function on_score();
+create trigger scores after insert on form_entries for each row execute function on_score();
+create trigger scores after insert on payments for each row when (new.status = 'Paid') execute function on_score();

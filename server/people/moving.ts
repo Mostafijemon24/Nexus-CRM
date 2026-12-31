@@ -126,7 +126,7 @@ MORE['import-account'] = async (a, b) => {
 };
 const GHL = 'https://services.leadconnectorhq.com', H = (u: Use) => ({ authorization: 'Bearer ' + u.secret.token, version: '2021-07-28', accept: 'application/json' });
 service('gohighlevel', {
-  name: 'GoHighLevel', about: 'Brings contacts, tags, fields, deals and calendars over to this account.', icon: 'arrow-right-left',
+  name: 'GoHighLevel', about: 'Brings contacts, tags, fields, deals and calendars over to this account.', icon: 'arrow-left-right',
   keys: [['token', 'Private integration token', true, 'In GoHighLevel: Settings, Private Integrations, Create. Allow it to read contacts, opportunities, calendars, calendar events, locations, custom fields, custom values and tags.'], ['location', 'Location ID', false, 'In GoHighLevel: Settings, Business Profile.']],
   check: async u => { const loc = String(u.config.location || u.secret.location || '').trim(); if (!/^[\w-]{5,60}$/.test(loc)) throw new OutError('Enter the Location ID from the business profile'); const x = good(await u.call(`${GHL}/locations/${loc}`, { headers: H(u) }), 'GoHighLevel did not accept this token'); return { label: cut(x?.location?.name || x?.name || loc, 100), config: { location: loc } } },
 });
