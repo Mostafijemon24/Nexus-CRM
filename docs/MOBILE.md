@@ -10,7 +10,7 @@ The CRM is an app already. It needs no store, no account and no fee.
 2. **iPhone and iPad:** open it in Safari, press the Share sign, choose **Add to Home Screen**.
 3. **Android:** open it in Chrome, choose **Install** or, in the menu, **Add to home screen**.
 4. Open the app from the home screen and log in.
-5. Open **My login** and turn on the notifications.
+5. Open **My profile**, **Login and security** and turn on the notifications.
 
 The menu **Files and apps, Mobile app** sends this link to a phone and shows a code to scan.
 
@@ -89,17 +89,18 @@ These work only in the app for your team. The app for customers does not ask for
      Add `-legacy` when the computer says that the algorithm is not supported.
   4. Agency, **Mobile app**, **Calls that ring while the app is closed**: choose both files.
   5. The certificate is good for one year. Make a new one before it runs out.
-- On the phone, every person opens **My login** and presses **Ring on this phone** once. On Android they also allow calls on the full screen.
-- Logging out, or ending a login on the page My login, stops the ringing on that phone. Quiet hours count too.
+- On the phone, every person opens **My profile**, **Login and security** and presses **Ring on this phone** once. On Android they also allow calls on the full screen.
+- Logging out, or ending a login under My profile, stops the ringing on that phone. Quiet hours count too.
 - Twilio rings ten places for one call and no more. Browsers come first, then the phones.
-- WhatsApp calls ring on Android for up to 40 seconds and open the app when you answer. On the iPhone they show a notice.
+- WhatsApp calls ring on Android for up to 40 seconds and open the app when you answer. On the iPhone they show a notice. The sound of WhatsApp calls runs in the page of the app, and an iPhone does not reliably give a page the microphone while the app is closed.
+- While you talk, **Transfer and more** in the bar at the bottom opens the full phone, with notes and transfer.
 - Calls that you make yourself run inside the app as before.
 
-**Cards held to the phone (Tap to Pay).** First set up Stripe and the place under **Tap to pay** in the CRM.
+**Cards held to the phone (Tap to Pay).** First set up Stripe and the place under **Take a payment** in the CRM.
 
 - **Android:** a phone with Android 13 or newer, NFC and Google services. Nothing to apply for.
 - **iPhone:** an iPhone XS or newer. Apple must give your company a permission first: [ask for it here](https://developer.apple.com/tap-to-pay/). Developers report that Apple gives it for testing first, and that you ask again for the App Store. When you have it, add a variable (not a secret) on GitHub with the name `APPLE_TAP_TO_PAY` and the value `yes`, and build again. Without the permission leave the variable away, or the build fails.
-- Stripe offers this only in certain countries. The page Tap to pay in the CRM links to the list.
+- Stripe offers this only in certain countries. The page Take a payment in the CRM links to the list.
 
 **Business cards with a chip.** Add contact, **Hold a card to the phone**. Chips with a contact, a phone number or an email address fill in the fields. Other chips say nothing that the app can use.
 

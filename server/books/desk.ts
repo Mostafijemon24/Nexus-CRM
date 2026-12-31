@@ -13,7 +13,7 @@ import { doorOf, hookOf, keepShop, shopRow, SHOPS } from './shops.ts';
 import { authUrl, own, shopOf } from './shopify.ts';
 import { siteOf } from './woo.ts';
 
-const KINDS = ['QuickBooks', 'Xero'] as const, WAYS = ['Stripe', 'PayPal', 'Manual', 'Gift card'], orgsOf = (c: any): { id: string; name: string }[] => c.config?.tenants || (c.config?.realm ? [{ id: c.config.realm, name: c.label }] : []);
+const KINDS = ['QuickBooks', 'Xero'] as const, WAYS = ['Stripe', 'PayPal', 'Square', 'Manual', 'Gift card'], orgsOf = (c: any): { id: string; name: string }[] => c.config?.tenants || (c.config?.realm ? [{ id: c.config.realm, name: c.label }] : []);
 /** After signing in again, the company goes on where it stopped. */
 async function attach(q: Q) {
   const l = await q.all(`select id, kind, label, config, error, checked_at from connections where kind in ('quickbooks', 'xero') order by checked_at desc nulls last, created_at desc`);
