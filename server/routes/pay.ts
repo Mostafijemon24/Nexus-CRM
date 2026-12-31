@@ -19,6 +19,7 @@ import { note, sign, signersOf } from '../pay/papers.ts';
 import { open, planNews, ready, room } from '../pay/plans.ts';
 import { signedBy } from '../pay/stripe.ts';
 import { answer } from '../pay/licence.ts';
+import { came } from '../registry.ts';
 import { active, html, missing, placeOf as where } from './public.ts';
 import { pass, slug as goodSlug } from './auth.ts';
 
@@ -73,7 +74,7 @@ export default async function (app: FastifyInstance) {
   app.post('/api/public/pay/:slug', async r => {
     const x = await by(r, 'pay_links', (r.params as any).slug), b = r.body as any; await limit('pay:' + r.ip, 30, 10); const mail = email(b?.email), name = text(b.name, 'your name', 160, 1, 'name'); const o = await tx(x.scope, async q => {
       const k = await linkOf(q, x.id) || fail(404, 'Not found'), h = await homeOf(q, x.at), phone = k.ask_phone ? text(b.phone, 'your phone number', 40, 6, 'phone') : null, address = k.ask_address ? text(b.address, 'your address', 500, 5, 'address') : null, items = await chosen(q, k, b), { tip } = await priced(q, k, b, items);
-      const contact = (await personFor(q, x.at, { email: mail, name, source: k.name.slice(0, 80) }))!; await q.all(`update contacts set phone = coalesce(phone, $2), name = case when name = email then $3 else name end where id = $1`, [contact, phone, name]); const m = await makeOrder(q, x.at, { items, currency: k.currency, contact, code: k.codes && !k.own_amount ? b.code : null, gift: k.codes && !k.own_amount ? b.gift : null, tip, link: k.id, source: k.name, address }); return { k, h, m, c: await conf(q) };
+      const contact = (await personFor(q, x.at, { email: mail, name, source: k.name.slice(0, 80) }))!; await q.all(`update contacts set phone = coalesce(phone, $2), name = case when name = email then $3 else name end where id = $1`, [contact, phone, name]); const m = await makeOrder(q, x.at, { items, currency: k.currency, contact, code: k.codes && !k.own_amount ? b.code : null, gift: k.codes && !k.own_amount ? b.gift : null, tip, link: k.id, source: k.name, address }); await came(q, x.at, r, { contact, order: m.order.id }); return { k, h, m, c: await conf(q) };
     });
     return { url: await payOrder(x.at, o.h, o.m.order, o.m.s, { provider: b.provider, email: mail, lang: o.h.lang, cancel: `${o.h.base}/pay/${o.k.slug}`, autoTax: o.c.auto_tax }) };
   });

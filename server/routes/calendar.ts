@@ -8,6 +8,7 @@ import { canMail } from '../mail.ts';
 import { langOf } from '../words.ts';
 import { saw, tongue } from '../report/settings.ts';
 import { block, book, bookingToken, calendar, dayIn, details, ics, move, readToken, setStatus, slots, tellTeam, type Calendar } from '../calendar.ts';
+import { came } from '../registry.ts';
 import { contactOf, date, PEOPLE } from './deals.ts';
 
 type Acc = Awaited<ReturnType<typeof account>>;
@@ -116,7 +117,7 @@ export default async function (app: FastifyInstance) {
       if (k && await q.one(`select 1 from appointments where contact_id = $1 and calendar_id = $2 and starts_at = $3 and status <> 'Cancelled'`, [k.id, c.id, start])) fail(409, 'You already have a booking at this time', 'start');
       // A visitor cannot change a contact that exists: what they typed is kept with the booking.
       const typed = k ? [name !== k.name && name, phone && phone !== k.phone && phone].filter(Boolean).join(', ') : ''; k ||= await q.one('insert into contacts (agency_id, account_id, name, email, phone, source) values ($1, $2, $3, $4, $5, $6) returning id, name', [o.at.agency, o.at.account, name, mail, phone, 'Booking page']);
-      const a = await book(q, o.at, c, { start, contact: k, source: 'Booking page', guestNote: [typed, maybe(b.note, 'note', 2000)].filter(Boolean).join('\n') || null, lang: langOf(b.lang, c.lang), zone: b.zone ? zone(b.zone) : null, team: true }); await saw(q, o.at, k!.id, 'booking', b.page, b.ref); return { token: bookingToken(o.at, a.id) };
+      const a = await book(q, o.at, c, { start, contact: k, source: 'Booking page', guestNote: [typed, maybe(b.note, 'note', 2000)].filter(Boolean).join('\n') || null, lang: langOf(b.lang, c.lang), zone: b.zone ? zone(b.zone) : null, team: true }); await saw(q, o.at, k!.id, 'booking', b.page, b.ref); await came(q, o.at, r, { contact: k!.id }); return { token: bookingToken(o.at, a.id) };
     });
   });
   const G = '/api/public/booking/:token';
