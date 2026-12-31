@@ -8,6 +8,7 @@ import { ringPhones } from '../mobile/push.ts';
 import { graph } from './graph.ts';
 import type { News } from './in.ts';
 import { queueNet } from './out.ts';
+import { carry } from '../wavoice/way.ts';
 
 /** What the numbers of errors mean for people. After wa__calling_troubleshooting. */
 export const SAYS: Record<number, string> = {
@@ -23,7 +24,7 @@ const SYS = { scope: 'system' } as const, sec = (v: unknown) => Number(v) > 0 ? 
 export const alone = (q: Q, at: At, ext: string) => q.all('select pg_advisory_xact_lock(hashtext($1))', [`wa_call:${at.account}:${ext}`]);
 export const RING = 10;
 /** Who hears it ring: the same rule as for the phone. Who looks after the contact comes first. */
-const ringing = async (q: Q, ring: string[], contact: string) => (await q.all(`select m.user_id, (m.user_id = k.owner_id) as first, bool_or(m.account_id is not null) as here from memberships m, contacts k where k.id = $2 and (case when cardinality($1::uuid[]) > 0 then m.user_id = any($1) else (m.account_id is not null or m.role <> 'staff') and (not (m.only_assigned and m.role = 'user') or m.user_id = k.owner_id) end) and not (pf_acts(k.account_id, 'ring') and pf_gone(k.account_id, m.user_id) is not null) group by 1, 2 order by 2 desc nulls last, 3 desc limit ${RING}`, [ring, contact])).map(x => x.user_id as string);
+export const ringing = async (q: Q, ring: string[], contact: string) => (await q.all(`select m.user_id, (m.user_id = k.owner_id) as first, bool_or(m.account_id is not null) as here from memberships m, contacts k where k.id = $2 and (case when cardinality($1::uuid[]) > 0 then m.user_id = any($1) else (m.account_id is not null or m.role <> 'staff') and (not (m.only_assigned and m.role = 'user') or m.user_id = k.owner_id) end) and not (pf_acts(k.account_id, 'ring') and pf_gone(k.account_id, m.user_id) is not null) group by 1, 2 order by 2 desc nulls last, 3 desc limit ${RING}`, [ring, contact])).map(x => x.user_id as string);
 
 /** Asks Meta to do something with a call. path and body: wa__calling_reference, POST /{phone}/calls. */
 export async function doCall(at: At, ours: string, body: object) { const { token } = await tx({ scope: 'account', ...at }, q => waToken(q)); return await graph(token, `${ours}/calls`, { json: { messaging_product: 'whatsapp', ...body }, ms: 15_000 }) }
@@ -75,10 +76,10 @@ async function written(q: Q, at: At, ours: string, c: any, who: any) {
   const n = await q.one('select phone, ring, call_set from wa_numbers where ext_id = $1', [ours]), m = (await q.one(`insert into messages (agency_id, account_id, contact_id, channel, is_out, status, ours, theirs, provider_id, extra) values ($1, $2, $3, 'Call', false, 'Ringing', $4, $5, $6, $7) on conflict do nothing returning id`, [at.agency, at.account, p.contact, n?.phone || ours, phone || (who?.profile?.username ? '@' + who.profile.username : null), 'call:' + c.id, { via: 'WhatsApp', ours, user: theirs }]))?.id; return m ? { m, contact: p.contact, n } : null;
 }
 async function comesIn(q: Q, at: At, ours: string, c: any, who: any) {
-  if (await one(q, c.id)) return; const w = await written(q, at, ours, c, who); if (!w) return; const old = Date.now() - +sec(c.timestamp) > 60_000;
-  const x = (await q.one(`insert into wa_calls (agency_id, account_id, message_id, contact_id, ours, ext_id, is_out, state, offer, ring, record) values ($1, $2, $3, $4, $5, $6, false, 'ringing', $7, $8, $9) returning *`, [at.agency, at.account, w.m, w.contact, ours, c.id, c.session?.sdp || null, await ringing(q, w.n?.ring || [], w.contact), !!w.n?.call_set?.record]))!;
+  if (await one(q, c.id)) return; const w = await written(q, at, ours, c, who); if (!w) return; const old = Date.now() - +sec(c.timestamp) > 60_000, how = old ? { bridged: false, plan: null } : await carry(q, at, ours, w.n?.call_set);
+  const x = (await q.one(`insert into wa_calls (agency_id, account_id, message_id, contact_id, ours, ext_id, is_out, state, offer, ring, record, bridged, plan) values ($1, $2, $3, $4, $5, $6, false, 'ringing', $7, $8, $9, $10, $11) returning *`, [at.agency, at.account, w.m, w.contact, ours, c.id, c.session?.sdp || null, await ringing(q, w.n?.ring || [], w.contact), !!w.n?.call_set?.record, how.bridged, how.plan]))!;
   if (old || !c.session?.sdp) await endCall(q, at, x); else {
-    await touch(q, at, w.contact, { channel: 'Call', text: 'Incoming call', out: false }); const k = await q.one('select name, phone from contacts where id = $1', [w.contact]); ringPhones(at, x.ring || [], { name: k?.name || '', phone: k?.phone, call: w.m, other: true });
+    await touch(q, at, w.contact, { channel: 'Call', text: 'Incoming call', out: false }); const k = await q.one('select name, phone from contacts where id = $1', [w.contact]); if (how.plan?.after !== 0) ringPhones(at, x.ring || [], { name: k?.name || '', phone: k?.phone, call: w.m, other: true });
   }
 }
 async function over(q: Q, at: At, ours: string, c: any, who: any, out: boolean, errors: any[]) {

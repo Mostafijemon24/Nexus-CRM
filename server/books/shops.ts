@@ -7,7 +7,7 @@ import { Fail } from '../http.ts';
 import { notify } from '../notify.ts';
 import { room } from '../pay/plans.ts';
 import { show } from '../pay/money.ts';
-import { forget } from '../report/rules.ts';
+import { forget } from '../law/forget.ts';
 import { personFor } from '../talk.ts';
 import { cut, Refused } from './kind.ts';
 import { TOPICS, type Door, type Kind, type SCart, type SGood, type ShopDriver, type SOrder, type SPerson } from './shop.ts';

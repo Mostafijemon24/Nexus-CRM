@@ -65,7 +65,7 @@ export const whoIn = (b: any, o: { phone?: boolean; email?: boolean } = {}): Who
 /** The contact of a visitor. What is already known about somebody is only added to, never replaced. */
 export async function contactFor(q: Q, at: At, w: Who, source: string) {
   const id = await personFor(q, at, { email: w.email || undefined, phone: w.phone || undefined, name: w.name, source }); if (!id) return null;
-  await q.all(`update contacts set phone = coalesce(phone, $2), email = coalesce(email, $3), name = case when name = email or name = phone then $4 else name end, updated_at = now() where id = $1 and (phone is null or email is null or name = email or name = phone)`, [id, w.phone, w.email, w.name]); return id;
+  await q.all(`update contacts set phone = coalesce(phone, $2), email = case when exists (select 1 from members z where z.contact_id = contacts.id) then email else coalesce(email, $3) end, name = case when name = email or name = phone then $4 else name end, updated_at = now() where id = $1 and (phone is null or email is null or name = email or name = phone)`, [id, w.phone, w.email, w.name]); return id;
 }
 export const ids = (v: unknown, max = 200) => (Array.isArray(v) ? v : []).filter(isId).slice(0, max) as string[];
 /** Star characters for the eye, with words for people who listen. */

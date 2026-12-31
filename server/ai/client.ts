@@ -1,4 +1,5 @@
 // The only place that talks to the AI service. Every request first sets its highest price aside, so no limit can be passed, and ends as one line in the ledger.
+import { barred } from '../law/hipaa.ts';
 import Anthropic from '@anthropic-ai/sdk';
 import { config } from '../config.ts';
 import { open } from '../crypto.ts';
@@ -76,7 +77,8 @@ export async function ask(at: At, a: Ask): Promise<Answer> {
   throw first;
 }
 /** What must be true before anything is charged. */
-export async function guard(q: Q, at: At, feature: string, key: string) {
+export async function guard(q: Q, at: At, feature: string, key: string, company = 'ai') {
+  const bar = await barred(q, at.account, company === 'anthropic' ? 'ai' : company, true); if (bar) throw new AiError('none', bar);
   const m0 = (await q.one(`select wallet_open($1) as money, may($1, 'ai') as may`, [at.account]))!; if (!m0.may) throw new AiError('limit', 'This is not part of your plan'); if ((await q.one('select rp_over($1, $2) as x', [at.account, /^(Phone agent|Call summary)$/.test(feature) ? 'voice' : 'ai']))!.x) throw new AiError('limit', 'The AI limit of this month is reached. It can be changed under Spending limits.'); if (key === 'agency' && !m0.money) throw new AiError('limit', 'The wallet is empty. Add money to it first.');
 }
 export const overLimit = async (at: At, hold: string) => { if (!LIMITS[hold]) return; await warn(at, hold).catch(e => console.error('AI warning:', e.message)); throw new AiError('limit', LIMITS[hold]!) };
@@ -85,7 +87,7 @@ async function once(at: At, a: Ask, way: Route, more_: boolean): Promise<Answer>
   if (way.company !== 'anthropic') return await other(at, a, way, more_);
   const scope = { scope: 'account', ...at } as const;
   const { model, key, hold, secret } = await tx(scope, async q => {
-    await guard(q, at, a.feature, way.key); const model = way.model, m = MODELS[model]!, size = tokens([a.system, a.tools, a.messages, a.schema]), p = m.long && size > 90_000 ? m.long : m, est = (size * p.in * 1.25 + a.max * p.out) / 1e6 * (a.web || a.mcp?.length ? 2 : 1) + (a.web || 0) * SEARCH; // what is found outside is read as well
+    await guard(q, at, a.feature, way.key, way.company); const model = way.model, m = MODELS[model]!, size = tokens([a.system, a.tools, a.messages, a.schema]), p = m.long && size > 90_000 ? m.long : m, est = (size * p.in * 1.25 + a.max * p.out) / 1e6 * (a.web || a.mcp?.length ? 2 : 1) + (a.web || 0) * SEARCH; // what is found outside is read as well
     const h = (await q.one('select ai_hold($1, $2, $3, $4, $5, $6) as h', [a.feature, model, way.key, est.toFixed(6), a.ref || null, a.user || null]))!.h as string;
     return { model, key: way.key, hold: h, secret: open(way.row.key_enc, keyName(way.row.id)) };
   });
@@ -114,7 +116,7 @@ async function once(at: At, a: Ask, way: Route, more_: boolean): Promise<Answer>
 /** The same for the models of other companies. The money is set aside and written down in the same way. */
 async function other(at: At, a: Ask, r: Route, more: boolean): Promise<Answer> {
   const scope = { scope: 'account', ...at } as const, own = (a.tools || []).filter(t => !(t as any).type || (t as any).type === 'custom'), web = a.web || ((a.tools || []).length > own.length ? 3 : 0), f = r.facts as Facts, name = f?.name || r.bare, no = cannot(r.company, name, f, { tools: own, messages: a.messages, web, mcp: a.mcp }, COMPANIES[r.company]); if (no) throw new AiError('failed', no); if (!priced(f)) throw new AiError('failed', `Nobody knows what ${name} costs. Enter its price in the AI settings first, so that the limits work.`);
-  const size = tokens([a.system, own, a.messages, a.schema]), max = Math.min(a.max, f.most || Infinity), est = cost(f, { in: f.long && size > f.long.over * .9 ? Math.max(size, f.long.over + 1) : size, out: max, read: 0 }) * (web || a.schema ? 2 : 1) + web * SEARCH, hold = await tx(scope, async q => { await guard(q, at, a.feature, r.key); return (await q.one('select ai_hold($1, $2, $3, $4, $5, $6) as h', [a.feature, r.model, r.key, est.toFixed(6), a.ref || null, a.user || null]))!.h as string }); await overLimit(at, hold);
+  const size = tokens([a.system, own, a.messages, a.schema]), max = Math.min(a.max, f.most || Infinity), est = cost(f, { in: f.long && size > f.long.over * .9 ? Math.max(size, f.long.over + 1) : size, out: max, read: 0 }) * (web || a.schema ? 2 : 1) + web * SEARCH, hold = await tx(scope, async q => { await guard(q, at, a.feature, r.key, r.company); return (await q.one('select ai_hold($1, $2, $3, $4, $5, $6) as h', [a.feature, r.model, r.key, est.toFixed(6), a.ref || null, a.user || null]))!.h as string }); await overLimit(at, hold);
   const began = Date.now(), done = (status: string, note: string | null, u: { cost: number; in: number; out: number; read: number }) => tx(scope, q => q.all('select ai_done($1, $2, $3, $4, $5, $6, $7, 0, $8, $9)', [hold, status, note, r.model, u.in, u.out, u.read, u.cost.toFixed(6), Date.now() - began])), told = (text: string | null) => tx(scope, q => q.all('select md_told($1, $2)', [r.row.id, text])); let x: Awaited<ReturnType<typeof talk>>;
   try { x = await talk(deskOf(r), r.bare, { system: a.system, tools: own, messages: a.messages, max, effort: a.effort, schema: a.schema, web, ms: more && a.ms && a.ms < 60_000 ? Math.round(a.ms * .6) : a.ms || 180_000, retries: more ? Math.min(1, a.retries ?? 1) : a.retries ?? 2 }) } catch (e) {
     const t = e instanceof Trouble ? e : new Trouble('failed', 'The AI service could not do this', String((e as Error)?.message)); if (t.lost) await tx(scope, q => q.all('select ai_done($1, $2, $3, $4, 0, 0, 0, 0, ai_estimate($1), $5)', [hold, 'Interrupted', t.note.slice(0, 300), r.model, Date.now() - began])); else await done('Failed', t.note.slice(0, 300), { cost: 0, in: 0, out: 0, read: 0 });
