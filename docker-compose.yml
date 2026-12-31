@@ -21,7 +21,13 @@ x-app: &app
     MEDIA_QUOTA_MB: ${MEDIA_QUOTA_MB:-}
     MEDIA_FILE_MB: ${MEDIA_FILE_MB:-}
     TRUST_PROXY: "on"
-  volumes: [data:/data]
+    VIDEO_DOMAIN: ${VIDEO_DOMAIN:-}
+    VIDEO_API: ${VIDEO_API:-}
+    VIDEO_KEY: ${VIDEO_KEY:-}
+    VIDEO_SECRET: ${VIDEO_SECRET:-}
+    VIDEO_RECORDING: ${VIDEO_RECORDING:-}
+    VIDEO_DIR: /video
+  volumes: [data:/data, video:/video]
   logging: &log { driver: json-file, options: { max-size: 10m, max-file: "5" } }
 services:
   db:
@@ -50,8 +56,49 @@ services:
     image: caddy:2
     restart: unless-stopped
     ports: ["80:80", "443:443", "443:443/udp"]
-    environment: { INTERNAL_KEY: "${INTERNAL_KEY}" }
+    environment: { INTERNAL_KEY: "${INTERNAL_KEY}", VIDEO_DOMAIN: "${VIDEO_DOMAIN:-video.invalid}" }
     volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "caddy:/data"]
     depends_on: { app: { condition: service_healthy } }
     logging: *log
-volumes: { db: {}, data: {}, caddy: {} }
+
+  # ---- Video meetings: only with ./install.sh video. See docs/VIDEO.md. ----
+  # Pictures and sound come straight to these ports, not through caddy. More of UDP 7882 to 7892 than one only helps on servers with many processors.
+  livekit:
+    image: livekit/livekit-server:v1.14.1
+    profiles: [video]
+    restart: unless-stopped
+    ports: ["7881:7881", "7882-7892:7882-7892/udp", "3478:3478/udp"]
+    environment:
+      LIVEKIT_KEYS: "${VIDEO_KEY:-}: ${VIDEO_SECRET:-}"
+      LIVEKIT_CONFIG: |
+        port: 7880
+        rtc: { tcp_port: 7881, udp_port: 7882-7892, use_external_ip: true }
+        turn: { enabled: true, domain: "${VIDEO_DOMAIN:-}", udp_port: 3478, tls_port: 0 }
+        redis: { address: "${VIDEO_REDIS:-}" }
+        room: { auto_create: false }
+        webhook: { api_key: "${VIDEO_KEY:-}", urls: ["http://app:3000/hooks/video"] }
+    logging: *log
+  # Recording: only with ./install.sh video recording. The recorder opens each meeting in a browser of its own, which needs the right SYS_ADMIN.
+  video-redis:
+    image: redis:7-alpine
+    profiles: [recording]
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    logging: *log
+  recorder:
+    image: livekit/egress:v1.16.0
+    profiles: [recording]
+    restart: unless-stopped
+    cap_add: [SYS_ADMIN]
+    environment:
+      EGRESS_CONFIG_BODY: |
+        api_key: "${VIDEO_KEY:-}"
+        api_secret: "${VIDEO_SECRET:-}"
+        ws_url: ws://livekit:7880
+        insecure: true
+        redis: { address: "video-redis:6379" }
+    volumes: [video:/video]
+    depends_on: { video-redis: { condition: service_started }, app: { condition: service_started } }
+    logging: *log
+
+volumes: { db: {}, data: {}, caddy: {}, video: {} }

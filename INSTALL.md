@@ -87,6 +87,10 @@ Meta has to approve your business first. Follow [docs/META.md](docs/META.md) ste
 
 Nothing to install on the server: open the CRM on the phone and add it to the home screen. For the app stores see [docs/MOBILE.md](docs/MOBILE.md).
 
+## Video meetings
+
+`./install.sh video` starts an own video server for meetings and webinars, `./install.sh video recording` also the recorder. Address, ports and size of the server: [docs/VIDEO.md](docs/VIDEO.md).
+
 ## Media storage
 
 `MEDIA_QUOTA_MB` in `.env` is the room for each account (2048 without an entry), `MEDIA_FILE_MB` the largest single file (200). Look at the free disk space before you raise them, then run `docker compose up -d`.
