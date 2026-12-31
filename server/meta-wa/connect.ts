@@ -1,4 +1,5 @@
 // Connecting WhatsApp: through the sign-up window of Meta with the app of the agency, or with an app of one's own. And disconnecting.
+import { askOld } from '../bits/history.ts';
 import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { baseHost, urlFor } from '../config.ts';
@@ -48,7 +49,7 @@ async function link(c: Acc, r: any, o: Link): Promise<{ problems: Problem[]; aga
   }
   await tx(c.scope, async q => { await setState(q, x.i, { review: info.review, verified: info.verified, until: o.until, warned: null, dead: false, ban: null, news, more: nums.filter(n => !x.rows.some(z => z.ext_id === n.ext_id)).map(z => ({ id: z.ext_id, phone: z.phone, name: z.name, state: z.state })) }); await mark(q, a, { kind: 'account', now: x.old ? 'AGAIN' : 'CONNECTED' }); await audit(q, r, c.me, x.old ? 'Connected WhatsApp again' : 'Connected WhatsApp', info.name, a) });
   const problems: Problem[] = []; if (o.way === 'signup') for (const n of x.rows) { const s = nums.find(z => z.ext_id === n.ext_id); if (!s || s.on || s.biz_app || (o.biz && n.ext_id === o.phone) || (o.phone && n.ext_id !== o.phone)) continue; const p = await register(a, o.token, n); if (p) problems.push(p) }
-  if (o.biz && o.phone) await tx(c.scope, q => q.all('update wa_numbers set biz_app = true where ext_id = $1', [o.phone])); return { problems, again: !!x.old };
+  if (o.biz && o.phone) { await tx(c.scope, q => q.all('update wa_numbers set biz_app = true where ext_id = $1', [o.phone])); await askOld(a, o.token, o.phone).catch(e => console.error('old chats:', e.message)) } return { problems, again: !!x.old };
 }
 /** The address of an app that somebody uses for other programs too is left alone. Messages still come here, because the business account gets an address of its own. */
 async function appNews(app: { id: string; secret: string }, url: string, word: string): Promise<'set' | 'other'> {
