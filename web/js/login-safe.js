@@ -1,5 +1,5 @@
 // Safety of the login: the forced set-up of a second step, news about a login, "that was not me", the rules of the platform and the agency, and files that need a fresh proof.
-const lgKinds={login:['A login from a new browser or place','log-in'],password:['Your password was changed','key-round'],two_off:['Two-step login was turned off','shield-check'],passkey:['A passkey was added','fingerprint'],key:['A new API key was made','key-round'],admin:['There is a new admin','users']};
+const lgKinds={login:['A login from a new browser or place','log-in'],password:['Your password was changed','key-round'],two_off:['Two-step login was turned off','shield-check'],passkey:['A passkey was added','fingerprint'],key:['A new API key was made','key-round'],admin:['There is a new admin','users'],support:['Somebody can now work in the logins of your team','eye']};
 const lgWhere=e=>`${when(e.at)} · ${u(e.agent)} · ${u(e.ip||'')}`,lgWhat=e=>`${lgKinds[e.kind][0]}${e.item&&e.kind!=='login'?`: </span>${u(e.item)}<span>`:''}`;
 
 /* The bar on top, until somebody has looked */

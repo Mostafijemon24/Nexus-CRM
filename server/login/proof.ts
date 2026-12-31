@@ -14,12 +14,14 @@ export const DANGER: Row[] = [
   [['GET'], '/api/agency/compliance/export/:id'], [['GET'], IN + '/contacts/export'], [['GET'], IN + '/companies/export'],
   ...['/api/platform', '/api/agency', IN].flatMap((b): Row[] => [[['GET'], b + '/backup/:id/file'], [['POST'], b + '/backup/key'], [['POST'], b + '/backup/:id/restore']]),
   // Keys for other programs
-  [['POST'], '/api/agency/keys'], [['POST'], IN + '/report/keys'], [['PUT'], IN + '/report/keys/:id'], [['POST'], IN + '/report/keys/:id/rotate'], [['POST'], IN + '/mcp/keys'], [['PUT'], IN + '/mcp/keys/:id'],
+  [['POST'], '/api/me/extension/code'], [['POST'], '/api/accounts/:acc/buy-domain'], [['POST'], '/api/agency/keys'], [['POST'], IN + '/report/keys'], [['PUT'], IN + '/report/keys/:id'], [['POST'], IN + '/report/keys/:id/rotate'], [['POST'], IN + '/mcp/keys'], [['PUT'], IN + '/mcp/keys/:id'],
   // Where the money goes
   [['POST', 'DELETE'], '/api/platform/pay'], [['POST', 'DELETE'], '/api/agency/pay'], [['POST', 'DELETE'], IN + '/money/providers/:kind'],
   // Who owns it, and how people get in
   [['POST'], '/api/agency/team', b => b?.role === 'owner'], [['PUT'], '/api/agency/team/:id', b => b?.role === 'owner'], [['POST'], '/api/agency/team/:id/reset'],
   [['PUT'], '/api/agency/security'], [['PUT'], '/api/platform/security'], [['POST'], '/api/agency/security/end'], [['POST'], '/api/platform/security/end'], [['PUT', 'DELETE'], '/api/agency/sso'], [['PUT', 'DELETE'], IN + '/law/sso'], [['PUT'], '/api/agency/sso/rules'], [['PUT'], IN + '/law/sso/rules'], [['POST', 'DELETE'], IN + '/money/terminal/square'], [['POST'], '/api/agency/sso/scim'], [['POST'], IN + '/law/sso/scim'], [['POST'], '/api/me/totp/off'],
+  // Working in the login of somebody else, and who may do it
+  [['POST'], '/api/agency/visits'], [['PUT'], '/api/agency/visits/rights/:id'], [['PUT'], '/api/agency/visits/settings'],
 ];
 const LIST = new Map<string, Row[2] | true>(); for (const [m, u, when] of DANGER) for (const x of m) LIST.set(x + ' ' + u, when || true);
 
