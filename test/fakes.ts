@@ -141,3 +141,15 @@ export async function outFake(port = 0) {
   /** answer(/^GET www.googleapis.com\/calendar/, a => ({ items: [] })). The newest one that fits wins. Return { status, json } for an error. */
   return { url: `http://127.0.0.1:${(s.address() as any).port}`, log, answer: (x: RegExp, f: (a: Ask) => any) => { on.push([x, f]) }, close: () => s.close() };
 }
+
+/** Meta as WhatsApp, Messenger and Instagram see it. Give it the outFake; it answers for graph.facebook.com and keeps what was sent. news() signs a delivery like Meta does. */
+export const META = { app: '900100200300', secret: 'meta-app-secret-1', token: 'EAAtoken1', page: '700800900', pageToken: 'EAApage1', ig: '178400001', waba: '555000111', phone: '106540001' };
+export function metaFake(F: Awaited<ReturnType<typeof outFake>>) {
+  const s = { sent: [] as any[], n: 0, no: null as null | { code: number; message?: string; error_subcode?: number; is_transient?: boolean }, templates: [] as any[], uploads: 0 }, G = 'graph\\.facebook\\.com/v27\\.0/', err = (e: any, status = 400) => ({ status, json: { error: { message: 'Meta says no', type: 'OAuthException', ...e } } });
+  const may = (a: any, t: string[]) => t.includes(String(a.headers.authorization || '').replace('Bearer ', '')), on = (r: string, t: string[], f: (a: any) => any) => F.answer(new RegExp(r.replace('G/', G)), a => may(a, t) ? s.no ? err(s.no) : f(a) : err({ code: 190 }, 401));
+  on(`^POST G/\\d+/media$`, [META.token], () => ({ id: 'media' + ++s.uploads })); on(`^GET G/media\\w+$`, [META.token], a => ({ id: a.at.split('/').pop(), url: 'https://lookaside.fbsbx.com/' + a.at.split('/').pop(), mime_type: 'image/png', file_size: 70 })); F.answer(/^GET lookaside\.fbsbx\.com/, a => may(a, [META.token]) ? { data: PNG, type: 'image/png' } : { status: 401, json: {} }); F.answer(/^GET scontent\.fbcdn\.net/, () => ({ data: PNG, type: 'image/png' }));
+  on(`^POST G/${META.phone}/messages$`, [META.token], a => { s.sent.push(a.body); return { messaging_product: 'whatsapp', messages: [{ id: 'wamid.OUT' + ++s.n }] } }); on(`^POST G/(${META.page})/messages$`, [META.pageToken], a => { s.sent.push(a.body); return { recipient_id: a.body.recipient.id || 'psid-from-comment', message_id: 'm_OUT' + ++s.n } });
+  on(`^GET G/(psid|igsid)\\w*$`, [META.pageToken], a => a.query.get('fields')!.includes('username') ? { name: 'Ines Gram', username: 'ines.gram' } : { first_name: 'Paula', last_name: 'Page' });
+  return s;
+}
+export const wa = (v: any, field = 'messages') => ({ object: 'whatsapp_business_account', entry: [{ id: META.waba, changes: [{ field, value: { messaging_product: 'whatsapp', metadata: { display_phone_number: '15550783881', phone_number_id: META.phone }, ...v } }] }] });

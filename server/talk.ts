@@ -9,11 +9,12 @@ import { urlFor, baseHost } from './config.ts';
 import { homeOf, mergeHtml, outLink, prefsLink, track } from './fill.ts';
 import { t } from './words.ts';
 import { gate, setOf } from './report/settings.ts';
+import { readyNet, refused, sendNet } from './meta/out.ts';
 
 export type At = { agency: string; account: string };
-export type Channel = { id: string; agency_id: string; account_id: string; kind: 'twilio' | 'email'; config: any; secret_enc: string; hook: string; state: any; error: string | null; checked_at: Date | null; created_at: Date };
+export type Channel = { id: string; agency_id: string; account_id: string; kind: 'twilio' | 'email' | 'whatsapp' | 'meta'; app: string | null; config: any; secret_enc: string; hook: string; state: any; error: string | null; checked_at: Date | null; created_at: Date };
 export type NewFile = { name: string; type: string; data: Buffer };
-export type Incoming = { contact: string; channel: 'SMS' | 'Email' | 'Call' | 'Chat'; visitor?: string | null; body?: string; subject?: string | null; status?: string; ours?: string | null; theirs?: string | null; provider: string; reply?: string | null; files?: NewFile[]; user?: string | null };
+export type Incoming = { contact: string; channel: 'SMS' | 'Email' | 'Call' | 'Chat' | 'WhatsApp' | 'Facebook' | 'Instagram'; extra?: object | null; at?: Date; visitor?: string | null; body?: string; subject?: string | null; status?: string; ours?: string | null; theirs?: string | null; provider: string; reply?: string | null; files?: NewFile[]; user?: string | null };
 const SYS = { scope: 'system' } as const;
 export const secret = <T = any>(c: Pick<Channel, 'id' | 'secret_enc'>): T => JSON.parse(open(c.secret_enc, 'channel:' + c.id));
 export const channel = (q: Q, kind: string) => q.one<Channel>('select * from channels where kind = $1', [kind]);
@@ -47,20 +48,22 @@ export async function personFor(q: Q, at: At, o: { phone?: string; email?: strin
 }
 /** Stores something that came in. Returns null when it was already here: providers send the same thing again when they are not sure. */
 export async function receive(q: Q, at: At, m: Incoming) {
-  const r = await q.one(`insert into messages (agency_id, account_id, contact_id, channel, is_out, status, subject, body, ours, theirs, provider_id, reply_to, user_id, visitor_id) values ($1, $2, $3, $4, false, $5, $6, $7, $8, $9, $10, $11, $12, $13) on conflict (account_id, provider_id) where provider_id is not null do nothing returning id`, [at.agency, at.account, m.contact, m.channel, m.status || 'Received', m.subject ? clean(m.subject, 500) : null, clean(m.body, 100000), m.ours || null, m.theirs || null, m.provider.slice(0, 900), m.reply || null, m.user || null, m.visitor || null]);
+  const r = await q.one(`insert into messages (agency_id, account_id, contact_id, channel, is_out, status, subject, body, ours, theirs, provider_id, reply_to, user_id, visitor_id, extra, at) values ($1, $2, $3, $4, false, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, coalesce($15, now())) on conflict (account_id, provider_id) where provider_id is not null do nothing returning id`, [at.agency, at.account, m.contact, m.channel, m.status || 'Received', m.subject ? clean(m.subject, 500) : null, clean(m.body, 100000), m.ours || null, m.theirs || null, m.provider.slice(0, 900), m.reply || null, m.user || null, m.visitor || null, m.extra || null, m.at || null]);
   if (!r) return null; await addFiles(q, at, r.id, m.files || []);
   await touch(q, at, m.contact, { channel: m.channel, text: m.channel === 'Call' ? 'Incoming call' : m.subject && !m.body?.trim() ? m.subject : m.body?.trim() || (m.files?.length ? m.files[0]!.name : ''), out: false, unread: m.channel !== 'Call' }); if (m.channel !== 'Call') await waiting(q, m.contact);
   return r.id as string;
 }
 export const addFiles = async (q: Q, at: At, message: string, files: NewFile[]) => { for (const f of files) await q.all('insert into files (agency_id, account_id, message_id, name, type, size, data) values ($1, $2, $3, $4, $5, $6, $7)', [at.agency, at.account, message, clean(f.name, 150).replace(/[/\\\r\n"]/g, '_') || 'file', clean(f.type, 100), f.data.length, f.data]) };
 
-export async function queue(q: Q, at: At, m: { contact: string; channel: 'SMS' | 'Email'; body: string; subject?: string | null; ours: string; theirs: string; user?: string | null; auto?: string | null; when?: Date | null; reply?: string | null; files?: NewFile[]; mail_id?: string | null; vars?: object | null; bulk?: boolean; flow_id?: string | null; step?: string | null; run_id?: string | null; campaign_id?: string | null; variant?: string | null; quiet?: boolean }) {
-  const id = (await q.one('insert into messages (agency_id, account_id, contact_id, channel, is_out, status, subject, body, ours, theirs, user_id, auto, send_at, reply_to, mail_id, vars, bulk, flow_id, step, run_id, campaign_id, variant) values ($1, $2, $3, $4, true, $5, $6, $7, $8, $9, $10, $11, coalesce($12, now()), $13, $14, $15, $16, $17, $18, $19, $20, $21) returning id', [at.agency, at.account, m.contact, m.channel, m.when ? 'Scheduled' : 'Waiting', m.subject || null, m.body, m.ours, m.theirs, m.user || null, m.auto || null, m.when || null, m.reply || null, m.mail_id || null, m.vars || null, !!m.bulk, m.flow_id || null, m.step || null, m.run_id || null, m.campaign_id || null, m.variant || null]))!.id as string;
+export async function queue(q: Q, at: At, m: { contact: string; channel: 'SMS' | 'Email' | 'WhatsApp' | 'Facebook' | 'Instagram'; extra?: object | null; body: string; subject?: string | null; ours: string; theirs: string; user?: string | null; auto?: string | null; when?: Date | null; reply?: string | null; files?: NewFile[]; mail_id?: string | null; vars?: object | null; bulk?: boolean; flow_id?: string | null; step?: string | null; run_id?: string | null; campaign_id?: string | null; variant?: string | null; quiet?: boolean }) {
+  const id = (await q.one('insert into messages (agency_id, account_id, contact_id, channel, is_out, status, subject, body, ours, theirs, user_id, auto, send_at, reply_to, mail_id, vars, bulk, flow_id, step, run_id, campaign_id, variant, extra) values ($1, $2, $3, $4, true, $5, $6, $7, $8, $9, $10, $11, coalesce($12, now()), $13, $14, $15, $16, $17, $18, $19, $20, $21, $22) returning id', [at.agency, at.account, m.contact, m.channel, m.when ? 'Scheduled' : 'Waiting', m.subject || null, m.body, m.ours, m.theirs, m.user || null, m.auto || null, m.when || null, m.reply || null, m.mail_id || null, m.vars || null, !!m.bulk, m.flow_id || null, m.step || null, m.run_id || null, m.campaign_id || null, m.variant || null, m.extra || null]))!.id as string;
   await addFiles(q, at, id, m.files || []); if (!m.when && !m.quiet) await touch(q, at, m.contact, { channel: m.channel, text: m.body || m.files?.[0]?.name || '', out: true }); if (!m.when && m.user) await byHand(q, m.contact, id); return id;
 }
 export const fileLink = (at: At, id: string) => `${urlFor(baseHost)}/hooks/file/${sign({ k: 'file', g: at.agency, c: at.account, f: id }, 2 * 86400_000)}`;
 
 /* Sending, by the worker */
+/** The connection that a channel outside of texts and email goes through. */
+const NETWORK: Record<string, 'whatsapp' | 'meta' | undefined> = { WhatsApp: 'whatsapp', Facebook: 'meta', Instagram: 'meta' };
 const WAIT = [1, 5, 15, 60], UNSURE = 'The connection broke while this was being sent. It may have arrived. Check before you send it again.';
 class Stop extends Error {}
 /** When the agency pays for texts and calls, they come out of the wallet of the client. */
@@ -69,25 +72,27 @@ export const canCall = async (q: Q, account: string, c: { config: any }) => c.co
 /** Why no call may start now, or null. */
 export const noCall = async (q: Q, account: string, c: { config: any }) => await stopped(q, account) || (!await canCall(q, account, c) ? EMPTY : (await q.one(`select rp_over($1, 'calls') as x`, [account]))!.x ? 'The limit for call minutes of this month is reached' : null);
 async function sendOne(m: any) {
-  const at = { agency: m.agency_id, account: m.account_id }, acc = { scope: 'account', ...at } as const;
-  const x = await tx(acc, async q => ({ no: await refuse(q, m), g: await gate(q, m), open: m.channel !== 'SMS' || (await q.one('select wallet_open($1) as ok', [at.account]))!.ok, c: await channel(q, m.channel === 'SMS' ? 'twilio' : 'email'), k: await q.one('select no_sms, no_email, deleted_at from contacts where id = $1', [m.contact_id]), files: await q.all('select id, name, type, data from files where message_id = $1 order by created_at, id', [m.id]), home: m.bulk ? await homeOf(q, at) : null, html: m.mail_id ? (await q.one('select html from mail_bodies where id = $1', [m.mail_id]))?.html as string : null }));
+  const at = { agency: m.agency_id, account: m.account_id }, acc = { scope: 'account', ...at } as const, sms = m.channel === 'SMS', net = NETWORK[m.channel];
+  const x = await tx(acc, async q => ({ no: await refuse(q, m), g: await gate(q, m), open: (!sms && net !== 'whatsapp') || (await q.one('select wallet_open($1) as ok', [at.account]))!.ok, c: await channel(q, sms ? 'twilio' : net || 'email'), k: await q.one('select no_sms, no_email, no_wa, no_dm, deleted_at from contacts where id = $1', [m.contact_id]), files: await q.all('select id, name, type, data from files where message_id = $1 order by created_at, id', [m.id]), home: m.bulk ? await homeOf(q, at) : null, html: m.mail_id ? (await q.one('select html from mail_bodies where id = $1', [m.mail_id]))?.html as string : null }));
   if (x.g.wait) return void await tx(acc, q => q.all(`update messages set status = 'Waiting', send_at = $2, tries = tries - 1 where id = $1 and status = 'Sending'`, [m.id, x.g.wait])); if (x.g.more) m.body = (m.body || '') + x.g.more;
   let out: { provider: string; segments?: number } | null = null, error: string | null = null, code: string | null = null, again = false;
   try {
-    if (!x.c) throw new Stop(m.channel === 'SMS' ? 'Text messages are not connected any more' : 'Email is not connected any more');
+    if (!x.c) throw new Stop(sms ? 'Text messages are not connected any more' : net ? 'This channel is not connected any more' : 'Email is not connected any more');
     if (x.no) throw new Stop(x.no);
     if (!x.open && x.c.config.payer === 'agency') throw new Stop(EMPTY);
-    if (!x.k || x.k.deleted_at) throw new Stop('This contact was deleted'); if (m.channel === 'SMS' ? x.k.no_sms : x.k.no_email) throw new Stop(m.channel === 'SMS' ? 'This person has opted out of text messages' : 'This person does not want email');
+    if (!x.k || x.k.deleted_at) throw new Stop('This contact was deleted'); if (sms ? x.k.no_sms : net ? x.k[net === 'whatsapp' ? 'no_wa' : 'no_dm'] : x.k.no_email) throw new Stop(sms ? 'This person has opted out of text messages' : net ? 'This person does not want messages here' : 'This person does not want email');
     if (x.g.stop) throw new Stop(x.g.stop);
-    if (m.channel === 'SMS') { const l: Login = { sid: x.c.config.sid, token: secret(x.c).token }, r = await api(l, 'POST', '/Messages.json', { To: m.theirs, From: m.ours, StatusCallback: hookUrl(x.c.hook, 'status', { m: m.id }), ...(m.body ? { Body: m.body } : {}), ...(x.files.length ? { MediaUrl: x.files.map(f => fileLink(at, f.id)) } : {}) }); out = { provider: r.sid, segments: Number(r.num_segments) || 1 } }
+    if (net) out = await sendNet(at, m, await tx(acc, q => readyNet(q, at, m)), x.files as any);
+    else if (sms) { const l: Login = { sid: x.c.config.sid, token: secret(x.c).token }, r = await api(l, 'POST', '/Messages.json', { To: m.theirs, From: m.ours, StatusCallback: hookUrl(x.c.hook, 'status', { m: m.id }), ...(m.body ? { Body: m.body } : {}), ...(x.files.length ? { MediaUrl: x.files.map(f => fileLink(at, f.id)) } : {}) }); out = { provider: r.sid, segments: Number(r.num_segments) || 1 } }
     else out = { provider: await sendMail({ ...x.c.config, password: secret(x.c).password } as MailLogin, { id: m.id, to: m.theirs, subject: m.subject || '', text: m.body, reply: m.reply_to, files: x.files, ...(x.home ? designed(m, x.home, x.html) : {}) }) };
   } catch (e: any) {
-    error = e.unsure ? UNSURE : String(e.message || 'Unknown problem').slice(0, 300); again = !!e.again && m.tries <= WAIT.length; if (e instanceof TwilioError && e.code) code = String(e.code);
+    error = e.unsure ? UNSURE : String(e.message || 'Unknown problem').slice(0, 300); again = !!e.again && m.tries <= WAIT.length; if ((e instanceof TwilioError || net) && e.code) code = String(e.code);
     if (!(e instanceof Stop) && !(e instanceof TwilioError) && !e.known) console.error('message not sent:', e.message);
   }
   await tx(acc, async q => {
     if (out) await q.all(`update messages set status = case when status = 'Sending' then 'Sent' else status end, provider_id = $2, segments = $3, error = null, error_code = null where id = $1`, [m.id, out.provider, out.segments || null]);
     else await q.all(`update messages set status = $2, error = $3, error_code = $4, send_at = now() + $5 * interval '1 minute' where id = $1 and status = 'Sending'`, [m.id, again ? 'Waiting' : 'Failed', error, code, again ? WAIT[m.tries - 1] : 0]);
+    if (net && !out) await refused(q, m, Number(code), error);
     if (code === '21610') await q.all('update contacts set no_sms = true where id = $1', [m.contact_id]);
     if (out && m.was === 'Scheduled') { await touch(q, at, m.contact_id, { channel: m.channel, text: m.body, out: true }); if (m.user_id) await byHand(q, m.contact_id, m.id) }
   });

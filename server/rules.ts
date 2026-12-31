@@ -1,4 +1,6 @@
 // What happens by itself with mail and text messages that come in: forwarding rules and answers to key words. Also the target for answering.
+import { offOf, type Net } from './meta/base.ts';
+import { queueNet } from './meta/out.ts';
 import { tx, type Q } from './db.ts';
 import { isId } from './http.ts';
 import { deliver, start, tagsOf } from './flows.ts';
@@ -34,12 +36,12 @@ export async function applyRules(q: Q, at: At, c: Channel, m: Mail): Promise<{ k
 }
 
 /** Somebody sent a word such as HOURS. The longest word that fits wins. True when there was an answer, so that no agent answers as well. */
-export async function answerWord(q: Q, at: At, m: { contact: string; text: string; ours: string; theirs: string }) {
+export async function answerWord(q: Q, at: At, m: { contact: string; text: string; ours: string; theirs: string; channel?: Net }) {
   const said = m.text.trim().toLowerCase(), bare = said.replace(/[^\p{L}\p{M}\p{N}\s]/gu, '').trim(); if (!bare) return false;
   const k = (await q.all('select * from keywords where is_on order by length(word) desc, created_at')).find(k => { const w = k.word.toLowerCase(); return k.whole ? bare === w : ` ${bare.replace(/\s+/g, ' ')} `.includes(` ${w} `) }); if (!k) return false;
-  await q.all('update keywords set hits = hits + 1 where id = $1', [k.id]); const c = (await q.one('select no_sms from contacts where id = $1', [m.contact]))!;
+  await q.all('update keywords set hits = hits + 1 where id = $1', [k.id]); const c = (await q.one('select no_sms, no_wa, no_dm from contacts where id = $1', [m.contact]))!, net = m.channel;
   // Two machines could answer each other for ever.
-  if (k.answer && !c.no_sms && (await q.one(`select count(*)::int n from messages where contact_id = $1 and auto = 'Keyword' and at > now() - interval '1 hour'`, [m.contact]))!.n < 10) await queue(q, at, { contact: m.contact, channel: 'SMS', body: merge(k.answer, await values(q, at, m.contact)).slice(0, 1600), ours: m.ours, theirs: m.theirs, auto: 'Keyword' });
+  if (k.answer && !c[net ? offOf(net) : 'no_sms'] && (await q.one(`select count(*)::int n from messages where contact_id = $1 and auto = 'Keyword' and at > now() - interval '1 hour'`, [m.contact]))!.n < 10) { const body = merge(k.answer, await values(q, at, m.contact)); if (net) await queueNet(q, at, { contact: m.contact, net, ours: m.ours, body: body.slice(0, 1000), auto: 'Keyword' }); else await queue(q, at, { contact: m.contact, channel: 'SMS', body: body.slice(0, 1600), ours: m.ours, theirs: m.theirs, auto: 'Keyword' }) }
   if (k.tag) await q.all('update contacts set tags = array(select distinct unnest(tags || $2::text[])), updated_at = now() where id = $1 and not tags @> $2::text[]', [m.contact, tagsOf(k.tag)]);
   if (k.flow_id) { const w = await q.one('select id, version from workflows where id = $1 and is_on and deleted_at is null', [k.flow_id]); if (w) await start(q, at, w as any, m.contact, { data: { text: m.text.slice(0, 500) } }) } return !!k.answer;
 }

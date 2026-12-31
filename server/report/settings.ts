@@ -20,14 +20,14 @@ export const once = async (q: Q, at: Place, key: string) => !!(await q.one('inse
 
 /** What may not go out right now. stop: never. wait: at this time. more: is added to the text. */
 export async function gate(q: Q, m: { contact_id: string; channel: string; bulk?: boolean; campaign_id?: string | null; flow_id?: string | null; user_id?: string | null; body?: string | null; id: string; account_id: string }): Promise<{ stop?: string; wait?: Date; more?: string }> {
-  const sms = m.channel === 'SMS'; if ((await q.one('select rp_over($1, $2) as x', [m.account_id, sms ? 'sms' : 'email']))!.x) return { stop: sms ? 'The limit for text messages of this month is reached' : 'The limit for emails of this month is reached' };
+  const sms = m.channel === 'SMS', net = !sms && m.channel !== 'Email'; if (!net && (await q.one('select rp_over($1, $2) as x', [m.account_id, sms ? 'sms' : 'email']))!.x) return { stop: sms ? 'The limit for text messages of this month is reached' : 'The limit for emails of this month is reached' };
   if (!m.campaign_id && !m.flow_id && !m.bulk) return {};
   const s = await setOf(q), news = !!m.campaign_id || !!(m.flow_id && (await q.one('select kind from workflows where id = $1', [m.flow_id]))?.kind === 'emails');
   if (news) {
     const w = await q.one('select * from rp_wishes where contact_id = $1', [m.contact_id]);
-    if (w && !(sms ? w.news_sms : w.news_email)) return { stop: 'This person chose not to get news this way' };
+    if (w && !(sms ? w.news_sms : net ? w.news_wa : w.news_email)) return { stop: 'This person chose not to get news this way' };
     if (w?.often === 'month' && await q.one(`select 1 from messages where contact_id = $1 and id <> $2 and channel = $3 and is_out and campaign_id is distinct from $4 and (campaign_id is not null or flow_id in (select id from workflows where kind = 'emails')) and status in ('Sent', 'Delivered') and at > now() - interval '30 days' limit 1`, [m.contact_id, m.id, m.channel, m.campaign_id || null])) return { stop: 'This person wants news once a month at most' };
-    if (!sms && s.rules.optin && await q.one(`select 1 from contacts c where c.id = $1 and c.created_at >= $2::timestamptz and not exists (select 1 from rp_consents x where x.contact_id = c.id and x.what = 'Email' and x.given and x.how = 'Confirmed by email')`, [m.contact_id, s.rules.optin_since || new Date(0)])) return { stop: 'This person has not confirmed the email address yet' };
+    if (!sms && !net && s.rules.optin && await q.one(`select 1 from contacts c where c.id = $1 and c.created_at >= $2::timestamptz and not exists (select 1 from rp_consents x where x.contact_id = c.id and x.what = 'Email' and x.given and x.how = 'Confirmed by email')`, [m.contact_id, s.rules.optin_since || new Date(0)])) return { stop: 'This person has not confirmed the email address yet' };
   }
   const z = s.rules.quiet; if (z.on && !m.user_id) { const o = await q.one<{ t: Date; now: Date }>('select open_until(now(), 0, $1::jsonb, a.timezone) as t, now() as now from accounts a where a.id = $2', [JSON.stringify(openHours(z)), m.account_id]); if (o && +o.t > +o.now) return { wait: o.t } }
   return sms && m.campaign_id && s.rules.line && !/\bstop\b/i.test(m.body || '') ? { more: '\n' + s.rules.line } : {};

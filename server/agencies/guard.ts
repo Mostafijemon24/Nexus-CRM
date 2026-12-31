@@ -15,19 +15,19 @@ export const warmDay = (from: string | Date | null) => { if (!from) return null;
 
 /** Which messages have to wait right now. One key is an agency or an account with a channel, or an agency with the domain of the sender. */
 export async function held(q: Q, bulk: boolean): Promise<string[]> {
-  const no: string[] = []; for (const s of await q.all('select agency_id, account_id from send_stops where ended_at is null')) for (const c of ['SMS', 'Email']) no.push((s.account_id || s.agency_id) + c);
+  const no: string[] = []; for (const s of await q.all('select agency_id, account_id from send_stops where ended_at is null')) for (const c of ['SMS', 'Email', 'WhatsApp', 'Facebook', 'Instagram']) no.push((s.account_id || s.agency_id) + c);
   const all = await limitsOf(q), own = await q.all('select agency_id, limits from agency_limits'), any = (l: any) => l.sms_hour || l.sms_day || l.mail_hour || l.mail_day;
   if (any(all) || own.some(o => any(o.limits))) for (const a of await q.all(`select agency_id as id, (select count(*) from messages m where m.agency_id = d.agency_id and at > now() - interval '1 hour' and is_out and channel = 'SMS' and status in ('Sending', 'Sent', 'Delivered', 'Failed')) as sh, (select count(*) from messages m where m.agency_id = d.agency_id and at > now() - interval '1 day' and is_out and channel = 'SMS' and status in ('Sending', 'Sent', 'Delivered', 'Failed')) as sd,
     (select count(*) from messages m where m.agency_id = d.agency_id and at > now() - interval '1 hour' and is_out and channel = 'Email' and status in ('Sending', 'Sent', 'Delivered', 'Failed')) as mh, (select count(*) from messages m where m.agency_id = d.agency_id and at > now() - interval '1 day' and is_out and channel = 'Email' and status in ('Sending', 'Sent', 'Delivered', 'Failed')) as md from (select distinct agency_id from messages where status in ('Scheduled', 'Waiting') and send_at <= now()) d`)) {
     const l = { ...all, ...own.find(o => o.agency_id === a.id)?.limits } as Limits; if ((l.sms_hour && a.sh >= l.sms_hour) || (l.sms_day && a.sd >= l.sms_day)) no.push(a.id + 'SMS'); if ((l.mail_hour && a.mh >= l.mail_hour) || (l.mail_day && a.md >= l.mail_day)) no.push(a.id + 'Email');
   }
   for (const d of await q.all(`select d.agency_id, d.domain, d.warm_from, (select count(*) from messages m where m.agency_id = d.agency_id and at >= date_trunc('day', now()) and is_out and channel = 'Email' and split_part(ours, '@', 2) = d.domain and status in ('Sending', 'Sent', 'Delivered', 'Failed')) as n from mail_domains d where warm_from > current_date - 30`)) { const w = warmDay(d.warm_from); if (w && d.n >= w.max) no.push(`${d.agency_id}@${d.domain}`) }
-  if (bulk) for (const a of await q.all(`select a.id from agency_opts o join accounts a on a.agency_id = o.agency_id where o.key = 'phone' and o.value->>'from' is not null and not ((now() at time zone a.timezone)::time between (o.value->>'from')::time and (o.value->>'to')::time)`)) no.push(a.id + 'SMS');
+  if (bulk) for (const a of await q.all(`select a.id from agency_opts o join accounts a on a.agency_id = o.agency_id where o.key = 'phone' and o.value->>'from' is not null and not ((now() at time zone a.timezone)::time between (o.value->>'from')::time and (o.value->>'to')::time)`)) no.push(a.id + 'SMS', a.id + 'WhatsApp');
   return no;
 }
 /** Why this one message may not go out, or null. Works in the scope of the account. */
 export async function refuse(q: Q, m: { agency_id: string; channel: string; theirs: string }): Promise<string | null> {
-  if ((await q.one('select is_blocked($1, $2) as x', [m.channel === 'SMS' ? 'Phone' : 'Email', m.theirs || '']))?.x) return 'This address is blocked on this server';
+  if ((await q.one('select is_blocked($1, $2) as x', [m.channel === 'Email' ? 'Email' : 'Phone', m.theirs || '']))?.x) return 'This address is blocked on this server';
   if (m.channel !== 'SMS') return null; const c: string[] = (await opt(q, m.agency_id, 'phone')).countries || []; return c.length && !c.some(x => m.theirs.startsWith('+' + x)) ? 'Your agency has not allowed texts to this country' : null;
 }
 /** Calls stop too when an account is paused. */
