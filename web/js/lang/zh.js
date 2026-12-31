@@ -12871,6 +12871,7 @@ I18N.zh={
 "WhatsApp will change the category of a template":"WhatsApp 将更改一个模板的类别",
 "WhatsApp works in both directions. Open the inbox to answer.":"WhatsApp 可双向收发消息。打开收件箱即可回复。",
 "WhatsApp, Facebook and Instagram":"WhatsApp、Facebook 和 Instagram",
+"WhatsApp, Messenger and Instagram, calls over WhatsApp, comments, lead forms in ads":"WhatsApp、Messenger 和 Instagram，WhatsApp 通话，评论，广告中的线索表单",
 "WhatsApp, for each delivered message":"WhatsApp，每条送达的消息",
 "When":"时间",
 "When WhatsApp is not possible":"无法使用 WhatsApp 时",

@@ -12871,6 +12871,7 @@ I18N.es={
 "WhatsApp will change the category of a template":"WhatsApp cambiará la categoría de una plantilla",
 "WhatsApp works in both directions. Open the inbox to answer.":"WhatsApp funciona en ambos sentidos. Abre la bandeja de entrada para responder.",
 "WhatsApp, Facebook and Instagram":"WhatsApp, Facebook e Instagram",
+"WhatsApp, Messenger and Instagram, calls over WhatsApp, comments, lead forms in ads":"WhatsApp, Messenger e Instagram, llamadas por WhatsApp, comentarios, formularios de captación en anuncios",
 "WhatsApp, for each delivered message":"WhatsApp, por cada mensaje entregado",
 "When":"Cuándo",
 "When WhatsApp is not possible":"Cuando WhatsApp no es posible",

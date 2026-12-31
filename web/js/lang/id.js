@@ -12871,6 +12871,7 @@ I18N.id={
 "WhatsApp will change the category of a template":"WhatsApp akan mengubah kategori sebuah template",
 "WhatsApp works in both directions. Open the inbox to answer.":"WhatsApp berfungsi dua arah. Buka kotak masuk untuk membalas.",
 "WhatsApp, Facebook and Instagram":"WhatsApp, Facebook, dan Instagram",
+"WhatsApp, Messenger and Instagram, calls over WhatsApp, comments, lead forms in ads":"WhatsApp, Messenger dan Instagram, panggilan lewat WhatsApp, komentar, formulir prospek di iklan",
 "WhatsApp, for each delivered message":"WhatsApp, per pesan yang terkirim",
 "When":"Waktu",
 "When WhatsApp is not possible":"Jika WhatsApp tidak bisa dipakai",

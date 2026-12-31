@@ -12871,6 +12871,7 @@ I18N.ar={
 "WhatsApp will change the category of a template":"سيغيّر WhatsApp فئة قالب",
 "WhatsApp works in both directions. Open the inbox to answer.":"يعمل WhatsApp في الاتجاهين. افتح صندوق الوارد للرد.",
 "WhatsApp, Facebook and Instagram":"WhatsApp وFacebook وInstagram",
+"WhatsApp, Messenger and Instagram, calls over WhatsApp, comments, lead forms in ads":"WhatsApp وMessenger وInstagram، والمكالمات عبر WhatsApp، والتعليقات، ونماذج العملاء المحتملين في الإعلانات",
 "WhatsApp, for each delivered message":"WhatsApp، لكل رسالة يتم تسليمها",
 "When":"الوقت",
 "When WhatsApp is not possible":"عندما يتعذر الإرسال على WhatsApp",

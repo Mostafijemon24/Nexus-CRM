@@ -12871,6 +12871,7 @@ I18N.bn={
 "WhatsApp will change the category of a template":"WhatsApp একটি টেমপ্লেটের ক্যাটাগরি বদলাবে",
 "WhatsApp works in both directions. Open the inbox to answer.":"WhatsApp-এ মেসেজ পাঠানো ও পাওয়া দুটোই কাজ করছে। উত্তর দিতে ইনবক্স খুলুন।",
 "WhatsApp, Facebook and Instagram":"WhatsApp, Facebook ও Instagram",
+"WhatsApp, Messenger and Instagram, calls over WhatsApp, comments, lead forms in ads":"WhatsApp, Messenger ও Instagram, WhatsApp-এ কল, কমেন্ট, অ্যাডের লিড ফর্ম",
 "WhatsApp, for each delivered message":"WhatsApp, পৌঁছানো প্রতিটি মেসেজের জন্য",
 "When":"কখন",
 "When WhatsApp is not possible":"WhatsApp-এ পাঠানো না গেলে",

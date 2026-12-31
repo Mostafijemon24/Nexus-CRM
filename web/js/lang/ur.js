@@ -12871,6 +12871,7 @@ I18N.ur={
 "WhatsApp will change the category of a template":"WhatsApp ایک ٹیمپلیٹ کا زمرہ بدل دے گا",
 "WhatsApp works in both directions. Open the inbox to answer.":"WhatsApp دونوں طرف سے کام کرتا ہے۔ جواب دینے کے لیے ان باکس کھولیں۔",
 "WhatsApp, Facebook and Instagram":"WhatsApp، Facebook اور Instagram",
+"WhatsApp, Messenger and Instagram, calls over WhatsApp, comments, lead forms in ads":"WhatsApp، Messenger اور Instagram، WhatsApp پر کالز، کمنٹس، اشتہارات کے لیڈ فارم",
 "WhatsApp, for each delivered message":"WhatsApp، ہر پہنچائے گئے پیغام کے لیے",
 "When":"کب",
 "When WhatsApp is not possible":"جب WhatsApp ممکن نہ ہو",
