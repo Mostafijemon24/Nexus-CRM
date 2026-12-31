@@ -35,8 +35,10 @@ Prices and countries change: look at the pages of Apple and Microsoft before you
     npm start            # tries it out
     npm run windows      # or mac, or linux: the installers are then in dist/
 
-A program for Mac can only be made on a Mac.
+A program for Mac can only be made on a Mac. On Linux, the installer for Windows needs Wine. The makers of electron-builder offer a container that has it:
+
+    docker run --rm -v "$PWD":/project -w /project electronuserland/builder:wine npm run windows
 
 ## What was tried and what was not
 
-The Linux program was built and started with this template. The makers of this program could not try the Mac version, signing, or a real Windows computer. Install your first version on one computer of each kind before you give it to clients.
+The Linux program was built and started with this template. The installer for Windows was built in the container above, but not on a Windows computer: nobody has installed or started it there. The Mac version, signing and a real run of the workflow were not tried. Install your first version on one computer of each kind before you give it to clients.

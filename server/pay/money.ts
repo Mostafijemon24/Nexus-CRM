@@ -9,6 +9,7 @@ import { ahead, because, type By, type Opt } from '../meta/touch.ts';
 import { e164 } from '../twilio.ts';
 import { t } from '../words.ts';
 import { AFTER, DONE, FAILED, desks, intentOf, invoiceOf, paypalOf, secretOf, SYS, start, type Desk, type Paid, type Try } from './desk.ts';
+import { refundSquare } from '../native/square.ts';
 import { fromStripe, PayError, stripe, toStripe } from './stripe.ts';
 import { amountOf, paypal } from './paypal.ts';
 import { gate } from '../selling/gate.ts';
@@ -194,13 +195,14 @@ export async function refund(at: At, id: string, o: { amount?: number | null; re
   const x = await tx(acc(at), async q => {
     const p = await q.one('select * from payments where id = $1 for update', [id]) || fail(404, 'Not found'), left = p.amount - p.refunded, n = o.amount ?? left; if (!['Paid', 'Partly refunded'].includes(p.status) || left <= 0) fail(409, 'There is nothing left to give back'); if (!Number.isSafeInteger(n) || n <= 0 || n > left) fail(400, 'Enter an amount up to what was paid', 'amount');
     if (!o.deposit) await gate(q, at, { kind: 'Refund', ref: p.id, size: n, about: [p.invoice_id ? (await q.one('select number from invoices where id = $1', [p.invoice_id]))?.number : p.order_id ? (await q.one('select number from orders where id = $1', [p.order_id]))?.number : '', show(n, p.currency)].filter(Boolean).join(', '), amount: n, currency: p.currency, contact: p.contact_id, user: o.user, opts: { amount: n, reason: o.reason } });
-    const d = ['Stripe', 'PayPal'].includes(p.provider) ? (await desks(q)).find(d => d.kind === p.provider) || fail(409, `${p.provider} is not connected any more`) : null;
+    const d = ['Stripe', 'PayPal', 'Square'].includes(p.provider) ? (p.provider === 'Square' ? await q.one<Desk>(`select * from pay_logins where kind = 'Square'`) : (await desks(q)).find(d => d.kind === p.provider)) || fail(409, `${p.provider} is not connected any more`) : null;
     // It is written down first. When the provider refuses, it is taken back.
     const r = (await q.one(`insert into refunds (agency_id, account_id, payment_id, amount, status, reason, user_id) values ($1, $2, $3, $4, 'Waiting', $5, $6) returning id`, [at.agency, at.account, p.id, n, o.reason || null, o.user]))!; await given(q, p.id, n); return { p, n, d, r: r.id as string };
   });
   try {
     let pid: string | null = null;
     if (x.d?.kind === 'Stripe') { const key = secretOf(x.d).key, pi = await intentOf(key, x.p.provider_id); if (!pi) throw new PayError('Stripe does not know this payment', 404); if (/^Interac\b/.test(x.p.method || '')) throw new PayError('Money from an Interac card can go back only while the card is held to the reader. Open the payment under Transactions and choose Give back on the reader.', 409); pid = (await stripe(key, 'POST', '/refunds', { payment_intent: pi, amount: toStripe(x.n, x.p.currency), metadata: { refund: x.r } }, x.r)).id }
+    if (x.d?.kind === 'Square') { if (/^Interac\b/.test(x.p.method || '')) throw new PayError('Money from an Interac card can go back only while the card is held to the reader. Open the payment under Transactions and choose Give back on the reader.', 409); pid = await refundSquare(x.d, x.p.provider_id, x.n, x.p.currency, x.r) }
     if (x.d?.kind === 'PayPal') { const r = await paypal(paypalOf(x.d), 'POST', `/v2/payments/captures/${x.p.provider_id}/refund`, { amount: amountOf(x.n, x.p.currency) }, x.r); if (['FAILED', 'CANCELLED'].includes(r.status)) throw new PayError('PayPal could not give the money back', 422); pid = r.id }
     await tx(acc(at), async q => { await q.all(`update refunds set status = 'Done', provider_id = $2 where id = $1`, [x.r, pid]); if (x.p.provider === 'Gift card') await q.all(`update gift_cards set balance = least(value, balance + $2) where id = (select gift_id from orders where id = $1)`, [x.p.order_id, x.n]) });
   } catch (e: any) {
@@ -208,7 +210,7 @@ export async function refund(at: At, id: string, o: { amount?: number | null; re
     await tx(acc(at), async q => { await q.all(`update refunds set status = 'Failed', error = $2 where id = $1`, [x.r, String(e.message).slice(0, 300)]); await given(q, x.p.id, -x.n) }); return say(Promise.reject(e));
   } return x;
 }
-const given = async (q: Q, id: string, n: number) => { const p = await q.one(`update payments set refunded = refunded + $2, status = case when refunded + $2 >= amount then 'Refunded' when refunded + $2 > 0 then 'Partly refunded' else 'Paid' end where id = $1 returning order_id`, [id, n]); if (p?.order_id) await q.all(`update orders o set status = case when (select sum(amount - refunded) from payments where order_id = o.id and status <> 'Failed') <= 0 then 'Refunded' else 'Paid' end where id = $1 and status in ('Paid', 'Refunded')`, [p.order_id]) };
+export const given = async (q: Q, id: string, n: number) => { const p = await q.one(`update payments set refunded = refunded + $2, status = case when refunded + $2 >= amount then 'Refunded' when refunded + $2 > 0 then 'Partly refunded' else 'Paid' end where id = $1 returning order_id`, [id, n]); if (p?.order_id) await q.all(`update orders o set status = case when (select sum(amount - refunded) from payments where order_id = o.id and status <> 'Failed') <= 0 then 'Refunded' else 'Paid' end where id = $1 and status in ('Paid', 'Refunded')`, [p.order_id]) };
 
 /* ---- News from Stripe ---- */
 const paymentFor = async (q: Q, d: Desk, intent: string) => { const p = await q.one(`select * from payments where provider = 'Stripe' and provider_id = $1 for update`, [intent]); if (p) return p; const i = await invoiceOf(secretOf(d).key, intent).catch(() => undefined); return i ? await q.one(`select * from payments where provider = 'Stripe' and provider_id = $1 for update`, [i]) : undefined };
