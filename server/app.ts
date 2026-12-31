@@ -6,6 +6,7 @@ import { baseHost, config, urlFor } from './config.ts';
 import { tx } from './db.ts';
 import { sha, same } from './crypto.ts';
 import { answered, failed } from './agencies/health.ts';
+import { seen } from './law/hipaa.ts';
 import { agencyHost, Fail, findSite, hostOf, site } from './http.ts';
 import auth from './routes/auth.ts';
 import people from './routes/people.ts';
@@ -55,7 +56,7 @@ export async function build() {
     if (r.method !== 'GET' && r.method !== 'HEAD' && !r.url.startsWith('/api/v1/')) { let from = ''; try { from = new URL(String(r.headers.origin)).host } catch {} if (from !== String(r.headers.host).toLowerCase() || r.headers['x-nexus'] !== '1') throw new Fail(403, 'This request was blocked') }
     await site(r);
   });
-  app.addHook('onResponse', answered);
+  app.addHook('onResponse', answered); app.addHook('onSend', seen);
   app.setErrorHandler((e: any, r, p) => {
     if (e instanceof Fail) return p.status(e.status).send({ error: e.message, field: e.field });
     if (e.code === '23P01') return p.status(409).send({ error: 'This person already has a booking at this time' });

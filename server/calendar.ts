@@ -1,4 +1,5 @@
 // Free times, bookings and the emails about them. Used by the staff screens, the public booking page and the worker.
+import { barred, hipaaOf } from './law/hipaa.ts';
 import { randomUUID } from 'node:crypto';
 import { config, urlFor } from './config.ts';
 import { sign, unsign } from './crypto.ts';
@@ -118,8 +119,10 @@ export async function sendDue() {
   const SYS = { scope: 'system' } as const, post = canMail() || config.test;
   const jobs = await tx(SYS, q => q.all(`update booking_mails set tries = tries + 1, send_at = now() + interval '10 minutes' where id in (select id from booking_mails where send_at <= now() order by send_at limit 20 for update skip locked) returning *`));
   for (const j of jobs) {
-    const at = { agency: j.agency_id, account: j.account_id }, m = await tx({ scope: 'account', ...at }, async q => ({ no: j.kind === 'reminder' && await q.one('select 1 from rp_wishes w join appointments a on a.contact_id = w.contact_id where a.id = $1 and not w.reminders', [j.appointment_id]), b: await details(q, j.appointment_id), user: j.to_user && await q.one('select email, lang from users where id = $1', [j.to_user]) }));
-    const b = m.b, team = !!j.to_user, off = !b || !!m.no || (team ? !m.user : !b.mails) || (b.status === 'Cancelled') !== /cancelled/.test(j.kind) || (j.kind === 'reminder' && +b.starts_at < Date.now());
+    const at = { agency: j.agency_id, account: j.account_id }, m = await tx({ scope: 'account', ...at }, async q => ({ no: j.kind === 'reminder' && await q.one('select 1 from rp_wishes w join appointments a on a.contact_id = w.contact_id where a.id = $1 and not w.reminders', [j.appointment_id]), h: await hipaaOf(q, at.account), bar: await barred(q, at.account, 'sysmail'), b: await details(q, j.appointment_id), user: j.to_user && await q.one('select email, lang from users where id = $1', [j.to_user]) }));
+    // With health data nobody can read from the email what the visit is about.
+    if (m.b && m.h?.cover) { m.b.calendar = t(m.b.lang, 'Your appointment'); m.b.guest_note = null; if (j.to_user) { m.b.contact = ''; m.b.phone = null; m.b.email = null } }
+    const b = m.b, team = !!j.to_user, off = !b || !!m.bar || !!m.no || (team ? !m.user : !b.mails) || (b.status === 'Cancelled') !== /cancelled/.test(j.kind) || (j.kind === 'reminder' && +b.starts_at < Date.now());
     let sent = off;
     if (!off) {
       const lang = team ? m.user.lang : b.lang, zone = team ? b.timezone : b.guest_zone || b.timezone, url = `${urlFor(agencyHost({ slug: b.ag_slug, custom_domain: b.custom_domain, domain_ok: b.domain_ok }))}/booking/${bookingToken(at, b.id)}`, line = (k: string, v: string | null) => v ? `${t(lang, k)}: ${v}` : null;

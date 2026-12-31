@@ -5,6 +5,7 @@ import { tx, type Q, type Scope } from './db.ts';
 import { sha } from './crypto.ts';
 import { guard, missing, standing, type Access } from './pay/access.ts';
 import { locked } from './pay/licence.ts';
+import { hipaaOf, isExport, mayExport, watch, type Hipaa } from './law/hipaa.ts';
 
 export class Fail extends Error { status: number; field?: string; constructor(status: number, message: string, field?: string) { super(message); this.status = status; this.field = field } }
 export const fail = (status: number, message: string, field?: string): never => { throw new Fail(status, message, field) };
@@ -36,7 +37,9 @@ export const setCookie = (p: FastifyReply, v: string, days = 30) => p.header('se
 export async function session(r: FastifyRequest): Promise<Me | null> {
   const t = cookie(r); if (!t) return null;
   return await tx({ scope: 'auth' }, async q => {
-    const m = await q.one<Me & { old: boolean }>(`select u.id, u.email, u.name, u.is_platform, u.lang, s.id as session, s.step, s.seen_at < now() - interval '5 minutes' as old from sessions s join users u on u.id = s.user_id where s.token_hash = $1 and s.host = $2 and s.expires_at > now()`, [sha(t), hostOf(r)]);
+    const m = await q.one<Me & { old: boolean; quiet: boolean; gone: number; idle: number | null }>(`select u.id, u.email, u.name, u.is_platform, u.lang, s.id as session, s.step, s.seen_at < now() - interval '5 minutes' as old, s.active_at < now() - interval '1 minute' as quiet, extract(epoch from now() - s.active_at)::float8 / 60 as gone, case when s.active_at < now() - interval '90 seconds' then lw_idle(u.id) end as idle from sessions s join users u on u.id = s.user_id where s.token_hash = $1 and s.host = $2 and s.expires_at > now()`, [sha(t), hostOf(r)]);
+    // Nobody did anything for as long as an account with health data allows. Requests that the page makes by itself do not count.
+    if (m?.idle && m.gone >= m.idle) { await q.all('delete from sessions where id = $1', [m.session]); return null } if (m?.quiet && r.headers['x-idle'] !== '1' && !/event-stream/.test(String(r.headers.accept))) await q.all('update sessions set active_at = now() where id = $1', [m.session]);
     if (m?.old) await q.all('update sessions set seen_at = now() where id = $1', [m.session]);
     return m || null;
   });
@@ -50,17 +53,17 @@ export async function platform(r: FastifyRequest) {
   if (s.kind !== 'platform' || !m.is_platform) fail(403, 'You do not have access to this');
   return { me: m, scope: { scope: 'platform' } as Scope };
 }
-type Gate = 'two' | 'ip' | null;
+type Gate = 'two' | 'ip' | 'sso' | null;
 /** Login rules that the agency set under Company. */
-const gate = (g: Gate, r: FastifyRequest) => { if (g) fail(403, g === 'two' ? 'Your agency asks everyone for two-step login. Turn it on under My login.' : `Your agency allows access only from certain places. Your address is ${r.ip}.`) };
+const gate = (g: Gate, r: FastifyRequest) => { if (g === 'sso') fail(403, 'Log in with the single sign-on of your company to open this'); if (g) fail(403, g === 'two' ? 'Your agency asks everyone for two-step login. Turn it on under My login.' : `Your agency allows access only from certain places. Your address is ${r.ip}.`) };
 /** role: owner or admin manage the agency. Staff may only list and open the sub-accounts they were added to. */
 export async function agency(r: FastifyRequest, staffToo = false) {
   const s = await site(r), m = await me(r); if (s.kind !== 'agency') return fail(404, 'There is nothing at this address');
   if (s.agency.status !== 'Active') fail(403, 'This agency is suspended');
-  const x = await tx({ scope: 'auth' }, q => q.one<{ role: string; gate: Gate }>('select role, agency_gate(agency_id, user_id, $3) as gate from memberships where user_id = $1 and agency_id = $2 and account_id is null', [m.id, s.agency.id, r.ip]));
+  const x = await tx({ scope: 'auth' }, q => q.one<{ role: string; gate: Gate }>('select role, lw_gate(agency_id, user_id, $3, $4, null) as gate from memberships where user_id = $1 and agency_id = $2 and account_id is null', [m.id, s.agency.id, r.ip, m.session]));
   if (!x || (x.role === 'staff' && !staffToo)) return fail(403, 'You do not have access to this');
   gate(x.gate, r); if (!/^\/api\/agency\/billing/.test(r.url)) { const p = await tx({ scope: 'auth' }, async q => (await q.one('select plan_of($1, null) as p', [s.agency.id]))?.p as Access); if (standing(p) === 'off' && r.method !== 'GET') fail(402, 'Your agency is paused because a payment is missing. Your data is safe.'); if (standing(p) === 'read' && r.method !== 'GET') fail(402, 'You can look at everything, but not change it, until the open bill is paid') }
-  await licensed(r); return { me: m, agency: s.agency, role: x.role, scope: { scope: 'agency', agency: s.agency.id } as Scope };
+  (r as any).lwMe = { agency: s.agency.id, user: m.id, who: m.name }; await licensed(r); return { me: m, agency: s.agency, role: x.role, scope: { scope: 'agency', agency: s.agency.id } as Scope };
 }
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 export const isId = (s: unknown): s is string => typeof s === 'string' && UUID.test(s);
@@ -71,14 +74,16 @@ export async function account(r: FastifyRequest, need: 'any' | 'admin' = 'any') 
   if (s.agency.status !== 'Active') fail(403, 'This agency is suspended');
   const f = await tx({ scope: 'auth' }, async q => {
     const a = await q.one('select id, name, timezone, profile, status from accounts where id = $1 and agency_id = $2', [acc, s.agency.id]);
-    return a && { a, gate: (await q.one('select agency_gate($1, $2, $3) as x', [s.agency.id, m.id, r.ip]))!.x as Gate, plan: (await q.one('select plan_of($1, $2) as mine, plan_of($1, null) as above', [s.agency.id, acc]))! as { mine: Access; above: Access }, ms: await q.all<{ account_id: string | null; role: string; only_assigned: boolean }>('select account_id, role, only_assigned from memberships where user_id = $1 and agency_id = $2 and (account_id is null or account_id = $3)', [m.id, s.agency.id, acc]) };
+    return a && { a, gate: (await q.one('select lw_gate($1, $2, $3, $4, $5) as x', [s.agency.id, m.id, r.ip, m.session, acc]))!.x as Gate, plan: (await q.one('select plan_of($1, $2) as mine, plan_of($1, null) as above', [s.agency.id, acc]))! as { mine: Access; above: Access }, ms: await q.all<{ account_id: string | null; role: string; only_assigned: boolean }>('select account_id, role, only_assigned from memberships where user_id = $1 and agency_id = $2 and (account_id is null or account_id = $3)', [m.id, s.agency.id, acc]) };
   });
   const top = f?.ms.some((x: any) => !x.account_id && x.role !== 'staff'), own = f?.ms.find((x: any) => x.account_id);
   if (!f || (!top && !own)) return fail(404, 'Not found'); // the same answer whether it is missing or not yours
   gate(f.gate, r); if (f.a.status !== 'Active' && !top) fail(403, 'This account is suspended');
   guard(r.method, r.url.split('?')[0]!, f.plan.mine, f.plan.above, !!top); await licensed(r);
   const admin = !!top || own!.role === 'admin'; if (need === 'admin' && !admin) fail(403, 'Only an admin of this account can do this');
-  return { me: m, agency: s.agency, account: f.a, admin, top: !!top, onlyMine: !admin && !!own?.only_assigned, scope: { scope: 'account', agency: s.agency.id, account: acc, user: m.id } as Scope };
+  const h = await tx({ scope: 'auth' }, q => hipaaOf(q, acc)), help = h && !admin && own!.only_assigned ? await tx({ scope: 'account', agency: s.agency.id, account: acc }, q => q.one('select reason from lw_emergencies where id = lw_emergency($1, $2)', [acc, m.id])) : null;
+  if (h) { const x = isExport(r); if (x) { const no = await tx({ scope: 'account', agency: s.agency.id, account: acc }, q => mayExport(q, h, acc, m.id, admin, !!top)); if (no) fail(403, no) } watch(r, { agency: s.agency.id, account: acc, user: m.id, who: m.name, reason: help?.reason || null, export: x }) }
+  return { me: m, agency: s.agency, account: f.a, admin, top: !!top, hipaa: h as Hipaa | null, onlyMine: !admin && !!own?.only_assigned && !help, scope: { scope: 'account', agency: s.agency.id, account: acc, user: m.id } as Scope };
 }
 
 export const audit = (q: Q, r: FastifyRequest | null, who: { id?: string; name: string } | null, action: string, item = '', at: { agency?: string; account?: string } = {}) =>

@@ -1,4 +1,5 @@
 // Campaigns: one message to many people, at a pace that mailboxes and phone companies accept. And everything that goes to other places: the team's own email, forwarded mail, webhooks.
+import { barred, hipaaOf } from './law/hipaa.ts';
 import { request as https } from 'node:https';
 import { request as http } from 'node:http';
 import { config } from './config.ts';
@@ -60,6 +61,7 @@ const FORBIDDEN = /^(host|content-length|transfer-encoding|connection|upgrade|ex
 async function one(d: any) {
   const at = { agency: d.agency_id, account: d.account_id }, p = d.payload; let error: string | null = null, gone = false;
   try {
+    const h = await tx({ scope: 'account', ...at }, async q => ({ no: await barred(q, at.account, d.kind === 'webhook' ? 'webhook' : p.forward || (!canMail() && !config.test) ? 'mail' : 'sysmail'), h: await hipaaOf(q, at.account) })); if (h.no) { gone = true; throw new Error(h.no) } if (h.h?.cover && d.kind === 'mail' && (d.run_id || p.forward || /^entry:/.test(d.key || ''))) { p.subject = `You have news in ${p.from || 'your account'}`; p.text = 'Log in to read it.'; delete p.html; delete p.head; d.files = null }
     if (d.kind === 'webhook') {
       const own = Object.fromEntries(String(p.headers || '').split(/\r?\n/).map(l => { const i = l.indexOf(':'); return [l.slice(0, i).trim(), l.slice(i + 1).trim()] }).filter(([k, v]) => k && v && /^[\w-]+$/.test(k) && !FORBIDDEN.test(k))), text = typeof p.body === 'string', body = p.method === 'GET' ? undefined : text ? p.body : JSON.stringify(p.body);
       const r = await call(p.url, { method: p.method, headers: { ...(body === undefined ? {} : { 'content-type': text && !/^\s*[[{]/.test(p.body) ? 'text/plain; charset=utf-8' : 'application/json' }), 'x-nexus-delivery': d.id, ...own }, body }); if (r.status < 200 || r.status > 299) { gone = r.status >= 400 && r.status < 500 && ![408, 425, 429].includes(r.status); throw new Error(`The other side answered with ${r.status}`) }

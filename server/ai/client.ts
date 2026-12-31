@@ -1,4 +1,5 @@
 // The only place that talks to the AI service. Every request first sets its highest price aside, so no limit can be passed, and ends as one line in the ledger.
+import { barred } from '../law/hipaa.ts';
 import Anthropic from '@anthropic-ai/sdk';
 import { config } from '../config.ts';
 import { open } from '../crypto.ts';
@@ -61,7 +62,7 @@ export type Answer = { text: string; json: any; blocks: Block[]; stop: string; c
 export async function ask(at: At, a: Ask): Promise<Answer> {
   const scope = { scope: 'account', ...at } as const;
   const { model, key, hold, secret } = await tx(scope, async q => {
-    const s = await setup(q); if (!s.key) throw new AiError('none', 'No AI key is connected yet'); const m0 = (await q.one(`select wallet_open($1) as money, may($1, 'ai') as may`, [at.account]))!; if (!m0.may) throw new AiError('limit', 'This is not part of your plan'); if ((await q.one('select rp_over($1, $2) as x', [at.account, /^(Phone agent|Call summary)$/.test(a.feature) ? 'voice' : 'ai']))!.x) throw new AiError('limit', 'The AI limit of this month is reached. It can be changed under Spending limits.'); if (s.key === 'agency' && !m0.money) throw new AiError('limit', 'The wallet is empty. Add money to it first.'); const row = s.key === 'own' ? s.own : s.above, model = a.model && MODELS[a.model] ? a.model : s.model, m = MODELS[model]!, size = tokens([a.system, a.tools, a.messages, a.schema]), p = m.long && size > 90_000 ? m.long : m, est = (size * p.in * 1.25 + a.max * p.out) / 1e6 * (a.web || a.mcp?.length ? 2 : 1) + (a.web || 0) * SEARCH; // what is found outside is read as well
+    const s = await setup(q); if (!s.key) throw new AiError('none', 'No AI key is connected yet'); const bar = await barred(q, at.account, 'ai', true); if (bar) throw new AiError('limit', bar); const m0 = (await q.one(`select wallet_open($1) as money, may($1, 'ai') as may`, [at.account]))!; if (!m0.may) throw new AiError('limit', 'This is not part of your plan'); if ((await q.one('select rp_over($1, $2) as x', [at.account, /^(Phone agent|Call summary)$/.test(a.feature) ? 'voice' : 'ai']))!.x) throw new AiError('limit', 'The AI limit of this month is reached. It can be changed under Spending limits.'); if (s.key === 'agency' && !m0.money) throw new AiError('limit', 'The wallet is empty. Add money to it first.'); const row = s.key === 'own' ? s.own : s.above, model = a.model && MODELS[a.model] ? a.model : s.model, m = MODELS[model]!, size = tokens([a.system, a.tools, a.messages, a.schema]), p = m.long && size > 90_000 ? m.long : m, est = (size * p.in * 1.25 + a.max * p.out) / 1e6 * (a.web || a.mcp?.length ? 2 : 1) + (a.web || 0) * SEARCH; // what is found outside is read as well
     const h = (await q.one('select ai_hold($1, $2, $3, $4, $5, $6) as h', [a.feature, model, s.key, est.toFixed(6), a.ref || null, a.user || null]))!.h as string;
     return { model, key: s.key, hold: h, secret: open(row.key_enc, keyName(row.id)) };
   });

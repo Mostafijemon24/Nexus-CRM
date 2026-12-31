@@ -9,7 +9,7 @@ import { check, checkAll, rulesOf, tidy } from '../people/clean.ts';
 import { once } from '../mobile/once.ts';
 
 export type Field = { key: string; label: string; type: string; options: string[] };
-const fields = (q: Q) => q.all<Field>('select key, label, type, options from custom_fields order by position, created_at');
+const fields = (q: Q) => q.all<Field>('select key, label, type, options, sensitive from custom_fields order by position, created_at');
 const tags = (v: unknown) => [...new Set((Array.isArray(v) ? v : String(v ?? '').split(/[,;]/)).map(x => String(x).trim().slice(0, 40)).filter(Boolean))].slice(0, 50);
 const day = (s: string) => /^\d{4}-\d\d-\d\d$/.test(s) && !isNaN(Date.parse(s));
 /** Turns what was typed into the type of the field. Returns undefined when it does not fit. */

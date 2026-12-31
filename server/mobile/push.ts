@@ -1,4 +1,5 @@
 // Brings news to phones: takes what waits, looks at the choices of the person and at the quiet hours, and sends it to every device.
+import { hipaaOf } from '../law/hipaa.ts';
 import { tx, type Q } from '../db.ts';
 import { sha } from '../crypto.ts';
 import { agencyHost, type Agency } from '../http.ts';
@@ -20,7 +21,7 @@ export const clientAppId = (id: string, account: string) => `${id}.c${account.re
 
 /** Sends to one device. keys are looked up once for each round. */
 async function toDevice(d: Device, n: News, keys: (kind: 'fcm' | 'apns') => Promise<any>): Promise<Sent> {
-  const w = (s: string) => t(d.lang, s), title = d.hide ? n.name : w(n.title), body = d.hide ? w('You have something new. Open the app to read it.') : n.body.slice(0, 300), ttl = n.ttl ?? 86_400, urgent = !!n.urgent;
+  const w = (s: string) => t(d.lang, s), title = d.hide ? n.name : w(n.title), body = d.hide ? w('You have something new. Open the app to read it.') : n.body.slice(0, 300) || (d.base === undefined ? '' : w('You have something new. Open the app to read it.')), ttl = n.ttl ?? 86_400, urgent = !!n.urgent;
   const url = d.base !== undefined ? `${d.base}/${n.go}` : `/?acc=${n.acc || ''}#${n.go}`;
   if (d.kind === 'web') return await sendWeb(d, { t: title, b: body, u: url, g: n.tag || undefined, n: n.badge, x: urgent || undefined, l: d.lang }, { ttl, urgent });
   const k = await keys(d.kind); if (!k) return { ok: false, why: 'The keys for the app from the store are missing' }; const m: Note = { title, body, go: url, tag: n.tag, ttl, urgent, badge: n.badge };
@@ -71,6 +72,7 @@ export async function push() {
 export async function ringing(a: At, users: string[], who: { name: string; phone?: string | null; call: string }) {
   if (!users.length) return 0; let n = 0; const has = await tx(AUTH, q => q.all('select distinct user_id from mb_devices where user_id = any($1::uuid[]) and agency_id = $2 and is_on', [users, a.agency])); if (!has.length) return 0;
   const ok = await tx({ scope: 'account', ...a }, async q => { const zone = (await q.one('select timezone from accounts where id = $1', [a.account]))!.timezone, l: string[] = []; for (const { user_id: u } of has) { const p = await q.one(`select push from notice_prefs where user_id = $1 and kind = 'call.ringing'`, [u]), my = (await q.one('select doc from rp_mine where user_id = $1', [u]))?.doc || {}; if (p?.push !== false && !quietNow({ quiet: !!my.quiet, from: my.from || '20:00', to: my.to || '08:00' }, clock(zone))) l.push(u) } return l });
+  if (await tx({ scope: 'account', ...a }, q => hipaaOf(q, a.account))) who = { ...who, name: '', phone: null };
   await Promise.all(ok.map(async u => { const { l, name } = await tx(AUTH, async q => ({ l: await devicesOf(q, u, a.agency), name: await nameOf(q, a.agency) })); n += (await spread('mb_devices', l, a.agency, { name, title: 'Incoming call', body: [who.name, who.phone].filter((x, i, y) => x && y.indexOf(x) === i).join(', '), go: 'calls', acc: a.account, tag: 'call:' + who.call, ttl: 30, urgent: true })).ok })); return n;
 }
 /** The same without waiting: the caller must hear it ring at once. */

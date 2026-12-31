@@ -1,4 +1,5 @@
 // News for the team: from the database to the bell, by email, as a daily summary, and into Slack. Also the warnings about limits.
+import { hipaaOf } from '../law/hipaa.ts';
 import type { FastifyInstance } from 'fastify';
 import { tx, type Q } from '../db.ts';
 import { draw } from '../draw.ts';
@@ -44,7 +45,7 @@ async function tell(q: Q, a: At, o: any) {
 export async function news() {
   for (let i = 0; i < 20; i++) {
     const g = await tx(SYS, q => q.all('select agency_id as agency, account_id as account from rp_outbox group by 1, 2 limit 50')); if (!g.length) break;
-    for (const a of g) { const said: { kind: string; title: string; body: string }[] = []; await tx(acc(a), async q => { for (const o of await q.all('delete from rp_outbox where id in (select id from rp_outbox order by id limit 100 for update skip locked) returning *')) { await q.all('savepoint one'); try { const x = await tell(q, a, o); if (x) said.push({ kind: o.kind, ...x }) } catch (e) { await q.all('rollback to savepoint one'); console.error('news:', (e as Error).message) } } }); if (said.length) await slack(a, said).catch(e => console.error('slack:', e.message)) }
+    for (const a of g) { const said: { kind: string; title: string; body: string }[] = []; await tx(acc(a), async q => { for (const o of await q.all('delete from rp_outbox where id in (select id from rp_outbox order by id limit 100 for update skip locked) returning *')) { await q.all('savepoint one'); try { const x = await tell(q, a, o); if (x && await hipaaOf(q, a.account)) x.body = ''; if (x) said.push({ kind: o.kind, ...x }) } catch (e) { await q.all('rollback to savepoint one'); console.error('news:', (e as Error).message) } } }); if (said.length) await slack(a, said).catch(e => console.error('slack:', e.message)) }
   }
 }
 
@@ -68,7 +69,7 @@ export async function mails() {
     for (const l of by.values()) {
       const my = { ...MY, ...l[0].my } as Mine, now = clock(l[0].timezone), T = (s: string) => t(l[0].lang, s), want = l.filter(x => x.mail && !x.read_at), skip = l.filter(x => !x.mail || x.read_at); if (skip.length) await q.all('update notices set mailed_at = now() where id = any($1::uuid[])', [skip.map(x => x.id)]); if (!want.length || quietNow(my, now)) continue;
       if (my.daily && (now < my.at || !await once(q, a, `daily:${l[0].user_id}:${dayOf(l[0].timezone)}`))) continue;
-      const line = (x: any) => `${T(x.title)}\n${x.body}${x.go ? `\n${h!.base}/#${x.go}` : ''}`; await deliver(q, a, 'mail', `news:${want[0].id}`, { to: l[0].email, from: h!.name, subject: my.daily ? `${T('Your daily summary')}: ${h!.name}` : want.length === 1 ? `${T(want[0].title)}: ${want[0].body}`.slice(0, 180) : `${T('News from your account')}: ${h!.name}`, text: `${want.map(line).join('\n\n')}\n\n${T('You can choose what you get here:')}\n${h!.base}/#set-notify` });
+      const line = (x: any) => `${T(x.title)}\n${x.body}${x.go ? `\n${h!.base}/#${x.go}` : ''}`; await deliver(q, a, 'mail', `news:${want[0].id}`, { to: l[0].email, from: h!.name, subject: my.daily ? `${T('Your daily summary')}: ${h!.name}` : want.length === 1 ? [T(want[0].title), want[0].body].filter(Boolean).join(': ').slice(0, 180) : `${T('News from your account')}: ${h!.name}`, text: `${want.map(line).join('\n\n')}\n\n${T('You can choose what you get here:')}\n${h!.base}/#set-notify` });
       await q.all('update notices set mailed_at = now() where id = any($1::uuid[])', [want.map(x => x.id)]);
     }
   });

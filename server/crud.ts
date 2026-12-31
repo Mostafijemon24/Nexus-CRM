@@ -16,7 +16,7 @@ export type Crud = {
   /** Always true for what is shown, for example "x.deleted_at is null". */ where?: string; order?: string;
   /** Columns that the search box looks into. */ search?: string[];
   /** Name in the address → condition with ? for the value. */ filter?: Record<string, string>;
-  /** Who may change it. Reading is open to the team. */ need?: 'any' | 'admin';
+  /** Who may change it. Reading is open to the team. */ need?: 'any' | 'admin'; /** Who may read it. */ see?: 'any' | 'admin';
   /** People who only see their own contacts: the column with their number, or 'all' when the list holds nothing about customers. Without it they are refused. */ own?: string;
   /** Deleting only marks it with deleted_at. */ soft?: boolean;
   /** Before deleting. Throw with fail() when it cannot go. */ gone?: (q: Q, c: Acc, row: any) => Promise<unknown>;
@@ -36,13 +36,13 @@ export function crud(app: FastifyInstance, o: Crud) {
     const k = Object.keys(d), n = i ? (k.length && await q.all(`update ${o.table} set ${k.map((x, z) => `"${x}" = $${z + 2}`).join(', ')} where id = $1`, [i, ...k.map(x => d[x])]), i) : (await q.one(`insert into ${o.table} (agency_id, account_id${k.map(x => `, "${x}"`).join('')}) values ($1, $2${k.map((_x, z) => `, $${z + 3}`).join('')}) returning id`, [c.agency.id, c.account.id, ...k.map(x => d[x])]))!.id as string;
     await o.saved?.(q, c, n, d, old, b); await log(q, r, c, i ? 'Changed' : 'Added', d.name ?? d.title ?? old?.name ?? old?.title); return { id: n };
   }) };
-  app.get(B, async r => { const c = await enter(r), q0 = r.query as any, off = Math.max(0, Math.floor(Number(q0.offset)) || 0); return await tx(c.scope, async q => {
+  app.get(B, async r => { const c = await enter(r, o.see), q0 = r.query as any, off = Math.max(0, Math.floor(Number(q0.offset)) || 0); return await tx(c.scope, async q => {
     const f = base(c); if (o.search) for (const s of String(q0.q || '').toLowerCase().slice(0, 100).split(/\s+/).filter(Boolean).slice(0, 5)) f.add(`(${o.search.map(x => `lower(${x}::text) like ?`).join(' or ')})`, `%${s.replace(/[\\%_]/g, '\\$&')}%`);
     for (const [k, sql] of Object.entries(o.filter || {})) { const x = q0[k]; if (x === undefined || x === '') continue; if (/_id\b[^?]*\?|::uuid/.test(sql) && !isId(x)) continue; f.add(sql, x) }
     const w = f.w.join(' and '), total = (await q.one(`select count(*)::int n from ${o.table} x ${o.join || ''} where ${w}`, f.v))!.n, rows = await q.all(`${SQL} where ${w} order by ${o.order || 'x.created_at desc'} limit 50 offset ${off}`, f.v);
     return { rows: await show(rows, q, c), total, ...(off ? {} : await o.extra?.(q, c)) };
   }) });
-  app.get(B + '/:id', async r => { const c = await enter(r); return await tx(c.scope, async q => (await show([await row(q, c, id((r.params as any).id))], q, c))[0]) });
+  app.get(B + '/:id', async r => { const c = await enter(r, o.see); return await tx(c.scope, async q => (await show([await row(q, c, id((r.params as any).id))], q, c))[0]) });
   app.post(B, r => save(r, null)); app.put(B + '/:id', r => save(r, id((r.params as any).id)));
   app.delete(B + '/:id', async r => { const c = await enter(r, o.need); await tx(c.scope, async q => { const x = await row(q, c, id((r.params as any).id), true); await o.gone?.(q, c, x); await q.all(o.soft ? `update ${o.table} set deleted_at = now() where id = $1` : `delete from ${o.table} where id = $1`, [x.id]); await log(q, r, c, 'Deleted', x.name ?? x.title) }); return {} });
 }
