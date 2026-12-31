@@ -5,3 +5,4 @@ test
 tools
 *.md
 .git
+!CHANGELOG.md

@@ -1,7 +1,7 @@
 // @ts-nocheck
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { spawnSync } from 'node:child_process';
 
@@ -26,4 +26,11 @@ test('the public booking page has every name it uses', () => {
   // These are only used by the menus and the screens of people who are logged in.
   const crm='IB badge curC mboBan mboBye mboLeft mboNav mboTabs mfmt mtLine payBar pfAlso pfBack pfCal pfFaces pfHelpBtn pfHide pfMenu pfNice pfOwnZ pfStart pfZone pfZoneSel phoneSync pulse rpBell rpHidden rpLinks slAp slDeal slLink slWith'.split(' ');
   assert.ok(miss.length>5,'the check itself works');assert.deepEqual(miss.filter(x=>!crm.includes(x)),[]);
+});
+
+// A file that the package needs but that .dockerignore leaves out stops the installation on the server.
+test('everything the server package copies is there', () => {
+  const off=readFileSync('.dockerignore','utf8').split('\n').filter(Boolean),left=f=>off.reduce((o,l)=>{const n=l[0]==='!',p=n?l.slice(1):l;return new RegExp('^'+p.replaceAll('.','\\.').replaceAll('*','[^/]*')+'$').test(f)?!n:o},false);
+  const l=readFileSync('Dockerfile','utf8').split('\n').filter(x=>/^COPY (?!--)/.test(x)).flatMap(x=>x.split(/\s+/).slice(1,-1));assert.ok(l.length>7);
+  for(const f of l)assert.ok(existsSync(f)&&!left(f),f+' is not in the package');
 });
