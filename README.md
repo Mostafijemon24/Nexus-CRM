@@ -48,6 +48,7 @@ An all-in-one CRM for agencies and their clients. It runs on your own server, un
 - WhatsApp through Meta's official platform, Messenger and Instagram in the same inbox, with AI agents, campaigns and automations; WhatsApp templates and forms; calls over WhatsApp in the browser; comments and their private answers; lead forms in ads that become contacts. Each business connects its own accounts, and Meta approves them: see [docs/META.md](docs/META.md).
 - The app on the phone: it is installed from the browser, opens without internet, and sends notifications. For the App Store and Google Play every agency gets a project with its own name and icon: see [docs/MOBILE.md](docs/MOBILE.md). For computers there is a real program too: see [docs/DESKTOP.md](docs/DESKTOP.md).
 - A profile for every person, business and agency, with hours, days off, look, business card and public page.
+- Protection against bots, password guessing and floods, with a check that asks no other company, automatic blocks and a security screen: [docs/SHIELD.md](docs/SHIELD.md).
 - Video meetings, webinars and live lessons on your own video server: [docs/VIDEO.md](docs/VIDEO.md). AI agents on WhatsApp calls: [docs/VOICE.md](docs/VOICE.md).
 - AI from several companies or your own server, and videos with AI: [docs/MODELS.md](docs/MODELS.md).
 - QuickBooks, Xero, Shopify, WooCommerce, and expenses with receipts: [docs/BOOKS.md](docs/BOOKS.md). Cards in person with readers of Stripe and Square.

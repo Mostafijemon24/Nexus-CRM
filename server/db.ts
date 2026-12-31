@@ -1,5 +1,6 @@
 import pg from 'pg';
 import { config } from './config.ts';
+import { connect, lanes } from './shield/pool.ts';
 
 pg.types.setTypeParser(20, Number); // bigint
 export const pool = new pg.Pool({ connectionString: config.appUrl, max: 20, options: '-c jit=off' }); // jit: PostgreSQL would compile each question first, which costs 0.4 seconds for work of 6 milliseconds
@@ -13,10 +14,10 @@ export type Q = { all: <T = any>(sql: string, v?: unknown[]) => Promise<T[]>; on
 
 /** The only way to reach the database. Every transaction says whose data it is about, and PostgreSQL enforces it. */
 export async function tx<T>(s: Scope, fn: (q: Q) => Promise<T>, snapshot = false): Promise<T> {
-  const c = await pool.connect(); let broken: Error | undefined;
+  const { c, done } = await connect(pool), l = lanes.getStore(); let broken: Error | undefined;
   try {
     await c.query(snapshot ? 'begin isolation level repeatable read' : 'begin');
-    await c.query(`select set_config('app.scope', $1, true), set_config('app.agency', $2, true), set_config('app.account', $3, true), set_config('app.user', $4, true)`, [s.scope, 'agency' in s ? s.agency : '', 'account' in s ? s.account : '', 'user' in s && s.user || '']);
+    await c.query(`select set_config('app.scope', $1, true), set_config('app.agency', $2, true), set_config('app.account', $3, true), set_config('app.user', $4, true)${l ? `, set_config('statement_timeout', '${l.known ? 120 : 10}s', true)` : ''}`, [s.scope, 'agency' in s ? s.agency : '', 'account' in s ? s.account : '', 'user' in s && s.user || '']);
     const all = async (sql: string, v?: unknown[]) => (await c.query(sql, v)).rows as any[];
     const r = await fn({ all, one: async (sql, v) => (await all(sql, v))[0], raw: c });
     await c.query('commit');
@@ -24,5 +25,5 @@ export async function tx<T>(s: Scope, fn: (q: Q) => Promise<T>, snapshot = false
   } catch (e) {
     await c.query('rollback').catch(x => { broken = x });
     throw e;
-  } finally { c.release(broken) }
+  } finally { done(broken) }
 }

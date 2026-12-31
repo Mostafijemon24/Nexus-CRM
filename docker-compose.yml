@@ -24,6 +24,7 @@ x-app: &app
     HOSTER_ZONE: ${HOSTER_ZONE:-}
     PDF_URL: ${PDF_URL-http://pdf:3100}
     TRUST_PROXY: "on"
+    SHIELD: ${SHIELD:-}
     VIDEO_DOMAIN: ${VIDEO_DOMAIN:-}
     VIDEO_TURN: ${VIDEO_TURN:-}
     VIDEO_API: ${VIDEO_API:-}
