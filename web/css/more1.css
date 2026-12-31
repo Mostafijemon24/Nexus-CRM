@@ -22,3 +22,4 @@
 @media(max-width:860px){.mz-two,.mz-wed{grid-template-columns:minmax(0,1fr)}.mz-wed{gap:22px}}
 /* Lottie animations */
 .mz-los{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:12px}.mz-los button{border:1px solid var(--line);border-radius:10px;background:var(--surface);color:inherit;font:inherit;padding:10px;cursor:pointer;min-width:0;text-align:center}.mz-los button:is(:hover,:focus-visible){border-color:var(--brand)}.mz-los span{display:block;aspect-ratio:1;background:#fff;border-radius:7px;overflow:hidden}.mz-los b{display:block;margin-top:8px;font-weight:500}
+@media(max-width:560px){[data-mzwin=gpgot]~* :is(td,th){padding-inline:7px}}

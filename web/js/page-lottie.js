@@ -7,7 +7,7 @@ a.setSpeed(Math.min(4,Math.max(.1,+d.speed||1)));if(still)return a.goToAndStop(a
 if(on==='hover'){a.goToAndStop(0,true);e.addEventListener('pointerenter',()=>{a.play()});e.addEventListener('pointerleave',()=>a.pause());if(matchMedia('(hover:none)').matches)e.addEventListener('click',()=>a.isPaused?a.play():a.pause());return}
 if(on==='scroll'){let w=0;const f=()=>{w=0;const r=e.getBoundingClientRect();a.goToAndStop(Math.min(1,Math.max(0,(innerHeight-r.top)/(innerHeight+r.height)))*(a.totalFrames-1),true)};addEventListener('scroll',()=>w||=requestAnimationFrame(f),{passive:true});return f()}
 new IntersectionObserver(l=>l.at(-1).isIntersecting?a.play():a.pause(),{threshold:.1}).observe(e)}catch{e.classList.add('mz-lofail')}};
-const near=new IntersectionObserver(l=>l.forEach(x=>{if(x.isIntersecting){near.unobserve(x.target);start(x.target)}}),{rootMargin:'300px'});
-const scan=()=>document.querySelectorAll('[data-mz-lottie]').forEach(e=>{if(!had.has(e)){had.add(e);near.observe(e)}});scan();
+let io;const near=()=>io||=new IntersectionObserver(l=>l.forEach(x=>{if(x.isIntersecting){io.unobserve(x.target);start(x.target)}}),{rootMargin:'300px'});
+const scan=()=>document.querySelectorAll('[data-mz-lottie]').forEach(e=>{if(!had.has(e)){had.add(e);near().observe(e)}});scan();
 // In the page builder the page is drawn again and again.
 if(document.getElementById('layer')){let w=0;new MutationObserver(()=>w||=requestAnimationFrame(()=>{w=0;scan()})).observe(document.body,{childList:true,subtree:true})}})();
