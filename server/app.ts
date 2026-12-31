@@ -70,7 +70,7 @@ export async function build() {
     const z = r.query as any; if (Number(z?.offset) > 1e6) z.offset = '1000000';
     await site(r);
   });
-  app.addHook('preValidation', async r => { if (r.body && typeof r.body === 'object' && !Buffer.isBuffer(r.body) && tooDeep(r.body)) fail(400, 'This request is not complete') });
+  app.addHook('preValidation', async r => { if (r.body && typeof r.body === 'object' && !Buffer.isBuffer(r.body) && typeof (r.body as any).pipe !== 'function' && tooDeep(r.body)) fail(400, 'This request is not complete') });
   app.addHook('onResponse', answered); app.addHook('onSend', seen); app.addHook('preHandler', danger); app.addHook('onSend', sayAll);
   app.setErrorHandler((e: any, r, p) => {
     if (e instanceof Fail) { if ((e as any).shield && !r.headers['x-nexus'] && /text\/html/.test(String(r.headers.accept))) return html(p, notice('en', 'One moment, please', e.message), e.status); if ((e as any).after) p.header('retry-after', String((e as any).after)); return p.status(e.status).send({ error: e.message, field: e.field, anyway: (e as any).anyway, shield: (e as any).shield, code: (e as any).code, ways: (e as any).ways }) }
