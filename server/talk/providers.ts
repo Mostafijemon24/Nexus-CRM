@@ -6,14 +6,14 @@ import { good, out, why, OutError } from '../out.ts';
 import type { At } from '../talk.ts';
 
 const both = 'both' as const;
-service('openai', { name: 'OpenAI', about: 'Writes down phone calls and makes pictures.', icon: 'sparkles', level: both, keys: [['key', 'API key', true, 'Made at platform.openai.com under API keys. It starts with sk-.']], check: async u => { good(await u.call('https://api.openai.com/v1/models', { headers: { authorization: 'Bearer ' + u.secret.key } }), 'OpenAI does not accept this key'); return { label: hint(u.secret.key) } } });
-service('gemini', { name: 'Google Gemini', about: 'Makes pictures.', icon: 'sparkles', level: both, keys: [['key', 'API key', true, 'Made at aistudio.google.com under Get API key.']], check: async u => { good(await u.call('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1', { headers: { 'x-goog-api-key': u.secret.key } }), 'Google does not accept this key'); return { label: hint(u.secret.key) } } });
+service('openai', { name: 'OpenAI', about: 'Writes down phone calls, makes pictures, and can talk on calls as the voice of your AI agent.', icon: 'sparkles', level: both, keys: [['key', 'API key', true, 'Made at platform.openai.com under API keys. It starts with sk-.']], check: async u => { good(await u.call('https://api.openai.com/v1/models', { headers: { authorization: 'Bearer ' + u.secret.key } }), 'OpenAI does not accept this key'); return { label: hint(u.secret.key) } } });
+service('gemini', { name: 'Google Gemini', about: 'Makes pictures, reads aloud, and can talk on calls as the voice of your AI agent.', icon: 'sparkles', level: both, keys: [['key', 'API key', true, 'Made at aistudio.google.com under Get API key.']], check: async u => { good(await u.call('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1', { headers: { 'x-goog-api-key': u.secret.key } }), 'Google does not accept this key'); return { label: hint(u.secret.key) } } });
 service('deepgram', { name: 'Deepgram', about: 'Writes down phone calls, with a separate line for each person.', icon: 'mic', level: both, keys: [['key', 'API key', true, 'Made at console.deepgram.com under API Keys.']], check: async u => { good(await u.call('https://api.deepgram.com/v1/projects', { headers: { authorization: 'Token ' + u.secret.key } }), 'Deepgram does not accept this key'); return { label: hint(u.secret.key) } } });
 service('elevenlabs', { name: 'ElevenLabs', about: 'Natural voices for your call menus.', icon: 'volume-2', level: both, keys: [['key', 'API key', true, 'Made at elevenlabs.io under API keys. It needs the rights for text to speech and voices.']], check: async u => { good(await u.call('https://api.elevenlabs.io/v1/voices', { headers: { 'xi-api-key': u.secret.key } }), 'ElevenLabs does not accept this key'); return { label: hint(u.secret.key) } } });
 const hint = (k: string) => '…' + String(k).slice(-4);
 
 /** What a monthly limit counts. */
-export const UNIT: Record<string, string> = { openai: 'minutes and pictures', gemini: 'pictures', deepgram: 'minutes', elevenlabs: 'letters' };
+export const UNIT: Record<string, string> = { openai: 'minutes and pictures', gemini: 'minutes and pictures', deepgram: 'minutes', elevenlabs: 'letters' };
 export type Prov = { kind: string; use: Use; own: boolean };
 /** The first of these companies for which there is a key: the account's own one before that of the agency. */
 export async function provider(at: At, kinds: string[]): Promise<Prov | null> {

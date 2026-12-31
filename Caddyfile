@@ -10,5 +10,6 @@ https:// {
 	encode
 	@private path /internal/*
 	respond @private 404
+	reverse_proxy /voice-stream voice:3100
 	reverse_proxy app:3000
 }
