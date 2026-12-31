@@ -9,7 +9,7 @@ register({
   // News is worked off within seconds and means nothing later.
   skip: ['meta_news'],
   links: {
-    net_people: { contact_id: { to: 'contacts', need: true } }, wa_templates: { asset_id: { to: 'assets' } }, wa_flows: { form_id: { to: 'forms' } }, post_comments: { contact_id: { to: 'contacts' } },
+    net_people: { contact_id: { to: 'contacts', need: true } }, wa_numbers: { channel_id: { to: 'channels', need: true } }, wa_templates: { asset_id: { to: 'assets' } }, wa_flows: { form_id: { to: 'forms' } }, post_comments: { contact_id: { to: 'contacts' } },
     leads: { form_id: { to: 'lead_forms' }, contact_id: { to: 'contacts' } }, campaigns: { template_id: { to: 'wa_templates' } },
   },
   starts: ['meta_ad', 'meta_tap', 'comment', 'lead_form'],
