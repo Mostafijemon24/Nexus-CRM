@@ -52,7 +52,7 @@ export async function platform(r: FastifyRequest) {
 }
 type Gate = 'two' | 'ip' | null;
 /** Login rules that the agency set under Company. */
-const gate = (g: Gate, r: FastifyRequest) => { if (g) fail(403, g === 'two' ? 'Your agency asks everyone for two-step login. Turn it on under My login.' : `Your agency allows access only from certain places. Your address is ${r.ip}.`) };
+const gate = (g: Gate, r: FastifyRequest) => { if (g) fail(403, g === 'two' ? 'Your agency asks everyone for two-step login. Turn it on under My profile.' : `Your agency allows access only from certain places. Your address is ${r.ip}.`) };
 /** role: owner or admin manage the agency. Staff may only list and open the sub-accounts they were added to. */
 export async function agency(r: FastifyRequest, staffToo = false) {
   const s = await site(r), m = await me(r); if (s.kind !== 'agency') return fail(404, 'There is nothing at this address');
