@@ -11,11 +11,13 @@ import { whose } from './who.ts';
 
 const BOT = /bot\b|crawl|spider|preview|externalhit|slack|whatsapp|telegram|skype|headless|monitor|curl|wget|python|proofpoint|barracuda|mimecast/i, CODE = () => [...randomBytes(8)].map(b => 'abcdefghjkmnpqrstuvwxyz23456789'[b % 31]).join('');
 const web = (v: unknown) => { const s = text(v, 'where it leads', 1000, 1, 'url'), full = /^https?:\/\//i.test(s) ? s : 'https://' + s; try { const u = new URL(full.replace(/\{\{[^{}]*\}\}/g, 'x')); if (/^https?:$/.test(u.protocol) && u.hostname.includes('.') && !u.username && !/^[^/]*\/\/[^/]*\{\{/.test(full)) return full } catch {} return fail(400, 'Enter a full web address', 'url') };
+/** The links are in the messages of the whole team. Somebody who sees only the own contacts may use them and add one, not send everybody's customers elsewhere. */
+const ours = (c: { onlyMine: boolean }) => c.onlyMine ? fail(403, 'You do not have access to this') : {};
 export default async function (app: FastifyInstance) {
   crud(app, {
     path: 'trigger-links', table: 'trigger_links', what: 'a tracked link', own: 'all', search: ['x.name', 'x.url'], select: `x.id, x.name, x.url, x.code, x.tags, x.clicks, x.updated_at, (select count(distinct contact_id)::int from link_clicks c where c.link_id = x.id) as people`,
-    read: (b, _q, _c, old) => ({ name: text(b.name, 'a name', 120, 1, 'name'), url: web(b.url), tags: tagsOf(b.tags), updated_at: new Date(), ...(old ? {} : { code: CODE(), key: randomBytes(16).toString('hex') }) }),
-    gone: async (q, _c, x) => { if (await q.one(`select 1 from workflows where is_on and deleted_at is null and (position($1 in draft::text) > 0 or position($2 in draft::text) > 0)`, [x.id, 'link:' + x.code])) fail(409, 'An automation still uses this link. Take it out there first.') },
+    read: (b, _q, c, old) => ({ ...(old && ours(c)), name: text(b.name, 'a name', 120, 1, 'name'), url: web(b.url), tags: tagsOf(b.tags), updated_at: new Date(), ...(old ? {} : { code: CODE(), key: randomBytes(16).toString('hex') }) }),
+    gone: async (q, c, x) => { ours(c); if (await q.one(`select 1 from workflows where is_on and deleted_at is null and (position($1 in draft::text) > 0 or position($2 in draft::text) > 0)`, [x.id, 'link:' + x.code])) fail(409, 'An automation still uses this link. Take it out there first.') },
     extra: async (q, c) => ({ base: (await homeOf(q, { agency: c.agency.id, account: c.account.id })).base }), max: 1000,
   });
   app.get('/api/accounts/:acc/trigger-links/:id/clicks', async r => { const c = await account(r); return await tx(c.scope, async q => ({

@@ -108,7 +108,9 @@ export default async function (app: FastifyInstance) {
 
   const find = async (q: Q, t: unknown, r: FastifyRequest) => {
     const s = await site(r), l = await q.one(`select l.*, a.name as agency_name, c.name as account_name from links l left join agencies a on a.id = l.agency_id left join accounts c on c.id = l.account_id where token_hash = $1 and expires_at > now()`, [sha(String(t || ''))]);
-    if (!l || (l.kind === 'invite' && (s.kind !== 'agency' || s.agency.id !== l.agency_id))) return fail(404, 'This link has expired or was already used. Ask for a new one.'); return l;
+    if (!l || (l.kind === 'invite' && (s.kind !== 'agency' || s.agency.id !== l.agency_id))) return fail(404, 'This link has expired or was already used. Ask for a new one.');
+    // A link that an agency made opens only a login of that agency alone. The person may have started to work elsewhere since then.
+    if (l.kind === 'reset' && l.agency_id && await q.one('select 1 from users u where email = $1 and (is_platform or exists (select 1 from memberships where user_id = u.id and agency_id <> $2) or not exists (select 1 from memberships where user_id = u.id and agency_id = $2))', [l.email, l.agency_id])) return fail(404, 'This link has expired or was already used. Ask for a new one.'); return l;
   };
   app.post('/api/auth/link', async r => { await limit('link:' + r.ip, 60, 15); return await tx({ scope: 'auth' }, async q => { const l = await find(q, (r.body as any)?.token, r); return { kind: l.kind, email: l.email, agency: l.agency_name, account: l.account_name, known: !!(await q.one('select 1 from users where email = $1', [l.email])) } }) });
   app.post('/api/auth/reset', async (r, p) => {
@@ -173,7 +175,7 @@ export default async function (app: FastifyInstance) {
 }
 
 export async function makeAgency(q: Q, r: FastifyRequest, owner: { id: string; name: string } | null, name: string, address: string, by = owner) {
-  if (await q.one('select 1 from agencies where slug = $1', [address])) fail(409, 'This address is taken. Try another.', 'slug');
+  if (await q.one(`select 1 from agencies where slug = $1 union all select 1 from old_hosts where slug = $1 and until > now() and (agency_id is not null or app_scope() <> 'platform')`, [address])) fail(409, 'This address is taken. Try another.', 'slug');
   const a = await q.one<Agency>('insert into agencies (name, slug) values ($1, $2) returning *', [name, address]) as Agency;
   if (owner) await q.all(`insert into memberships (user_id, agency_id, role) values ($1, $2, 'owner')`, [owner.id, a.id]);
   // Where agencies need a plan, a new one starts with free days. After them it has to choose one.

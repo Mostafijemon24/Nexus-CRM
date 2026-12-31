@@ -1,7 +1,7 @@
 // The background program: sends messages and campaigns, runs automations, reads mailboxes, plans, makes and tests backups. Run exactly one; a second one waits until the first stops.
 import pg from 'pg';
 import { config } from './config.ts';
-import { tx, pool } from './db.ts';
+import { guard, tx, pool } from './db.ts';
 import { sendDue } from './calendar.ts';
 import { closeCalls, sendWaiting } from './talk.ts';
 import { readMail } from './mailbox.ts';
@@ -42,7 +42,7 @@ export async function tick() {
 }
 export const idle = () => Promise.all([...busy, ...side.values()]);
 async function main() {
-  const lock = new pg.Client({ connectionString: config.appUrl }); await lock.connect(); lock.on('error', () => process.exit(1)); await lock.query('select pg_advisory_lock(7423)');
+  await guard(); const lock = new pg.Client({ connectionString: config.appUrl }); await lock.connect(); lock.on('error', () => process.exit(1)); await lock.query('select pg_advisory_lock(7423)');
   // Work that was cut off by a restart is marked as failed, so nobody believes it finished.
   await tx(SYS, async q => { for (const t of ['backups', 'restores']) await q.all(`update ${t} set status = 'Failed', error = 'The server stopped while this was running', finished_at = now() where status = 'Running'`) });
   for (const s of ['SIGTERM', 'SIGINT'] as const) process.on(s, () => { on = false });

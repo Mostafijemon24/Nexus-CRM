@@ -1,9 +1,9 @@
 // Platform owner: agencies. Agency: sub-accounts, brand, domain. Sub-account: profile, custom fields. Everyone: audit log.
 import type { FastifyInstance } from 'fastify';
-import { resolveCname, resolveTxt } from 'node:dns/promises';
 import { baseHost, urlFor } from '../config.ts';
 import { tx } from '../db.ts';
-import { account, agency, audit, email, fail, id, isId, maybe, oneOf, platform, text, zone, agencyHost } from '../http.ts';
+import { account, agency, audit, email, fail, id, isId, limit, maybe, oneOf, platform, text, zone, agencyHost } from '../http.ts';
+import { claim, keysAt, leadsTo } from '../hosts.ts';
 import { makeAgency, sendLink, slug } from './auth.ts';
 import { canMail, mail } from '../mail.ts';
 import { backupNow, load } from '../backup/engine.ts';
@@ -64,15 +64,14 @@ export default async function (app: FastifyInstance) {
     const c = await agency(r), d = String((r.body as any)?.domain || '').toLowerCase().trim(); if (c.role !== 'owner') fail(403, 'Only an owner can do this');
     if (d && (!/^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/.test(d) || d === baseHost || d.endsWith('.' + baseHost))) fail(400, 'Enter a domain such as app.yourcompany.com', 'domain');
     await tx({ scope: 'auth' }, async q => {
-      // A name that somebody typed but never proved must not block its real owner.
-      const o = d && await q.one('select id, domain_ok from agencies where custom_domain = $1 and id <> $2', [d, c.agency.id]); if (o?.domain_ok) fail(409, 'This domain is already in use', 'domain'); if (o) await q.all('update agencies set custom_domain = null where id = $1', [o.id]);
+      // Anybody can type a name. Who holds it is decided when it is checked.
       await q.all('update agencies set domain_ok = domain_ok and custom_domain is not distinct from $2, custom_domain = $2 where id = $1', [c.agency.id, d || null]); await audit(q, r, c.me, 'Changed the domain', d || 'none', { agency: c.agency.id });
     }); return {};
   });
   app.post('/api/agency/domain/check', async r => {
     const c = await agency(r), a = await tx(c.scope, q => q.one('select custom_domain, domain_token from agencies where id = $1', [c.agency.id])); if (!a.custom_domain) return fail(400, 'Enter a domain first', 'domain');
-    const txt = (await resolveTxt('_nexus.' + a.custom_domain).catch(() => [])).some(x => x.join('') === a.domain_token), cname = (await resolveCname(a.custom_domain).catch(() => [])).some(x => x.replace(/\.$/, '') === `${c.agency.slug}.${baseHost}`);
-    if (txt) await tx(c.scope, async q => { await q.all('update agencies set domain_ok = true where id = $1 and custom_domain = $2', [c.agency.id, a.custom_domain]); await audit(q, r, c.me, 'Connected a domain', a.custom_domain, { agency: c.agency.id }) });
+    await limit('domain:' + c.agency.id, 30, 10); const seen = await keysAt(a.custom_domain), txt = seen.includes(a.domain_token), cname = await leadsTo(a.custom_domain, `${c.agency.slug}.${baseHost}`);
+    if (txt) await tx({ scope: 'system' }, async q => { await claim(q, a.custom_domain, c.agency.id, seen); await q.all('update agencies set domain_ok = true where id = $1 and custom_domain = $2', [c.agency.id, a.custom_domain]); await audit(q, r, c.me, 'Connected a domain', a.custom_domain, { agency: c.agency.id }) });
     return { txt, cname };
   });
   app.get('/api/agency/accounts', async r => { const c = await agency(r); return await tx(c.scope, q => q.all(`select a.id, a.name, a.status, a.timezone, a.created_at, a.profile->>'email' as email, (select count(*)::int from memberships where account_id = a.id) as people, plan_of(a.agency_id, a.id) as plan, (select (w.balance + w.credit)::float8 from wallets w where w.account_id = a.id) as wallet from accounts a order by a.created_at desc`)) });

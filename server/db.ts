@@ -26,3 +26,9 @@ export async function tx<T>(s: Scope, fn: (q: Q) => Promise<T>, snapshot = false
     throw e;
   } finally { c.release(broken) }
 }
+
+/** The rules between customers hold for a login with few rights only. With a login that owns the tables, or that may pass by the rules, the program must not start. */
+export async function guard() {
+  const r = (await pool.query(`select rolsuper or rolbypassrls or exists (select 1 from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p', 'v', 'm', 'S', 'f') and pg_has_role(current_user, c.relowner, 'member')) as wide from pg_roles where rolname = current_user`)).rows[0];
+  if (r?.wide !== false) throw new Error('DATABASE_URL has to use the login nexus_app. The one that is there could read the data of all customers past the rules of the database.');
+}
