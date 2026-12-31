@@ -15,19 +15,30 @@ if [ ! -f .env ]; then
 fi
 put() { grep -q "^$1=" .env && sed -i "s|^$1=.*|$1=$2|" .env || echo "$1=$2" >> .env; }
 have() { sed -n "s/^$1=//p" .env; }
-# ./install.sh video [recording]: turns the video server on, or adds the recorder. ./install.sh video off turns both off.
+# ./install.sh video [recording] [443]: turns the video server on; recording adds the recorder, 443 the detour for networks that let nothing else through.
+# What is not named is turned off. ./install.sh video off turns everything off.
 if [ "${1:-}" = video ]; then
+  for x in "${@:2}"; do [[ "$x" =~ ^(recording|443|off)$ ]] || { echo "Not known: $x. Use recording, 443 or off."; exit 1; }; done
+  asked() { [[ " ${*:2} " == *" $1 "* ]]; }
   profiles="$(have COMPOSE_PROFILES | tr ',' '\n' | { grep -vxE 'video|recording|' || true; } | paste -sd, -)"
-  if [ "${2:-}" = off ]; then
-    put COMPOSE_PROFILES "$profiles"; put VIDEO_API ""; put VIDEO_RECORDING ""; put VIDEO_REDIS ""
+  put VIDEO_RECORDING ""; put VIDEO_REDIS ""; put VIDEO_TURN_PORT ""; put CADDY_IMAGE ""; put CADDY_MORE ""
+  if asked off "$@"; then
+    put COMPOSE_PROFILES "$profiles"; put VIDEO_API ""; put VIDEO_TURN ""
     docker compose --profile video --profile recording rm -sf livekit recorder video-redis
   else
     [ -n "$(have VIDEO_DOMAIN)" ] || put VIDEO_DOMAIN "video.$(have BASE_DOMAIN)"
     [ -n "$(have VIDEO_KEY)" ] || { put VIDEO_KEY "crm$(openssl rand -hex 6)"; put VIDEO_SECRET "$(openssl rand -hex 32)"; }
     put VIDEO_API http://livekit:7880; profiles="${profiles:+$profiles,}video"
-    if [ "${2:-}" = recording ]; then profiles="$profiles,recording"; put VIDEO_RECORDING on; put VIDEO_REDIS video-redis:6379; else put VIDEO_RECORDING ""; put VIDEO_REDIS ""; fi
-    put COMPOSE_PROFILES "$profiles"
+    if asked recording "$@"; then profiles="$profiles,recording"; put VIDEO_RECORDING on; put VIDEO_REDIS video-redis:6379
+    else docker compose --profile recording rm -sf recorder video-redis; fi
     echo "Video address: https://$(have VIDEO_DOMAIN). It must lead to this server."
+    if asked 443 "$@"; then
+      docker build --pull -t nexus-crm-caddy:local deploy/caddy
+      [ -n "$(have VIDEO_TURN)" ] || put VIDEO_TURN "turn.$(have BASE_DOMAIN)"
+      put VIDEO_TURN_PORT 443; put CADDY_IMAGE nexus-crm-caddy:local; put CADDY_MORE /etc/caddy/more/turn.caddy
+      echo "Address of the detour: $(have VIDEO_TURN). It must lead to this server, too."
+    else put VIDEO_TURN ""; fi
+    put COMPOSE_PROFILES "$profiles"
     echo "Open in the firewall: 7881/tcp, 7882-7892/udp, 3478/udp."
   fi
 fi

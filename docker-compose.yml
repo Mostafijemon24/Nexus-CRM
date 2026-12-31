@@ -25,6 +25,7 @@ x-app: &app
     PDF_URL: ${PDF_URL-http://pdf:3100}
     TRUST_PROXY: "on"
     VIDEO_DOMAIN: ${VIDEO_DOMAIN:-}
+    VIDEO_TURN: ${VIDEO_TURN:-}
     VIDEO_API: ${VIDEO_API:-}
     VIDEO_KEY: ${VIDEO_KEY:-}
     VIDEO_SECRET: ${VIDEO_SECRET:-}
@@ -32,6 +33,7 @@ x-app: &app
     VIDEO_DIR: /video
     VOICE_URL: ${VOICE_URL:-}
   volumes: [data:/data, video:/video]
+  networks: [default, media]
   logging: &log { driver: json-file, options: { max-size: 10m, max-file: "5" } }
 services:
   db:
@@ -48,13 +50,13 @@ services:
     depends_on: { db: { condition: service_healthy } }
   app:
     <<: *app
-    networks: [default, paper]
+    networks: [default, paper, media]
     depends_on: { migrate: { condition: service_completed_successfully } }
     healthcheck: { test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"], interval: 10s, timeout: 5s, retries: 10 }
   worker:
     <<: *app
     command: ["node", "server/worker.ts"]
-    networks: [default, paper]
+    networks: [default, paper, media]
     environment: { <<: *env, WEB_CHECK: "http://app:3000/healthz" }
     depends_on: { migrate: { condition: service_completed_successfully } }
   # Makes PDF files. It reaches nothing: no internet, no database, no files of the CRM. The browser in it runs only while a file is made.
@@ -85,14 +87,14 @@ services:
     stop_grace_period: 20s
   # The only part the internet can reach. It gets a free certificate for every agency address by itself.
   caddy:
-    image: caddy:2
+    image: ${CADDY_IMAGE:-caddy:2}
     restart: unless-stopped
     ports: ["80:80", "443:443", "443:443/udp"]
-    environment: { INTERNAL_KEY: "${INTERNAL_KEY}", VIDEO_DOMAIN: "${VIDEO_DOMAIN:-video.invalid}" }
-    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "caddy:/data", "wpgate:/wpgate:ro"]
+    environment: { INTERNAL_KEY: "${INTERNAL_KEY}", VIDEO_DOMAIN: "${VIDEO_DOMAIN:-video.invalid}", VIDEO_TURN: "${VIDEO_TURN:-turn.invalid}", CADDY_MORE: "${CADDY_MORE:-/etc/caddy/more/none*.caddy}" }
+    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "./deploy/caddy:/etc/caddy/more:ro", "caddy:/data", "wpgate:/wpgate:ro"]
     depends_on: { app: { condition: service_healthy } }
     logging: *log
-    networks: [default, wpfront]
+    networks: [default, wpfront, media]
   # WordPress hosting. Off until ./scripts/wordpress-hosting.sh on. The only part with access to Docker; the internet cannot reach it.
   hoster:
     profiles: [wordpress]
@@ -123,12 +125,13 @@ services:
     profiles: [video]
     restart: unless-stopped
     ports: ["7881:7881", "7882-7892:7882-7892/udp", "3478:3478/udp"]
+    networks: { media: { ipv4_address: "${VIDEO_NET:-10.213.47}.10" } }
     environment:
       LIVEKIT_KEYS: "${VIDEO_KEY:-}: ${VIDEO_SECRET:-}"
       LIVEKIT_CONFIG: |
         port: 7880
-        rtc: { tcp_port: 7881, udp_port: 7882-7892, use_external_ip: true }
-        turn: { enabled: true, domain: "${VIDEO_DOMAIN:-}", udp_port: 3478, tls_port: 0 }
+        rtc: { tcp_port: 7881, udp_port: 7882-7892, use_external_ip: true, skip_external_ip_validation: true, advertise_internal_ip: true }
+        turn: { enabled: true, domain: "${VIDEO_TURN:-${VIDEO_DOMAIN:-}}", udp_port: 3478, tls_port: ${VIDEO_TURN_PORT:-0}, external_tls: true, proxy_protocol: true, proxy_protocol_trusted_cidrs: ["${VIDEO_NET:-10.213.47}.0/27"], allow_restricted_peer_cidrs: ["${VIDEO_NET:-10.213.47}.10/32"] }
         redis: { address: "${VIDEO_REDIS:-}" }
         room: { auto_create: false }
         webhook: { api_key: "${VIDEO_KEY:-}", urls: ["http://app:3000/hooks/video"] }
@@ -139,6 +142,7 @@ services:
     profiles: [recording]
     restart: unless-stopped
     command: ["redis-server", "--save", "", "--appendonly", "no"]
+    networks: [media]
     logging: *log
   recorder:
     image: livekit/egress:v1.16.0
@@ -153,8 +157,10 @@ services:
         insecure: true
         redis: { address: "video-redis:6379" }
     volumes: [video:/video]
+    networks: [media]
     depends_on: { video-redis: { condition: service_started }, app: { condition: service_started } }
     logging: *log
 
 volumes: { db: {}, data: {}, caddy: {}, video: {}, hoster: {}, wpgate: { name: nexus_wpgate } }
-networks: { paper: { internal: true }, wpfront: { name: nexus_wpfront } }
+# The video server has a network and a fixed address of its own: its detour (TURN) may reach this one address and never the database.
+networks: { default: {}, paper: { internal: true }, wpfront: { name: nexus_wpfront }, media: { ipam: { config: [{ subnet: "${VIDEO_NET:-10.213.47}.0/27", ip_range: "${VIDEO_NET:-10.213.47}.16/28" }] } } }

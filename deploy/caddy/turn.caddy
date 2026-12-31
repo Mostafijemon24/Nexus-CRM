@@ -1,0 +1,16 @@
+# Port 443 for two things: calls for the TURN address go to the video server, everything else to the web pages as before.
+servers :443 {
+	listener_wrappers {
+		layer4 {
+			@turn tls sni {$VIDEO_TURN}
+			route @turn {
+				tls
+				proxy {
+					proxy_protocol v2
+					upstream livekit:443
+				}
+			}
+		}
+		tls
+	}
+}
