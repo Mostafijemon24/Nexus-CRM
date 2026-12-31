@@ -58,10 +58,12 @@ export async function workNews(at: At, id: string): Promise<void> {
   try { const f = await before(scope, n); await tx(scope, async q => { if (!await q.one('select 1 from meta_news where id = $1 for update', [id])) return; await DO[n.what]?.(q, at, n, f); await q.all('delete from meta_news where id = $1', [id]) }) }
   catch (e: any) { const wait = AGAIN[n.tries - 1]; if (!(e instanceof Later) && !e.known) console.error('meta:', n.what, e.message); await tx(scope, q => wait ? q.all(`update meta_news set next_at = now() + $2 * interval '1 second', error = $3 where id = $1`, [id, wait, String(e.message).slice(0, 300)]) : q.all('delete from meta_news where id = $1', [id])) }
 }
-type Got = { files: NewFile[]; lost: string[]; name?: string | null; username?: string | null; more?: any };
+export type Got = { files: NewFile[]; lost: string[]; name?: string | null; username?: string | null; more?: any };
+/** The same for news that other files bring. */
+export const ASK: Record<string, (scope: any, n: News) => Promise<Got>> = {};
 /** Fetches files and names before the database is touched. */
 async function before(scope: any, n: News): Promise<Got> {
-  const g: Got = { files: [], lost: [] };
+  if (ASK[n.what]) return ASK[n.what]!(scope, n); const g: Got = { files: [], lost: [] };
   if (n.what === 'wa' || n.what === 'wa_echo') {
     const m = n.body.m, k = ['image', 'video', 'audio', 'document', 'sticker'].find(t => m[t]?.id), x = k && m[k]; if (!x) return g; const { token } = await tx(scope, q => waToken(q)), a = await graph(token, String(x.id)).catch(e => { if (e.again) throw e; return null });
     if (!a?.url || Number(a.file_size) > MOST) { g.lost.push(a ? 'too big' : k!); return g } const r = await out(a.url, { headers: { authorization: 'Bearer ' + token }, ms: 90_000 }); if (!r.ok) throw metaError({ message: 'The file could not be fetched', is_transient: true }, r.status);
@@ -96,12 +98,12 @@ export async function afterMessage(q: Q, at: At, o: { contact: string; net: Net;
   if (n?.closed && !await q.one(`select 1 from messages where contact_id = $1 and auto = 'Away message' and at > now() - interval '12 hours'`, [o.contact])) await queueNet(q, at, { contact: o.contact, net: o.net, ours: o.ours, body: n.away, auto: 'Away message' });
 }
 const tell = (q: Q, at: At, kind: string, contact: string, data: object) => q.all('select emit($1, $2, $3, $4, $5)', [at.agency, at.account, kind, contact, JSON.stringify(data)]);
-const mine = (q: Q, ext: string) => q.one('select id, contact_id, at, is_out, status, channel from messages where provider_id = $1', [ext]);
+export const mine = (q: Q, ext: string) => q.one('select id, contact_id, at, is_out, status, channel from messages where provider_id = $1', [ext]);
 /** A heart on a message stands with that message; it is not a message of its own. */
 async function reacted(q: Q, ext: string, emoji: string | null) { const m = await mine(q, ext); if (m) await q.all(`update messages set extra = case when $2::text is null then coalesce(extra, '{}') - 'heart' else coalesce(extra, '{}') || jsonb_build_object('heart', $2::text) end where id = $1`, [m.id, emoji || null]) }
-const readTo = (q: Q, net: Net, ours: string, theirs: string, t: Date) => q.all(`update messages set opened_at = $4, status = 'Delivered' where channel = $1 and ours = $2 and theirs = $3 and is_out and at <= $4 and opened_at is null and status in ('Sent', 'Delivered')`, [net, ours, theirs, t]);
+export const readTo = (q: Q, net: Net, ours: string, theirs: string, t: Date) => q.all(`update messages set opened_at = $4, status = 'Delivered' where channel = $1 and ours = $2 and theirs = $3 and is_out and at <= $4 and opened_at is null and status in ('Sent', 'Delivered')`, [net, ours, theirs, t]);
 
-const DO: Record<string, (q: Q, at: At, n: News, g: Got) => Promise<unknown>> = {
+export const DO: Record<string, (q: Q, at: At, n: News, g: Got) => Promise<unknown>> = {
   async wa(q, at, n, g) {
     const { m, who } = n.body, phone = plus(m.from || who?.wa_id), user = m.from_user_id || who?.user_id || null, theirs = user || phone; if (!theirs || !m.id) return; const net = 'WhatsApp' as const, t = String(m.type);
     if (t === 'system') { const s = m.system || {}; if (s.user_id || s.wa_id) await moved(q, n.ours, s.previous_user_id || user, phone, s.user_id || null, plus(s.wa_id)); return }
@@ -160,7 +162,7 @@ async function moved(q: Q, ours: string, before: string | null, phone: string | 
   if (next && o.phone) await q.all(`update contacts set phone = $2, updated_at = now() where id = $1 and (phone is null or regexp_replace(phone, '\\D', '', 'g') = any($3))`, [o.contact_id, next, spellings(o.phone)]);
 }
 /** Something the business wrote outside of this program. Agents step back, as with any other person. */
-async function byUs(q: Q, at: At, m: { contact: string; net: Net; ours: string; theirs: string; body: string; extra: any; provider: string; files: NewFile[]; at: Date; auto: string }) {
+export async function byUs(q: Q, at: At, m: { contact: string; net: Net; ours: string; theirs: string; body: string; extra: any; provider: string; files: NewFile[]; at: Date; auto: string }) {
   const id = (await q.one(`insert into messages (agency_id, account_id, contact_id, channel, is_out, status, body, ours, theirs, provider_id, auto, extra, at) values ($1, $2, $3, $4, true, 'Sent', $5, $6, $7, $8, $9, $10, $11) on conflict (account_id, provider_id) where provider_id is not null do nothing returning id`, [at.agency, at.account, m.contact, m.net, m.body, m.ours, m.theirs, m.provider, m.auto, m.extra, m.at]))?.id; if (!id) return;
   for (const f of m.files) await q.all('insert into files (agency_id, account_id, message_id, name, type, size, data) values ($1, $2, $3, $4, $5, $6, $7)', [at.agency, at.account, id, f.name.replace(/[/\\\r\n"]/g, '_').slice(0, 150) || 'file', f.type.slice(0, 100), f.data.length, f.data]); await touch(q, at, m.contact, { channel: m.net, text: m.body || m.files[0]?.name || '', out: true }); await q.all('update conversations set waiting_since = null, answer_by = null where contact_id = $1', [m.contact]); await stepBack(q, m.contact);
 }
