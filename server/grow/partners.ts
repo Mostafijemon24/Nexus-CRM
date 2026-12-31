@@ -10,6 +10,7 @@ import { homeOf, type Home } from '../fill.ts';
 import { deliver } from '../flows.ts';
 import { audit, email, fail, Fail, id, isId, limit, maybe, oneOf, text } from '../http.ts';
 import { notify } from '../notify.ts';
+import QR from 'qrcode';
 import { shell } from '../pages.ts';
 import { show } from '../pay/money.ts';
 import type { Place } from '../registry.ts';
@@ -105,6 +106,8 @@ export default async function (app: FastifyInstance) {
   const word = (v: unknown, name: string, key: string) => text(v, name, 100, 1, key).toLowerCase().replace(/\s+/g, '-');
   const CLICKS = `(select count(*)::int from go_clicks g where g.link_id = x.id) as clicks, (select count(distinct a.contact_id)::int from arrivals a where a.link_id = x.id) as leads, s.sales, s.sum`;
   // A sale belongs to the link through which this person came last before paying.
+  /** A QR code of any web address: campaign links lead to websites of the business that are not ours. */
+  app.get(P + '/grow-qr', async r => { await team(r); const u = web((r.query as any).u, 'u'); if (u.length > 900) fail(400, 'This link is too long for a QR code'); return { qr: await QR.toDataURL(u, { margin: 1, width: 472 }) } });
   crud(app, { path: 'camp-links', table: 'camp_links', what: 'a campaign link', own: 'all', max: 5000, search: ['x.campaign', 'x.source', 'x.url', 'x.content'], select: `x.id, x.code, x.url, x.source, x.medium, x.campaign, x.content, x.campaign as name, x.created_at, ${CLICKS}`, join: `left join lateral (select count(*)::int as sales, coalesce(jsonb_object_agg(c, n), '{}') as sum from (select y.currency c, sum(y.amount - y.refunded)::bigint n, count(*) from payments y where y.status in ('Paid', 'Partly refunded') and y.contact_id in (select contact_id from arrivals a where a.link_id = x.id) and (select a.link_id from arrivals a where a.contact_id = y.contact_id and a.link_id is not null and a.at <= y.at + interval '5 minutes' order by a.at desc limit 1) = x.id group by 1) z) s0 on true left join lateral (select s0.sum, (select count(*)::int from payments y where y.status in ('Paid', 'Partly refunded') and y.contact_id in (select contact_id from arrivals a where a.link_id = x.id) and (select a.link_id from arrivals a where a.contact_id = y.contact_id and a.link_id is not null and a.at <= y.at + interval '5 minutes' order by a.at desc limit 1) = x.id) as sales) s on true`,
     read: async (b, q, c, old) => { const d = { url: web(b?.url), source: word(b.source, 'where you show it', 'source'), medium: word(b.medium, 'the kind of advert', 'medium'), campaign: word(b.campaign, 'the campaign', 'campaign'), content: b.content ? word(b.content, 'the version', 'content') : null }; if (old) return d; let code = String(b.code || '').trim().toLowerCase(); if (code && !CODE.test(code)) fail(400, 'Use 3 to 40 small letters, digits or dashes', 'code'); if (code && await taken(c.agency.id, code)) fail(409, 'This address is already used', 'code'); return { ...d, code: code || short() } },
     extra: async (q, c) => { const h = await homeOf(q, here(c)); return { base: h.base, pages: (await q.all(`select name, slug from designs where kind = 'page' and is_on and deleted_at is null order by name limit 200`)).map(p => ({ name: p.name, url: `${h.base}/p/${p.slug}` })) } } });

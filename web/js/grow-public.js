@@ -1,0 +1,17 @@
+/* Small helpers of the public pages of this area: copy buttons, the height of a review box, and the page that records a video. */
+(()=>{const $=s=>document.querySelector(s);
+document.addEventListener('click',async e=>{const b=e.target.closest('[data-copy]');if(!b)return;try{await navigator.clipboard.writeText(b.dataset.copy)}catch{const t=document.createElement('textarea');t.value=b.dataset.copy;document.body.append(t);t.select();document.execCommand('copy');t.remove()}const o=b.textContent;b.textContent=b.dataset.done||o;setTimeout(()=>{b.textContent=o},1600)});
+if(parent!==window){const say=()=>parent.postMessage({nexus:'size',height:Math.ceil(document.body.getBoundingClientRect().height)},'*');new ResizeObserver(say).observe(document.body);addEventListener('load',say);say()}
+const R=$('#vr');if(!R)return;
+const W=JSON.parse(R.dataset.w),v=$('#vv'),msg=$('#vm'),MAX=60*1024*1024,LONG=180,show=(id,on)=>{$(id).hidden=!on},say=t=>{msg.textContent=t||''};let stream,rec,parts=[],blob,secs=0,tick,url;
+const type=()=>['video/mp4','video/webm;codecs=vp9,opus','video/webm'].find(t=>window.MediaRecorder?.isTypeSupported(t));
+if(navigator.mediaDevices?.getUserMedia&&window.MediaRecorder&&type())show('#vs',true);
+const off=()=>{stream?.getTracks().forEach(t=>t.stop());stream=null;clearInterval(tick)};
+const ready=(b,s)=>{off();blob=b;secs=s||0;if(b.size>MAX){say(W.big);show('#vc',false);show('#va',!!rec);show('#vf',true);return}say('');if(url)URL.revokeObjectURL(url);url=URL.createObjectURL(b);v.srcObject=null;v.src=url;v.muted=false;v.controls=true;v.hidden=false;v.onloadedmetadata=()=>{if(!secs&&Number.isFinite(v.duration))secs=Math.round(v.duration)};show('#vx',false);show('#vs',false);show('#va',!!rec);show('#vf',true);show('#vc',true)};
+const start=async()=>{say('');try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:720}},audio:true})}catch{say(W.cam);return}
+v.controls=false;v.removeAttribute('src');v.srcObject=stream;v.muted=true;v.hidden=false;v.play().catch(()=>{});parts=[];rec=new MediaRecorder(stream,{mimeType:type(),videoBitsPerSecond:1800000});const t0=Date.now();rec.ondataavailable=e=>{if(e.data.size)parts.push(e.data)};rec.onstop=()=>ready(new Blob(parts,{type:rec.mimeType.split(';')[0]}),Math.round((Date.now()-t0)/1000));rec.start(1000);show('#vs',false);show('#va',false);show('#vf',false);show('#vc',false);show('#vx',true);$('#vx').focus();
+const run=()=>{const s=Math.round((Date.now()-t0)/1000);say(`${W.rec} ${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`);if(s>=LONG&&rec.state==='recording')rec.stop()};run();tick=setInterval(run,1000)};
+$('#vs').onclick=start;$('#va').onclick=start;$('#vx').onclick=()=>{if(rec?.state==='recording')rec.stop()};
+$('#vf input').onchange=e=>{const f=e.target.files[0];if(f)ready(f,0)};
+$('#vform').onsubmit=async e=>{e.preventDefault();const f=e.target,b=f.querySelector('button');if(!f.reportValidity()||!blob)return;b.disabled=true;say(W.send);try{const r=await fetch(`/vr/${R.dataset.code}?`+new URLSearchParams({name:f.elements.name.value,ok:f.elements.ok.checked?'1':'',s:String(secs)}),{method:'POST',headers:{'content-type':blob.type||'video/mp4','x-nexus':'1'},body:blob});if(!r.ok){const x=await r.json().catch(()=>({}));say(x.error||W.bad);b.disabled=false;msg.scrollIntoView({block:'center'});return}R.hidden=true;show('#vc',false);show('#vd',true);scrollTo(0,0)}catch{say(W.bad);b.disabled=false}};
+addEventListener('pagehide',off)})();

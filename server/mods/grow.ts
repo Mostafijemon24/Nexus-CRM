@@ -41,7 +41,7 @@ register({
   notices: { social: 'Social posts that need you or failed', review: 'New reviews', review_bad: 'Bad reviews', video: 'Videos from customers', partner: 'Partners and commissions' },
   rounds: { social: publish, sitechecks: checks, commissions: earnings, newreviews: fresh, reviewreplies: autos, reviewrequests: requests },
   hourly: { socialnumbers: numbers, ads: syncAll, seo: daily, reviews: pullAll, growwatch: watch, threads },
-  paths: [[/^(social|gm|grow-pick|ads|seo|prospects|camp-links|partner|commissions)/, 'marketing'], [/^(reputation|review|video-|listing|gbp|competitor)/, 'reputation']],
+  paths: [[/^(social(?!-media)|gm|ads|seo|prospects|camp-links|partner|commissions)/, 'marketing'], [/^(reputation|review|video-|listing|gbp|competitor)/, 'reputation']],
   open: ['go', 'partner', 'r', 'w', 'vr', 'audit', 'gm'], frames: /^\/w\//, came,
   cards: {
     grow: async (q, _at, contact) => { const l = await q.all('select a.source, a.medium, a.campaign, a.at, p.name as partner from arrivals a left join partners p on p.id = a.partner_id where a.contact_id = $1 order by a.at desc limit 3', [contact]); return l.length ? { title: 'Where this person came from', icon: 'link', rows: l.map((x: any) => ({ text: x.partner || [x.source, x.medium].filter(Boolean).join(' / ') || '-', note: x.campaign || undefined })) } : null },
