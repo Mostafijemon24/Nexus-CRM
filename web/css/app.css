@@ -323,3 +323,6 @@ aside .iedr,.modal .iedr{grid-template-columns:1fr 1fr auto}aside .iedr>.col{gri
 .mth{margin:28px 0 12px}.mtsay{display:block;margin-top:6px}.mtline{gap:10px;padding:12px 14px;border-radius:12px;background:var(--sunken);flex-wrap:nowrap}.mtline>svg{flex:none;margin-top:2px}.mtprev{white-space:pre-line;overflow-wrap:anywhere;padding:12px 14px;border-radius:12px;background:var(--sunken);max-width:62ch}.mtseg{flex-wrap:wrap;width:fit-content;max-width:100%}
 @media(min-width:900px){.mtuses table{table-layout:fixed}.mtuses th:nth-child(2){width:21%}.mtuses th:nth-child(3){width:21%}.mtuses th:nth-child(4){width:14%}.mtuses th:nth-child(5){width:110px}}
 @media(max-width:899px){.mtuses table{min-width:0}.mtuses th:nth-child(3),.mtuses td:nth-child(3),.mtuses th:nth-child(4),.mtuses td:nth-child(4){display:none}.mtuses td{white-space:normal}.mtuses th,.mtuses td{padding-inline:8px}}
+/* Calls over WhatsApp */
+.callbtns:has(>:nth-child(2):last-child){grid-template-columns:1fr 1fr}.mcways{list-style:none;margin:0;padding:0;display:grid;gap:18px}.mcways>li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;align-items:start}.mcways>li>.ic{margin-top:2px}.mcways .btn{justify-self:start;margin-top:8px}.mcways>li+li{border-top:1px solid var(--line);padding-top:18px}
+[data-form=mcset]>h3{margin-top:14px}
