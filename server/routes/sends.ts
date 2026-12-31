@@ -11,6 +11,7 @@ import { addresses, pick, rules } from '../rules.ts';
 import { channel } from '../talk.ts';
 import { mail } from '../mail.ts';
 import { PEOPLE } from './deals.ts';
+import { gate } from '../selling/gate.ts';
 import { doc, maker } from './designs.ts';
 
 type Acc = Awaited<ReturnType<typeof account>>;
@@ -36,6 +37,7 @@ export default async function (app: FastifyInstance) {
         if (x.status !== 'Draft') fail(409, 'This campaign was already started, so it cannot be changed'); if (!await channel(q, x.channel === 'SMS' ? 'twilio' : 'email')) fail(409, x.channel === 'SMS' ? 'Connect a phone number for text messages first' : 'Connect a mailbox first'); if (x.channel === 'Email' && !x.subject) fail(400, 'Enter a subject', 'subject'); if (!x.body.trim() && !x.design) fail(400, 'Write a message first', 'body'); let when: Date | null = null;
         if (b?.when) { if (!/^\d{4}-\d\d-\d\d[T ]\d\d:\d\d$/.test(String(b.when))) fail(400, 'Choose a day and a time', 'when'); when = (await q.one<{ t: Date }>('select ($1::timestamp at time zone $2) as t', [b.when, c.account.timezone]).catch(() => fail(400, 'Choose a day and a time', 'when')))!.t; if (+when < Date.now()) fail(400, 'This time is already over', 'when') }
         const n = when ? (await audience(q, x.audience, x.channel)).length : await fill(q, at(c), x); if (!n) fail(400, 'Nobody fits this choice, or nobody can get this kind of message');
+        await gate(q, at(c), { kind: 'Campaign', ref: i, size: n, about: x.name, user: c.me.id, opts: { when } });
         await q.all(`update campaigns set status = $2, send_at = coalesce($3, now()), next_at = coalesce($3, now()), started_at = case when $3::timestamptz is null then now() end where id = $1`, [i, when ? 'Scheduled' : 'Sending', when]); await audit(q, r, c.me, when ? 'Planned a campaign' : 'Started a campaign', `${x.name}: ${n}`, at(c)); return { n };
       }
       if (what === 'pause') { if (!['Sending', 'Scheduled'].includes(x.status)) fail(409, 'This campaign is not running'); await to('Paused') }

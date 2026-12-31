@@ -7,7 +7,7 @@ import { agencyHost, fail } from './http.ts';
 import { canMail, mail } from './mail.ts';
 import { moment, t } from './words.ts';
 
-export type Calendar = { id: string; name: string; slug: string; about: string | null; place: string | null; thanks: string | null; color: number; kind: 'any' | 'all' | 'group'; people: string[]; seats: number; minutes: number; step: number; before_min: number; after_min: number; notice_min: number; ahead_days: number; hours: Record<string, [string, string][]>; closed: string[]; is_on: boolean; phone_needed: boolean; mails: boolean; remind: number[]; lang: string; deleted_at: Date | null };
+export type Calendar = { id: string; name: string; slug: string; about: string | null; place: string | null; thanks: string | null; color: number; kind: 'any' | 'all' | 'group'; people: string[]; seats: number; minutes: number; step: number; before_min: number; after_min: number; notice_min: number; ahead_days: number; hours: Record<string, [string, string][]>; closed: string[]; is_on: boolean; phone_needed: boolean; mails: boolean; remind: number[]; lang: string; services?: boolean; deleted_at: Date | null };
 /** People who are still in the team. Somebody who left keeps old bookings but gets no new ones. */
 const TEAM = `(select array(select distinct m.user_id from memberships m where m.user_id = any(c.people)))`;
 export const calendar = (q: Q, id: string) => q.one<Calendar>(`select c.*, ${TEAM} as people, array(select to_char(d, 'YYYY-MM-DD') from unnest(c.closed) d order by d) as closed from calendars c where c.id = $1 and c.deleted_at is null`, [id]);
@@ -17,9 +17,10 @@ const BUSY = (who: string) => `exists (select 1 from b x where x.user_id = ${who
 export async function slots(q: Q, c: Calendar, zone: string, from: string, to: string, o: { rules?: boolean; except?: string | null; who?: string | null } = {}): Promise<Date[]> {
   const people = o.who ? c.people.filter(p => p === o.who) : c.people; if (!people.length || (o.rules && !c.is_on)) return [];
   const free = c.kind === 'any' ? `exists (select 1 from unnest($8::uuid[]) p where not ${BUSY('p')}))` : c.kind === 'all' ? `not exists (select 1 from unnest($8::uuid[]) p where ${BUSY('p')}))`
-    : `(select count(*) from appointments a where a.calendar_id = $10 and a.starts_at = s.at and a.status <> 'Cancelled' and a.id is distinct from $9::uuid) < $11::int and not exists (select 1 from unnest($8::uuid[]) p where ${BUSY('p')} and x.appointment_id not in (select a.id from appointments a where a.calendar_id = $10 and a.starts_at = s.at)))`;
+    : `(select count(*) from appointments a where a.calendar_id = $10 and a.starts_at = s.at and a.status <> 'Cancelled' and a.id is distinct from $9::uuid) < $11::int and not exists (select 1 from unnest($8::uuid[]) p where ${BUSY('p')} and (x.appointment_id is null or x.appointment_id not in (select a.id from appointments a where a.calendar_id = $10 and a.starts_at = s.at))))`;
   const rows = await q.all<{ at: Date }>(`with b as materialized ( -- first only what these people have in these days, then compare
-      select user_id, appointment_id, busy from appointment_people where user_id = any($8::uuid[]) and active and appointment_id is distinct from $9::uuid and busy && tstzrange(($1::date - 2)::timestamptz, ($2::date + 3)::timestamptz)),
+      select user_id, appointment_id, busy from appointment_people where user_id = any($8::uuid[]) and active and appointment_id is distinct from $9::uuid and busy && tstzrange(($1::date - 2)::timestamptz, ($2::date + 3)::timestamptz)
+      union all select user_id, null, busy from outside_events where user_id = any($8::uuid[]) and busy && tstzrange(($1::date - 2)::timestamptz, ($2::date + 3)::timestamptz)), -- and their calendar at Google or Microsoft
     s as (
       select distinct (d + (h->>0)::time + n * $5 * interval '1 minute') at time zone $3 as at
       from generate_series($1::date::timestamp, $2::date::timestamp, interval '1 day') d, jsonb_array_elements($12::jsonb -> extract(isodow from d)::int::text) h,
@@ -45,7 +46,7 @@ async function reserve(q: Q, a: { id: string; agency: string; account: string; s
     if (who) people = [who];
     else {
       // The person who has had the fewest bookings here in the last 30 days goes first.
-      const free = await q.all<{ p: string }>(`select p from unnest($1::uuid[]) p where not exists (select 1 from appointment_people x where x.user_id = p and x.active and x.appointment_id <> $2 and x.busy && tstzrange($3::timestamptz - $5 * interval '1 minute', $4::timestamptz + $6 * interval '1 minute')) order by p = any($8::uuid[]) desc, (select count(*) from appointment_people y join appointments b on b.id = y.appointment_id where y.user_id = p and y.active and b.calendar_id = $7 and b.created_at > now() - interval '30 days'), random() limit 1`, [people, a.id, a.starts, a.ends, c.before_min, c.after_min, c.id, prefer]);
+      const free = await q.all<{ p: string }>(`select p from unnest($1::uuid[]) p where not exists (select 1 from appointment_people x where x.user_id = p and x.active and x.appointment_id <> $2 and x.busy && tstzrange($3::timestamptz - $5 * interval '1 minute', $4::timestamptz + $6 * interval '1 minute')) and not exists (select 1 from outside_events o where o.user_id = p and o.busy && tstzrange($3::timestamptz - $5 * interval '1 minute', $4::timestamptz + $6 * interval '1 minute')) order by p = any($8::uuid[]) desc, (select count(*) from appointment_people y join appointments b on b.id = y.appointment_id where y.user_id = p and y.active and b.calendar_id = $7 and b.created_at > now() - interval '30 days'), random() limit 1`, [people, a.id, a.starts, a.ends, c.before_min, c.after_min, c.id, prefer]);
       if (!free[0]) return fail(409, NOBODY); people = [free[0].p];
     }
   }
@@ -72,7 +73,7 @@ export async function block(q: Q, at: At, o: { who: string; starts: Date; ends: 
 export async function move(q: Q, at: At, a: { id: string; calendar_id: string | null; starts_at: Date; ends_at: Date }, start: Date, who?: string | null, tellThem = true) {
   const ends = new Date(+start + (+a.ends_at - +a.starts_at)), now = (await q.all('select user_id from appointment_people where appointment_id = $1', [a.id])).map(x => x.user_id as string), row = { id: a.id, ...at, starts: start, ends };
   await q.all(`update appointments set starts_at = $2, ends_at = $3, status = case when calendar_id is null then status else 'Confirmed' end where id = $1`, [a.id, start, ends]);
-  const c = a.calendar_id ? await calendar(q, a.calendar_id) : null;
+  const c = a.calendar_id ? await calendar(q, a.calendar_id) : null, able = c?.services ? (await q.one('select people from service_bookings where appointment_id = $1', [a.id]))?.people as string[] : null; if (c && able?.length) c.people = c.people.filter(p => able.includes(p)); // only people who do this service
   if (c) await reserve(q, row, c, who || null, now); else await seat(q, row, who ? [who] : now, randomUUID());
   if (c && (tellThem || +start !== +a.starts_at)) await tell(q, at, a.id, tellThem ? 'moved' : null, c);
 }
@@ -89,7 +90,7 @@ export async function setStatus(q: Q, at: At, a: { id: string; calendar_id: stri
 
 const queue = (q: Q, at: At, id: string, kind: string, when: Date | null = null, user: string | null = null) => q.all('insert into booking_mails (agency_id, account_id, appointment_id, kind, send_at, to_user) values ($1, $2, $3, $4, coalesce($5, now()), $6)', [at.agency, at.account, id, kind, when, user]);
 /** Replaces what was planned: one message now, and the reminders that are still ahead. */
-async function tell(q: Q, at: At, id: string, kind: 'booked' | 'moved' | null, c: Calendar) {
+export async function tell(q: Q, at: At, id: string, kind: 'booked' | 'moved' | null, c: Calendar) {
   await q.all(`delete from booking_mails where appointment_id = $1 and to_user is null`, [id]); if (!c.mails) return; const a = (await q.one('select starts_at from appointments where id = $1', [id]))!; if (+a.starts_at < Date.now()) return;
   if (kind) await queue(q, at, id, kind); for (const h of c.remind) { const w = new Date(+a.starts_at - h * 3600_000); if (+w > Date.now()) await queue(q, at, id, 'reminder', w) }
 }

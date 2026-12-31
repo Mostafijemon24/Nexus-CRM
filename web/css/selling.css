@@ -1,1 +1,18 @@
 /* Sales: goals, routing, approvals, playbooks, commissions, sequences. Calendar: services, rooms, rentals, Google and Outlook. */
+.slgoal{padding:12px 0;border-bottom:1px solid var(--line);display:grid;gap:8px}.slgoal:last-child{border:0}
+.slsw{margin-bottom:16px}.slrule{flex-wrap:wrap}.slrule>.grow{min-width:150px}.slrule>.i{color:var(--muted)}.slwho{max-width:100%;overflow-wrap:anywhere}
+.slapr{flex-wrap:wrap}.slapr>.grow{flex:1 1 220px;min-width:0;overflow-wrap:anywhere}
+.slpb label{align-items:flex-start;min-height:32px;cursor:pointer}.slpb input{margin-top:3px;flex:none}.slpb :checked+span{color:var(--muted)}
+.slnav li{padding:2px 0;border:0}.slnav small{display:block}.slnav .mi[aria-current=true]{background:var(--pri-soft)}
+#sldeal:empty{display:none}
+.slics{display:inline-flex;gap:6px;color:var(--muted)}.slics .i{width:16px;height:16px}
+.slstep{border:1px solid var(--line);border-radius:var(--r2);padding:10px 12px;display:grid;gap:8px}
+.slpub{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-bottom:16px}.slpub>.grow{flex:1 1 240px}.slpub>.codebox{flex:1 1 260px;min-width:0}
+.sladd{display:grid;grid-template-columns:minmax(0,1fr) 92px 92px auto;gap:6px;align-items:center}.slsub{padding-inline-start:28px;gap:6px}.slsub[hidden]{display:none}
+.slcal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin-top:10px;text-align:center}.slcal>div{border:1px solid var(--line);border-radius:var(--r1,6px);padding:6px 2px;display:grid}.slcal small{font-size:12px;color:var(--muted)}.slcal .some{background:var(--pri-soft)}.slcal .none{background:var(--sunken)}
+.slplan{display:grid;margin-top:8px}.slroom{display:grid;grid-template-columns:150px minmax(0,1fr);gap:12px;padding:14px 0;border-top:1px solid var(--line)}
+.sltrack{position:relative;height:18px;border-radius:var(--r1,6px);background:var(--sunken);overflow:hidden}.sltrack i{position:absolute;inset-block:0;border-radius:4px;box-shadow:inset 0 0 0 1px rgb(0 0 0/.12)}.sltrack u{position:absolute;inset-block:0;width:2px;background:var(--bad)}.slscale{display:flex;justify-content:space-between;font-size:12px}.slmeet{max-width:100%;overflow-wrap:anywhere;white-space:normal;text-align:start}
+@media(max-width:700px){.slroom{grid-template-columns:minmax(0,1fr)}.sladd{grid-template-columns:1fr 1fr auto}.sladd [data-k=name]{grid-column:1/-1}}
+#slpl,#sladds{border:0;padding:0;margin:0}
+[data-slp],#slitems,.slsv,#slsteps,#slpl{flex:none}
+@media(max-width:700px){.slrule>.i{display:none}.slrule>.grow{flex:1 1 calc(100% - 40px)}.slwho{flex:1;padding-inline-start:34px}}

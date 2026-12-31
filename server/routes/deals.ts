@@ -4,6 +4,7 @@ import { tx, type Q } from '../db.ts';
 import { account, audit, fail, id, isId, maybe, oneOf, text } from '../http.ts';
 import { csvCell } from '../csv.ts';
 import { t } from '../words.ts';
+import { gate } from '../selling/gate.ts';
 
 type Acc = Awaited<ReturnType<typeof account>>;
 const P = '/api/accounts/:acc/pipelines', B = '/api/accounts/:acc/deals';
@@ -99,6 +100,7 @@ export default async function (app: FastifyInstance) {
   app.put(B + '/:id', async r => {
     const c = await account(r), i = id((r.params as any).id), b = r.body as any; await tx(c.scope, async q => {
       const o = await one(q, c, i); if (c.onlyMine && b?.contact_id === o.contact_id) b.contact_id = null; const d = await read(q, c, b), same = d.stage === o.stage_id; // they may keep a contact they cannot open
+      if (o.status === 'Won' && d.value > o.value) await gate(q, { agency: c.agency.id, account: c.account.id }, { kind: 'Deal', ref: i, size: d.value, about: d.name, contact: d.contact, user: c.me.id, opts: { do: 'save' } });
       await q.all('update deals set name = $2, value = $3, stage_id = $4, pipeline_id = $5, contact_id = $6, source = $7, note = $8, owner_id = $9, close_on = $10, position = $11, stage_at = case when $12 then stage_at else now() end, updated_at = now() where id = $1', [i, d.name, d.value, d.stage, d.pipeline, d.contact || (c.onlyMine ? o.contact_id : null), d.source, d.note, d.owner, d.close, same ? o.position : (await q.one(`select ${TOP} p`, [d.stage])).p, same]);
     }); return {};
   });
@@ -114,7 +116,7 @@ export default async function (app: FastifyInstance) {
   });
   app.post(B + '/:id/status', async r => {
     const c = await account(r), i = id((r.params as any).id), b = r.body as any, s = oneOf(b?.status, ['Open', 'Won', 'Lost'] as const, 'a status'); await tx(c.scope, async q => {
-      const d = await one(q, c, i); await q.all(`update deals set status = $2, lost_reason = $3, closed_at = case when $2 = 'Open' then null when status = $2 then closed_at else now() end, updated_at = now() where id = $1`, [i, s, s === 'Lost' ? maybe(b.reason, 'reason', 80) : null]);
+      const d = await one(q, c, i); if (s === 'Won' && d.status !== 'Won') await gate(q, { agency: c.agency.id, account: c.account.id }, { kind: 'Deal', ref: i, size: d.value, about: d.name, contact: d.contact_id, user: c.me.id }); await q.all(`update deals set status = $2, lost_reason = $3, closed_at = case when $2 = 'Open' then null when status = $2 then closed_at else now() end, updated_at = now() where id = $1`, [i, s, s === 'Lost' ? maybe(b.reason, 'reason', 80) : null]);
       if (s !== d.status) await audit(q, r, c.me, s === 'Won' ? 'Won a deal' : s === 'Lost' ? 'Lost a deal' : 'Reopened a deal', d.name, { agency: c.agency.id, account: c.account.id });
     }); return {};
   });

@@ -10,6 +10,7 @@ import { t } from '../words.ts';
 import { AFTER, DONE, FAILED, desks, intentOf, invoiceOf, paypalOf, secretOf, SYS, start, type Desk, type Paid, type Try } from './desk.ts';
 import { fromStripe, PayError, stripe, toStripe } from './stripe.ts';
 import { amountOf, paypal } from './paypal.ts';
+import { gate } from '../selling/gate.ts';
 
 export type Item = { product?: string | null; name: string; about?: string | null; qty: number; price: number; taxed: boolean; every?: number; unit?: string | null; trial?: number };
 export type Doc = { items: Item[]; discount?: { k: 'percent' | 'amount'; v: number } | null; taxes: { name: string; rate: number; included: boolean }[]; notes?: string | null; terms?: string | null };
@@ -62,6 +63,7 @@ export async function saveInvoice(q: Q, at: At, b: Save) {
   const no = old ? maybe(b.number, 'number', 40) || old.number : maybe(b.number, 'number', 40) || await number(q, at, kind === 'Invoice' ? 'invoice' : 'estimate'), title = maybe(b.title, 'title', 200) || '';
   if (await q.one('select 1 from invoices where kind = $1 and number = $2 and id is distinct from $3', [old?.kind || kind, no, old?.id || null])) fail(409, 'This number is already used', 'number');
   const v = [contact, no, title, JSON.stringify(doc), c, s.subtotal, s.discount, s.tax, s.total, due, !!b.partial, !!b.tips];
+  if (old?.status === 'Sent') await discounted(q, at, { ...old, doc, subtotal: s.subtotal, discount: s.discount, number: no }, { user: b.user, opts: { do: 'save' } });
   if (old) { await q.all('update invoices set contact_id = $2, number = $3, title = $4, doc = $5, currency = $6, subtotal = $7, discount = $8, tax = $9, total = $10, due_on = $11, partial = $12, tips = $13, late = late and $11::date is not distinct from due_on, updated_at = now() where id = $1', [old.id, ...v]); return old.id as string }
   return (await q.one('insert into invoices (contact_id, number, title, doc, currency, subtotal, discount, tax, total, due_on, partial, tips, agency_id, account_id, kind, user_id, plan_id, document_id, estimate_id, issued_on) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, (now() at time zone $20)::date) returning id', [...v, at.agency, at.account, kind, b.user || null, b.plan || null, b.document || null, b.estimate || null, h.timezone]))!.id as string;
 }
@@ -76,9 +78,12 @@ export function letter(h: Home, i: any, kind: 'send' | 'remind' | 'late' | 'rece
 export const invoice = async (q: Q, id: string) => await q.one(`select i.*, i.due_on::text as due_on, i.issued_on::text as issued_on, c.name as contact, c.email, c.phone, case when c.name !~ '@|^\\+?\\d' then split_part(c.name, ' ', 1) end as first from invoices i left join contacts c on c.id = i.contact_id where i.id = $1`, [id]) || fail(404, 'Not found');
 export async function sendInvoice(q: Q, at: At, id: string, o: { by: 'Email' | 'SMS' | 'Link'; subject?: string; text?: string; user?: string | null; auto?: string | null; kind?: 'send' | 'late' }) {
   const i = await invoice(q, id), h = await homeOf(q, at); if (!i.doc.items.length) fail(400, 'Add at least one item', 'items'); if (!i.contact_id && o.by !== 'Link') fail(400, 'Choose a contact', 'contact'); if (i.status === 'Void') fail(409, 'This invoice was cancelled');
+  if (i.status === 'Draft' && (o.user || o.auto)) await discounted(q, at, i, { user: o.user, opts: { by: o.by, subject: o.subject, text: o.text } });
   if (o.by !== 'Link') { const l = letter(h, i, o.kind || 'send'), why = await tell(q, at, i.contact_id, o.by, { key: `invoice:${i.id}:${o.kind || 'send'}:${Date.now()}`, subject: o.subject || l.subject, text: o.text || (o.by === 'SMS' ? l.sms : l.text), user: o.user, auto: o.auto || (o.user ? null : 'Payments') }); if (why) fail(409, why) }
   await q.all(`update invoices set status = case when status = 'Draft' then case when kind = 'Invoice' and total <= paid then 'Paid' else 'Sent' end else status end, sent_at = coalesce(sent_at, now()), sent_by = $2, updated_at = now() where id = $1`, [i.id, o.by]); return i;
 }
+/** A large discount needs a yes before the customer sees it. */
+export const discounted = async (q: Q, at: At, i: any, o: { user?: string | null; opts?: object }) => { if (i.discount > 0 && i.subtotal > 0) { const n = Math.round(i.discount / i.subtotal * 10000); await gate(q, at, { kind: 'Discount', ref: i.id, size: n, about: `${n / 100}%, ${i.number || i.title || ''}`, amount: i.discount, currency: i.currency, contact: i.contact_id, user: o.user, opts: o.opts }) } };
 /** Books money on an invoice. The same payment is never booked twice. */
 export async function bookInvoice(q: Q, at: At, i: any, p: { provider: string; id?: string | null; method?: string | null; amount: number; tip?: number; live?: boolean; note?: string | null; user?: string | null; at?: string | null }) {
   const r = await q.one(`insert into payments (agency_id, account_id, contact_id, invoice_id, provider, provider_id, method, currency, amount, tip, status, items, live, note, user_id, at) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'Paid', $11, $12, $13, $14, coalesce($15::timestamptz, now())) on conflict (account_id, provider, provider_id) do nothing returning id`, [at.agency, at.account, i.contact_id, i.id, p.provider, p.id || null, p.method || null, i.currency, p.amount, p.tip || 0, JSON.stringify(i.doc?.items || []), p.live !== false, p.note || null, p.user || null, p.at || null]); if (!r) return null;
@@ -183,9 +188,10 @@ export async function cardPage(at: At, id: string, back: string) {
 export const say = async <T>(p: Promise<T>): Promise<T> => { try { return await p } catch (e) { if (e instanceof PayError) return fail(e.status === 0 ? 503 : 409, e.message); throw e } };
 
 /* ---- Giving money back ---- */
-export async function refund(at: At, id: string, o: { amount?: number | null; reason?: string | null; user: string | null }) {
+export async function refund(at: At, id: string, o: { amount?: number | null; reason?: string | null; user: string | null; /** A deposit that comes back is no loss, so nobody has to agree. */ deposit?: boolean }) {
   const x = await tx(acc(at), async q => {
     const p = await q.one('select * from payments where id = $1 for update', [id]) || fail(404, 'Not found'), left = p.amount - p.refunded, n = o.amount ?? left; if (!['Paid', 'Partly refunded'].includes(p.status) || left <= 0) fail(409, 'There is nothing left to give back'); if (!Number.isSafeInteger(n) || n <= 0 || n > left) fail(400, 'Enter an amount up to what was paid', 'amount');
+    if (!o.deposit) await gate(q, at, { kind: 'Refund', ref: p.id, size: n, about: [p.invoice_id ? (await q.one('select number from invoices where id = $1', [p.invoice_id]))?.number : p.order_id ? (await q.one('select number from orders where id = $1', [p.order_id]))?.number : '', show(n, p.currency)].filter(Boolean).join(', '), amount: n, currency: p.currency, contact: p.contact_id, user: o.user, opts: { amount: n, reason: o.reason } });
     const d = ['Stripe', 'PayPal'].includes(p.provider) ? (await desks(q)).find(d => d.kind === p.provider) || fail(409, `${p.provider} is not connected any more`) : null;
     // It is written down first. When the provider refuses, it is taken back.
     const r = (await q.one(`insert into refunds (agency_id, account_id, payment_id, amount, status, reason, user_id) values ($1, $2, $3, $4, 'Waiting', $5, $6) returning id`, [at.agency, at.account, p.id, n, o.reason || null, o.user]))!; await given(q, p.id, n); return { p, n, d, r: r.id as string };

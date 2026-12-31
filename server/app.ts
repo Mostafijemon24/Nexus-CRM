@@ -1,4 +1,5 @@
 import Fastify from 'fastify';
+import { servicesAt } from './selling/services.ts';
 import files from '@fastify/static';
 import { fileURLToPath } from 'node:url';
 import { baseHost, config } from './config.ts';
@@ -61,6 +62,6 @@ export async function build() {
   app.get('/internal/domain', async (r, p) => { const q = r.query as any; if (!config.internalKey || !same(sha(String(q.key || '')), sha(config.internalKey))) return p.status(403).send(); return p.status(await findSite(String(q.domain || '').toLowerCase()) ? 200 : 404).send() });
   for (const x of [auth, people, tenants, contacts, deals, tasks, calendar, backup, channels, inbox, calls, hooks, designs, flows, sends, ai, chat, money, billing, pay, open, connections, ...ROUTES]) await app.register(x);
   await app.register(files, { root: WEB, cacheControl: false, setHeaders: (res, path) => { res.header('cache-control', path.includes('/fonts/') ? 'public, max-age=31536000, immutable' : 'no-cache') } });
-  for (const u of ['/book/:slug', '/booking/:token']) app.get(u, async (r, p) => { await site(r); return p.sendFile('index.html') });
+  for (const u of ['/book/:slug', '/booking/:token']) app.get(u, async (r, p) => { await site(r); const to = await servicesAt(r); return to ? p.redirect(to) : p.sendFile('index.html') });
   return app;
 }
