@@ -58,7 +58,7 @@ export default async function (app: FastifyInstance) {
     return await tx({ scope: 'auth' }, async q => {
       const u = await q.one('select email, is_platform from users where id = $1', [m.user_id]), other = await q.one('select 1 from memberships where user_id = $1 and agency_id <> $2', [m.user_id, c.agency.id]);
       if (u.is_platform || other) fail(403, 'This person also works elsewhere. They must reset their own password by email.');
-      const link = await sendLink(q, { kind: 'reset', email: u.email, host: hostOf(r), hours: 24, by: c.me.id }); await audit(q, r, c.me, 'Made a password reset link', u.email, { agency: c.agency.id }); return { link };
+      const link = await sendLink(q, { kind: 'reset', email: u.email, host: hostOf(r), hours: 24, by: c.me.id, agency: c.agency.id }); await audit(q, r, c.me, 'Made a password reset link', u.email, { agency: c.agency.id }); return { link };
     });
   });
 }

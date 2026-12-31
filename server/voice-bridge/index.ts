@@ -4,7 +4,7 @@ import pg from 'pg';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { config } from '../config.ts';
 import { same, sha } from '../crypto.ts';
-import { pool, tx } from '../db.ts';
+import { guard, pool, tx } from '../db.ts';
 import '../mods/index.ts';
 import { ringPhones } from '../mobile/push.ts';
 import { lacks } from '../wavoice/speech.ts';
@@ -77,5 +77,5 @@ export async function open(port = voice.port, host = process.env.VOICE_HOST || '
 /** Calls that still run are ended properly, so that nobody waits in silence. */
 export async function shut() { off = true; clocks.forEach(clearInterval); await Promise.race([Promise.all([...rooms.values(), ...spots.values()].map(r => r.end('The sound service was restarted').catch(() => {}))), new Promise(r => setTimeout(r, 8000))]); for (const w of doors.clients) w.close(1001); await looking; halt(); const l = line; line = null; await l?.end().catch(() => {}); http.closeAllConnections(); await new Promise<void>(ok => http.close(() => ok())) }
 if (process.argv[1] && import.meta.url.endsWith(process.argv[1].split('/').slice(-3).join('/'))) {
-  process.on('unhandledRejection', e => console.error('call:', e)); for (const s of ['SIGTERM', 'SIGINT'] as const) process.once(s, () => void shut().then(() => pool.end()).finally(() => process.exit(0))); console.log('sound service on port', await open()); if (!voice.ip && !voice.bind) console.log('VOICE_IP is empty: calls only work when this program sees the public address of the server itself')
+  await guard(); process.on('unhandledRejection', e => console.error('call:', e)); for (const s of ['SIGTERM', 'SIGINT'] as const) process.once(s, () => void shut().then(() => pool.end()).finally(() => process.exit(0))); console.log('sound service on port', await open()); if (!voice.ip && !voice.bind) console.log('VOICE_IP is empty: calls only work when this program sees the public address of the server itself')
 }

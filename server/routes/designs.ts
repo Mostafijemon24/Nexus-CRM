@@ -1,6 +1,5 @@
 // The builders: pages and emails, forms with their answers, pictures, and web addresses of clients.
 import { randomBytes } from 'node:crypto';
-import { resolve4, resolveCname, resolveTxt } from 'node:dns/promises';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { baseHost, urlFor } from '../config.ts';
 import { hashPassword, sha, token } from '../crypto.ts';
@@ -8,6 +7,7 @@ import { csvCell } from '../csv.ts';
 import { tx, type Q } from '../db.ts';
 import { answerText, homeOf, mailOf, merge, mergeHtml, values } from '../fill.ts';
 import { account, agencyHost, audit, email, fail, id, isId, limit, text } from '../http.ts';
+import { claim, keysAt, leadsTo, names } from '../hosts.ts';
 import { channel, secret } from '../talk.ts';
 import { sendMail } from '../mailbox.ts';
 import { pipelines, PEOPLE } from './deals.ts';
@@ -90,12 +90,12 @@ export default async function (app: FastifyInstance) {
   /* A client's own web address */
   const target = (c: Acc) => `${c.agency.slug}.${baseHost}`;
   app.get(W, async r => { const c = await account(r, 'admin'); return await tx(c.scope, async q => ({ target: target(c), pages: await q.all(`select id, name, slug, is_on from designs where kind = 'page' and deleted_at is null order by lower(name)`), rows: await q.all('select id, host, home_id, token, ok from page_domains order by created_at') })) });
-  app.post(W, async r => { const c = await account(r, 'admin'), h = String((r.body as any)?.host || '').toLowerCase().trim().replace(/^https?:\/\//, '').replace(/\/.*$/, ''); if (!/^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/.test(h) || h === baseHost || h.endsWith('.' + baseHost)) fail(400, 'Enter a domain such as www.yourbusiness.com', 'host'); await tx({ scope: 'auth' }, async q => { if (await q.one('select 1 from page_domains where host = $1 and ok union all select 1 from agencies where custom_domain = $1 and domain_ok', [h])) fail(409, 'This domain is already in use', 'host') }); return await tx(c.scope, async q => { if ((await q.one('select count(*)::int n from page_domains'))!.n >= 20) fail(409, 'You can have up to 20 domains'); return await q.one('insert into page_domains (agency_id, account_id, host, token, home_id) values ($1, $2, $3, $4, (select id from designs where id::text = $5)) returning id', [c.agency.id, c.account.id, h, 'nexus-' + randomBytes(12).toString('hex'), String((r.body as any).home_id || '')]) }) });
+  app.post(W, async r => { const c = await account(r, 'admin'), h = String((r.body as any)?.host || '').toLowerCase().trim().replace(/^https?:\/\//, '').replace(/\/.*$/, ''); if (!/^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/.test(h) || h === baseHost || h.endsWith('.' + baseHost)) fail(400, 'Enter a domain such as www.yourbusiness.com', 'host'); return await tx(c.scope, async q => { if ((await q.one('select count(*)::int n from page_domains'))!.n >= 20) fail(409, 'You can have up to 20 domains'); return await q.one('insert into page_domains (agency_id, account_id, host, token, home_id) values ($1, $2, $3, $4, (select id from designs where id::text = $5)) returning id', [c.agency.id, c.account.id, h, 'nexus-' + randomBytes(12).toString('hex'), String((r.body as any).home_id || '')]) }) });
   app.post(W + '/:id', async r => { const c = await account(r, 'admin'), h = (r.body as any)?.home_id; if (h && !isId(h)) fail(400, 'Choose another page', 'home_id'); await tx(c.scope, q => q.all('update page_domains set home_id = $2 where id = $1', [id((r.params as any).id), h || null])); return {} });
   app.post(W + '/:id/check', async r => {
     const c = await account(r, 'admin'), d = await tx(c.scope, q => q.one('select host, token from page_domains where id = $1', [id((r.params as any).id)])); if (!d) return fail(404, 'Not found'); await limit('domain:' + c.account.id, 30, 10);
-    const txt = (await resolveTxt('_nexus.' + d.host).catch(() => [])).some(x => x.join('') === d.token), here: string[] = await resolve4(baseHost!).catch(() => []), cname = (await resolveCname(d.host).catch(() => [])).some(x => x.replace(/\.$/, '') === target(c)) || (await resolve4(d.host).catch(() => [])).some(x => here.includes(x));
-    if (txt) await tx(c.scope, async q => { await q.one('update page_domains set ok = true where id = $1 returning id', [id((r.params as any).id)]).catch(e => e.code === '23505' ? fail(409, 'This domain is already in use', 'host') : Promise.reject(e)); await audit(q, r, c.me, 'Connected a domain', d.host, at(c)) }); return { txt, cname };
+    const seen = await keysAt(d.host), txt = seen.includes(d.token), here: string[] = await names.a(baseHost!).catch(() => []), cname = await leadsTo(d.host, target(c)) || (await names.a(d.host).catch(() => [])).some(x => here.includes(x));
+    if (txt) await tx({ scope: 'system' }, async q => { await claim(q, d.host, id((r.params as any).id), seen); await q.one('update page_domains set ok = true where id = $1 returning id', [id((r.params as any).id)]).catch(e => e.code === '23505' ? fail(409, 'This domain is already in use', 'host') : Promise.reject(e)); await audit(q, r, c.me, 'Connected a domain', d.host, at(c)) }); return { txt, cname };
   });
   app.delete(W + '/:id', async r => { const c = await account(r, 'admin'); await tx(c.scope, async q => { const x = await q.one('delete from page_domains where id = $1 returning host', [id((r.params as any).id)]); if (x) await audit(q, r, c.me, 'Removed a domain', x.host, at(c)) }); return {} });
 }

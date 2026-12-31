@@ -3,7 +3,7 @@ import { readdir, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import pg from 'pg';
 import { config } from './config.ts';
-import { tx, pool } from './db.ts';
+import { guard, tx, pool } from './db.ts';
 import { sendDue } from './calendar.ts';
 import { closeCalls, sendWaiting } from './talk.ts';
 import { readMail } from './mailbox.ts';
@@ -46,7 +46,7 @@ export const idle = () => Promise.all([...busy, ...side.values()]);
 /** What a program that was cut off left between two steps, such as an opened backup. */
 export async function sweep(dir = process.env.TMPDIR) { if (!dir) return; for (const f of (await readdir(dir).catch(() => [] as string[])).filter(x => /^(nexus-(film|restore|place|open)-|nx-)\w{6}$/.test(x))) { const p = join(dir, f), s = await stat(p).catch(() => null); if (s && s.mtimeMs < Date.now() - 86400_000) await rm(p, { recursive: true, force: true }) } }
 async function main() {
-  const lock = new pg.Client({ connectionString: config.appUrl }); await lock.connect(); lock.on('error', () => process.exit(1)); await lock.query('select pg_advisory_lock(7423)'); await sweep();
+  await guard(); const lock = new pg.Client({ connectionString: config.appUrl }); await lock.connect(); lock.on('error', () => process.exit(1)); await lock.query('select pg_advisory_lock(7423)'); await sweep();
   // Work that was cut off by a restart is marked as failed, so nobody believes it finished.
   await tx(SYS, async q => { for (const t of ['backups', 'restores']) await q.all(`update ${t} set status = 'Failed', error = 'The server stopped while this was running', finished_at = now() where status = 'Running'`) });
   for (const s of ['SIGTERM', 'SIGINT'] as const) process.on(s, () => { on = false });
