@@ -9,13 +9,14 @@ import { useDraft } from '../ai/chat.ts';
 import { e164 } from '../twilio.ts';
 import { PEOPLE } from './deals.ts';
 import { once } from '../mobile/once.ts';
+import { pick, pooled } from '../line/pools.ts';
 
 type Acc = Awaited<ReturnType<typeof account>>;
 const V = '/api/accounts/:acc/conversations', M = '/api/accounts/:acc/messages', S = '/api/accounts/:acc/snippets';
 export const mineOf = (c: Acc) => c.onlyMine ? c.me.id : null, MINE = '($1::uuid is null or c.owner_id = $1)';
 export const MSG = `m.id, m.contact_id, m.channel, m.is_out, m.status, m.subject, m.body, m.ours, m.theirs, m.auto, m.error, m.error_code, m.send_at, m.at, m.seconds, m.recordings, m.note, m.user_id, m.opened_at, m.extra, (select left(coalesce(nullif(z.body, ''), z.subject, ''), 140) from messages z where z.contact_id = m.contact_id and z.provider_id = coalesce(m.extra->>'to', case when m.channel in ('WhatsApp', 'Facebook', 'Instagram') then m.reply_to end)) as quote, u.name as who, coalesce((select json_agg(json_build_object('id', f.id, 'name', f.name, 'type', f.type, 'size', f.size) order by f.created_at, f.id) from files f where f.message_id = m.id), '[]') as files`;
 /** Whether text messages, calls and email can be used right now, for the composer and the phone. */
-export const ways = async (q: Q) => { const l = await q.all('select kind, config from channels'), t = l.find(x => x.kind === 'twilio')?.config, m = l.find(x => x.kind === 'email')?.config; return { dial: t?.dial || '', calls: !!t?.app, email: m ? { address: m.address, name: m.name, receives: !!m.imap_host } : null, nets: l.filter(x => x.kind === 'whatsapp').map(() => 'WhatsApp').concat(l.some(x => x.kind === 'meta') ? ['Facebook', 'Instagram'] : []), numbers: t ? await q.all('select id, phone, label, sms, voice, mms, is_main, record from numbers order by is_main desc, created_at') : [] } };
+export const ways = async (q: Q) => { const l = await q.all('select kind, config from channels'), t = l.find(x => x.kind === 'twilio')?.config, m = l.find(x => x.kind === 'email')?.config; return { dial: t?.dial || '', calls: !!t?.app, email: m ? { address: m.address, name: m.name, receives: !!m.imap_host } : null, nets: l.filter(x => x.kind === 'whatsapp').map(() => 'WhatsApp').concat(l.some(x => x.kind === 'meta') ? ['Facebook', 'Instagram'] : []), pools: t ? await pooled(q) : {}, numbers: t ? await q.all('select id, phone, label, sms, voice, mms, is_main, record from numbers order by is_main desc, created_at') : [] } };
 /** Reads the words that were searched for. */
 const like = (s: string) => `%${s.toLowerCase().trim().slice(0, 100).replace(/[\\%_]/g, '\\$&')}%`;
 const SAFE = /^image\/(png|jpe?g|gif|webp)$/;
@@ -69,7 +70,7 @@ export default async function (app: FastifyInstance) {
       if (b.when) { if (!/^\d{4}-\d\d-\d\d[T ]\d\d:\d\d$/.test(String(b.when))) fail(400, 'Choose a day and a time', 'when'); when = (await q.one<{ t: Date }>('select ($1::timestamp at time zone $2) as t', [b.when, c.account.timezone]).catch(() => fail(400, 'Choose a day and a time', 'when')))!.t; if (+when < Date.now()) fail(400, 'This time is already over', 'when'); if (+when > Date.now() + 366 * 86400_000) fail(400, 'Choose a time within one year', 'when') }
       const k = await oneContact(q, c, id(b.contact_id)); if (k.deleted_at) fail(409, 'This contact was deleted'); const w = await ways(q), base = { contact: k.id, body, user: c.me.id, when, files };
       if (ch === 'SMS') {
-        if (k.no_sms) fail(409, 'This person has opted out of text messages'); const last = await q.one(`select ours from messages where contact_id = $1 and channel = 'SMS' order by at desc limit 1`, [k.id]), can = w.numbers.filter((n: any) => n.sms), n = can.find((n: any) => n.id === b.number_id) || can.find((n: any) => n.phone === last?.ours) || can[0]; if (!n) return fail(409, 'Connect a phone number for text messages first');
+        if (k.no_sms) fail(409, 'This person has opted out of text messages'); const n = await pick(q, at(c), { kind: 'sms', use: 'inbox', to: e164(k.phone, w.dial), contact: k.id, asked: b.number_id, usual: true, free: true }); if (!n) return fail(409, 'Connect a phone number for text messages first');
         if (files.length && !n.mms) fail(409, 'This number cannot send pictures', 'files'); const to = e164(k.phone, w.dial); if (!to) return fail(400, 'This contact has no full phone number'); return { id: await queue(q, at(c), { ...base, channel: ch, ours: n.phone, theirs: to }) };
       }
       if (ch === 'Chat') { const v = await q.one('select id from chat_visitors where contact_id = $1 order by seen_at desc limit 1', [k.id]); if (!v) return fail(409, 'This person has never written in the website chat'); if (when) fail(400, 'A chat message goes out at once', 'when'); return { id: await say(q, at(c), { contact: k.id, visitor: v.id, body, user: c.me.id }) } }

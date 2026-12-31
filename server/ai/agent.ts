@@ -9,6 +9,7 @@ import { e164 } from '../twilio.ts';
 import { LANGS, moment } from '../words.ts';
 import { AiError, ask, MODELS, type Msg, type Tool } from './client.ts';
 import { knowledge, search } from './know.ts';
+import { pick } from '../line/pools.ts';
 
 export const NAMES: Record<string, string> = { en: 'English', bn: 'Bengali', hi: 'Hindi', es: 'Spanish', de: 'German', ar: 'Arabic', fr: 'French', pt: 'Portuguese', ur: 'Urdu', id: 'Indonesian', zh: 'Chinese' };
 const str = (v: unknown, max: number) => typeof v === 'string' ? v.replace(/\0/g, '').trim().slice(0, max) : '', ids = (v: unknown, max = 50) => (Array.isArray(v) ? v : []).filter(isId).slice(0, max), num = (v: unknown, lo: number, hi: number, or: number) => { const n = Math.round(Number(v)); return v === '' || v === null || v === undefined || !Number.isFinite(n) ? or : Math.min(hi, Math.max(lo, n)) }, yes = (v: unknown, or = false) => typeof v === 'boolean' ? v : or, time = (v: unknown, or: string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(String(v)) ? String(v) : or;
@@ -120,7 +121,7 @@ export async function run(c: Ctx, name: string, z: any): Promise<string> {
         case 'goal_reached': c.end.goal = true; await note(q, 'Goal reached', str(z.how, 300)); return 'Good. Finish the conversation in a friendly way.';
         case 'no_reply': c.end.quiet = true; return 'Fine.';
         case 'send_text': {
-          const t = str(z.text, 1000); if (!t) return 'Write the message.'; if (c.test) { await note(q, 'Text message', t); return 'Sent. (This is a test, nothing was sent.)' } const k = await q.one('select phone, no_sms from contacts where id = $1', [c.contact]), to = e164(talk?.data?.theirs || k?.phone), n = await q.one('select phone from numbers where sms order by phone = $1 desc, is_main desc limit 1', [talk?.data?.ours || '']); if (k?.no_sms) return 'This person does not want text messages.'; if (!to || !n) return 'A text message cannot be sent to this caller.';
+          const t = str(z.text, 1000); if (!t) return 'Write the message.'; if (c.test) { await note(q, 'Text message', t); return 'Sent. (This is a test, nothing was sent.)' } const k = await q.one('select phone, no_sms from contacts where id = $1', [c.contact]), to = e164(talk?.data?.theirs || k?.phone), n = await pick(q, at, { kind: 'sms', use: 'automations', to, contact: c.contact, asked: talk?.data?.ours, free: true }); if (k?.no_sms) return 'This person does not want text messages.'; if (!to || !n) return 'A text message cannot be sent to this caller.';
           if (talk && (await q.one(`select count(*)::int n from ai_steps where talk_id = $1 and what = 'Text message'`, [talk.id]))!.n >= 3) return 'Enough text messages were sent in this call.'; await queue(q, at, { contact: c.contact!, channel: 'SMS', body: t, ours: n.phone, theirs: to, auto: 'AI agent' }); await note(q, 'Text message', t); return 'Sent.';
         }
         case 'transfer_call': c.end.transfer = true; c.end.say = str(z.say, 600); await note(q, 'Put through to the team'); return 'The caller is being put through.';

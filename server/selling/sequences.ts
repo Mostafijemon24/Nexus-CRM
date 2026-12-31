@@ -9,6 +9,7 @@ import { channel, queue } from '../talk.ts';
 import { e164 } from '../twilio.ts';
 import { waChoices } from '../meta/flows-campaign.ts';
 import { queueTemplate } from '../meta/out.ts';
+import { pick } from '../line/pools.ts';
 
 type Step = { id: string; t: 'Email' | 'SMS' | 'WhatsApp' | 'Call' | 'Task' | 'Wait'; template?: string; vals?: Record<string, string>; n?: number; unit?: 'hours' | 'days'; subject?: string; body?: string };
 const KINDS = ['Email', 'SMS', 'WhatsApp', 'Call', 'Task', 'Wait'] as const, WORK = JSON.stringify(Object.fromEntries([1, 2, 3, 4, 5].map(d => [d, [['09:00', '17:00']]])));
@@ -44,12 +45,12 @@ async function walk(q: Q, a: At, p: any) {
       const m = await queueTemplate(q, a, { contact: k.id, template: x.template!, values: x.vals, own: v, home: h, auto: 'Sequence' }); if ('why' in m) await log(x, 'Skipped', m.why); else { await q.all('update messages set user_id = $2 where id = $1', [m.id, p.user_id]); await log(x, 'Done', null, m.id) }
     }
     else {
-      const sms = x.t === 'SMS', c = await channel(q, sms ? 'twilio' : 'email'), num = sms ? await q.one('select phone from numbers where sms order by is_main desc, created_at limit 1') : null;
+      const sms = x.t === 'SMS', c = await channel(q, sms ? 'twilio' : 'email'), num = sms ? await pick(q, a, { kind: 'sms', use: 'automations', to: e164(k.phone, c?.config.dial), contact: k.id }) : null;
       // Without a connection it waits. Everything else about this one person does not hold up the rest.
       if (!c || (sms && !num)) return void await q.all(`update sequence_people set step = $2, next_at = now() + interval '1 hour', why = $3 where id = $1`, [p.id, n, sms ? 'Text messages are not connected' : 'Email is not connected']);
       const to = sms ? e164(k.phone, c.config.dial) : k.email, no = (sms ? k.no_sms : k.no_email) ? 'They do not want messages' : !to ? sms ? 'No phone number' : 'No email address' : null;
       if (no) await log(x, 'Skipped', no);
-      else { const m = await queue(q, a, { contact: k.id, channel: sms ? 'SMS' : 'Email', subject: sms ? null : merge(x.subject!, v).replace(/[\r\n]+/g, ' ').slice(0, 300), body: merge(x.body!, v), ours: sms ? num!.phone : c.config.address, theirs: to!, auto: 'Sequence', bulk: !sms }); await q.all('update messages set user_id = $2 where id = $1', [m, p.user_id]); await log(x, 'Done', null, m) }
+      else { const m = await queue(q, a, { contact: k.id, channel: sms ? 'SMS' : 'Email', subject: sms ? null : merge(x.subject!, v).replace(/[\r\n]+/g, ' ').slice(0, 300), body: merge(x.body!, v), ours: sms ? num!.phone : c.config.address, theirs: to!, when: num?.when, auto: 'Sequence', bulk: !sms }); await q.all('update messages set user_id = $2 where id = $1', [m, p.user_id]); await log(x, 'Done', null, m) }
     } n++;
   }
   await q.all(`update sequence_people set step = $2, status = 'Done', why = null, ended_at = now() where id = $1`, [p.id, n]);

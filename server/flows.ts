@@ -11,6 +11,7 @@ import { answerText, homeOf, mailOf, merge, values, type At, type Values } from 
 import { setStatus } from './calendar.ts';
 import { gate } from './selling/gate.ts';
 import { ABOUT, FITS, register, STARTS, STEPS } from './registry.ts';
+import { pick } from './line/pools.ts';
 
 export type Node = { id: string; t: string; name?: string; yes?: Node[]; no?: Node[]; [k: string]: any };
 export type Doc = { trig: Node[]; nodes: Node[]; set: any; mails?: any[] };
@@ -170,8 +171,8 @@ async function aiJob({ q, at, r, n }: Ctx, kind: string, data: object): Promise<
 const DO: Record<string, (c: Ctx) => Promise<Result>> = {
   async sms({ q, at, r, n, v }) {
     const c = await channel(q, 'twilio'), k = (await q.one('select phone, no_sms from contacts where id = $1', [r.contact_id]))!; if (!c) return skip('Text messages are not connected'); if (k.no_sms) return skip('This person has opted out of text messages'); const to = e164(k.phone, c.config.dial); if (!to) return skip('This contact has no full phone number');
-    const last = await q.one(`select ours from messages where contact_id = $1 and channel = 'SMS' order by at desc limit 1`, [r.contact_id]), nums = await q.all('select id, phone from numbers where sms order by is_main desc, created_at'), from = nums.find(x => x.id === n.number) || nums.find(x => x.phone === last?.ours) || nums[0]; if (!from) return skip('There is no number for text messages');
-    const body = merge(n.text, await v()).trim().slice(0, 1600); if (!body) return skip('The message was empty'); return ok('Text message sent to ' + to, {}, await queue(q, at, { contact: r.contact_id, channel: 'SMS', body, ours: from.phone, theirs: to, auto: 'Automation', flow_id: r.workflow_id, step: n.id, run_id: r.id }));
+    const from = await pick(q, at, { kind: 'sms', use: 'automations', to, contact: r.contact_id, asked: n.number, usual: true }); if (!from) return skip('There is no number for text messages');
+    const body = merge(n.text, await v()).trim().slice(0, 1600); if (!body) return skip('The message was empty'); return ok('Text message sent to ' + to, {}, await queue(q, at, { contact: r.contact_id, channel: 'SMS', body, ours: from.phone, theirs: to, when: from.when, auto: 'Automation', flow_id: r.workflow_id, step: n.id, run_id: r.id }));
   },
   async email({ q, at, r, n, v }) {
     const c = await channel(q, 'email'), k = (await q.one('select email, no_email from contacts where id = $1', [r.contact_id]))!; if (!c) return skip('Email is not connected'); if (k.no_email) return skip('This person does not want email'); if (!k.email) return skip('This contact has no email address');
