@@ -34,7 +34,7 @@ async function tell(q: Q, a: At, o: any) {
     case 'invoice.late': go = 'invoice/' + d.id; body = [d.number, name, money(d.total - d.paid, d.currency)].filter(Boolean).join(', '); break;
     case 'task.given': case 'task.due': to = [d.to]; go = 'tasks'; body = [d.title, name].filter(Boolean).join(', '); break;
     case 'flow.failed': to = await admins(q, a); go = 'wf-logs'; body = [(await q.one('select name from workflows where id = $1', [d.flow]))?.name, name, d.reason].filter(Boolean).join(', '); break;
-    case 'link.broken': to = d.to ? [d.to] : await admins(q, a); go = d.kind === 'twilio' ? 'set-phone' : d.kind === 'email' ? 'set-email' : 'set-integrations'; body = [d.label || SERVICES[d.kind]?.name || (d.kind === 'email' ? 'Mailbox' : d.kind === 'twilio' ? 'Twilio' : d.kind), d.error].filter(Boolean).join(': '); break;
+    case 'link.broken': to = d.to ? [d.to] : await admins(q, a); go = /^(twilio$|phone-)/.test(d.kind) ? 'set-phone' : d.kind === 'email' ? 'set-email' : 'set-integrations'; body = [d.label || SERVICES[d.kind]?.name || (d.kind === 'email' ? 'Mailbox' : /^(twilio$|phone-)/.test(d.kind) ? 'Phone company' : d.kind), d.error].filter(Boolean).join(': '); break;
     default: if (!NOTICES[o.kind]) return;
   }
   // Ten messages of one person in a row are one piece of news, as long as nobody has read it.

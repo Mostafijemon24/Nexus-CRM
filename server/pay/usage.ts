@@ -8,11 +8,11 @@ type Group = { agency: string; login: Login; payer: 'own' | 'agency'; accounts: 
 const dayOf = (d: Date) => d.toISOString().slice(0, 10), back = (n: number) => dayOf(new Date(Date.now() - n * 86400_000)), micro = (n: number) => Math.round(n * 1e6) / 1e6;
 /** Several sub-accounts can share one login at Twilio. It is asked once, and each number says whose message it was. */
 async function groups(only?: string) {
-  const l = await tx(SYS, q => q.all<Channel>(`select c.* from channels c join accounts a on a.id = c.account_id where c.kind = 'twilio' and ($1::uuid is null or c.agency_id = $1) order by c.created_at`, [only || null])), out = new Map<string, Group>();
+  const l = await tx(SYS, q => q.all<Channel>(`select c.* from channels c join accounts a on a.id = c.account_id where c.company = 'twilio' and c.kind in ('twilio', 'phone-twilio') and ($1::uuid is null or c.agency_id = $1) order by c.created_at`, [only || null])), out = new Map<string, Group>();
   for (const c of l) {
     const k = `${c.agency_id}:${c.config.sid}`; let g = out.get(k); if (!g) { let token = ''; try { token = secret(c).token } catch { continue } out.set(k, g = { agency: c.agency_id, login: { sid: c.config.sid, token }, payer: 'own', accounts: [], numbers: new Map(), since: dayOf(c.created_at) }) }
     if (c.config.payer === 'agency') g.payer = 'agency'; g.accounts.push(c.account_id); if (dayOf(c.created_at) < g.since) g.since = dayOf(c.created_at);
-    for (const n of await tx({ scope: 'account', agency: c.agency_id, account: c.account_id }, q => q.all('select phone from numbers'))) g.numbers.set(n.phone, c.account_id);
+    for (const n of await tx({ scope: 'account', agency: c.agency_id, account: c.account_id }, q => q.all('select phone from numbers where channel_id = $1', [c.id]))) g.numbers.set(n.phone, c.account_id);
   } return [...out.values()];
 }
 async function* pages(l: Login, path: string, key: string) {

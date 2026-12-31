@@ -12,7 +12,7 @@ import { erase } from '../law/privacy.ts';
 import { notice } from '../pages.ts';
 import { csvCell } from '../csv.ts';
 import { html, missing } from '../routes/public.ts';
-import { channel, secret } from '../talk.ts';
+import { channel, loginOf, phoneOf } from '../talk.ts';
 import { api } from '../twilio.ts';
 import { LANGS, t } from '../words.ts';
 import { saveSet, saw, setOf, tongue } from './settings.ts';
@@ -57,8 +57,8 @@ export async function clear() {
     if (k.people! > 0) await tx(scope, async q => { await q.all(`select set_config('app.quiet', 'on', true)`); await q.all(`update contacts set deleted_at = now() where id in (select x.id from contacts x where ${IDLE} limit 2000)`, [k.people]) });
     if (k.deleted! > 0) for (const c of await tx(scope, q => q.all(`select id from contacts where deleted_at < now() - $1 * interval '1 day' limit 500`, [k.deleted]))) await tx(scope, q => forget(q, c.id));
     if (k.recordings! > 0) { // they lie at the phone company, so they are deleted there first
-      const x = await tx(scope, async q => ({ t: await channel(q, 'twilio'), l: await q.all(`select x.id, x.recordings from messages x where ${OLD.recordings![1]} order by x.recordings->0->>'sid' like 'own:%' desc limit 100`, [k.recordings]) })); const login = x.t && { sid: x.t.config.sid, token: secret(x.t).token };
-      for (const m of x.l) { let ok = true; for (const f of m.recordings) if (/^own:/.test(f.sid)) continue; else if (!login) ok = false; else try { await api(login, 'DELETE', `/Recordings/${f.sid}.json`) } catch (e: any) { if (e.status !== 404) ok = false } if (ok) await tx(scope, q => q.all(`update messages set recordings = '[]' where id = $1`, [m.id])) }
+      const x = await tx(scope, async q => ({ t: await channel(q, 'twilio'), l: await q.all(`select x.id, x.recordings, x.ours, x.company from messages x where ${OLD.recordings![1]} order by x.recordings->0->>'sid' like 'own:%' desc limit 100`, [k.recordings]) }));
+      for (const m of x.l) { const t = x.t && await tx(scope, q => phoneOf(q, m)), login = t && loginOf(t); let ok = true; for (const f of m.recordings) if (/^own:/.test(f.sid)) continue; else if (!login) ok = false; else try { await api(login, 'DELETE', `/Recordings/${f.sid}.json`) } catch (e: any) { if (e.status !== 404) ok = false } if (ok) await tx(scope, q => q.all(`update messages set recordings = '[]' where id = $1`, [m.id])) }
     }
   }
   await tx(SYS, async q => { await q.all(`delete from rp_calls where at < now() - interval '30 days'`); await q.all(`delete from rp_idem where at < now() - interval '2 days'`); await q.all(`delete from rp_sends where status in ('Sent', 'Failed') and at < now() - interval '30 days'`); await q.all(`delete from rp_once where at < now() - interval '70 days'`); await q.all(`delete from notices where created_at < now() - interval '90 days'`) });

@@ -11,7 +11,7 @@ import { notify } from '../notify.ts';
 import { notice } from '../pages.ts';
 import { tongue } from '../report/settings.ts';
 import { html, missing } from '../routes/public.ts';
-import { channel, secret } from '../talk.ts';
+import { loginOf, phoneOf } from '../talk.ts';
 import { api } from '../twilio.ts';
 import { t } from '../words.ts';
 import { B, iso, keepSet, log, months, plus } from './common.ts';
@@ -33,8 +33,8 @@ const mailTo = async (q: Q, a: At, r: any, key: string, subject: string, body: s
 
 /** Recordings lie at the phone company, so they are deleted there first. How many could not be. */
 async function recordings(c: { scope: any }, contact: string) {
-  const x = await tx(c.scope, async (q: Q) => ({ t: await channel(q, 'twilio'), l: await q.all(`select recordings from messages where contact_id = $1 and recordings <> '[]'`, [contact]) })), login = x.t && { sid: x.t.config.sid, token: secret(x.t).token }; let left = 0;
-  for (const f of x.l.flatMap(m => m.recordings as any[])) { if (/^own:/.test(f.sid)) continue; if (!login) { left++; continue } try { await api(login, 'DELETE', `/Recordings/${f.sid}.json`) } catch (e: any) { if (e.status !== 404) left++ } } return left;
+  const x = await tx(c.scope, async (q: Q) => { const l = await q.all(`select recordings, ours, company from messages where contact_id = $1 and recordings <> '[]'`, [contact]); for (const m of l) m.t = await phoneOf(q, m); return { l } }); let left = 0;
+  for (const { f, t } of x.l.flatMap(m => (m.recordings as any[]).map(f => ({ f, t: m.t })))) { if (/^own:/.test(f.sid)) continue; if (!t) { left++; continue } try { await api(loginOf(t), 'DELETE', `/Recordings/${f.sid}.json`) } catch (e: any) { if (e.status !== 404) left++ } } return left;
 }
 /** Deletes a person and writes down that it was done, also when nobody had asked in writing. */
 export async function erase(c: Acc, contact: string, r: FastifyRequest, request?: string, answer?: string | null) {

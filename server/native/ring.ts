@@ -10,7 +10,7 @@ import { wants, type At } from '../mobile/push.ts';
 import { OutError, out, why } from '../out.ts';
 import { loginOf } from '../routes/channels.ts';
 import { ways } from '../routes/inbox.ts';
-import { channel, secret, type Channel } from '../talk.ts';
+import { secret, twilioOf, type Channel } from '../talk.ts';
 import { identity, voicePass, whoIs } from '../twilio.ts';
 
 const AUTH = { scope: 'auth' } as const, SYS = { scope: 'system' } as const, CREDS = 'https://chat.twilio.com/v2/Credentials';
@@ -65,7 +65,7 @@ export async function ringRoutes(app: FastifyInstance) {
     const c = await account(r), b = r.body as any, kind = oneOf(b?.kind, ['fcm', 'apns'] as const, 'a phone'), name = maybe(b?.name, 'name', 80) || 'Phone', at = { agency: c.agency.id, account: c.account.id }; await limit('ring:' + c.me.id, 120, 60);
     // Android can also ring for calls that do not come from Twilio, for example WhatsApp.
     if (kind === 'fcm') await tx(AUTH, q => q.all(`update mb_devices set can_ring = true where session_id = $1 and kind = 'fcm' and not can_ring`, [c.me.session]));
-    const { t, w } = await tx(c.scope, async q => ({ t: await channel(q, 'twilio'), w: await ways(q) })); if (!t?.config.app || !w.numbers.some((n: any) => n.voice)) return { ready: false, why: 'Calls are not set up in this account' };
+    const { t, w } = await tx(c.scope, async q => ({ t: await twilioOf(q), w: await ways(q) })); if (!t?.config.app || !w.numbers.some((n: any) => n.voice && (!n.company || n.company === 'twilio'))) return { ready: false, why: 'Calls are not set up in this account' };
     let push: string; try { push = await credential(at, t, kind) } catch (e) { return e instanceof OutError ? { ready: false, why: e.message } : Promise.reject(e) }
     const x = await tx(c.scope, q => q.one(`insert into nt_rings (agency_id, account_id, user_id, session_id, kind, code, name) values ($1, $2, $3, $4, $5, $6, $7) on conflict (session_id, account_id) do update set kind = excluded.kind, name = excluded.name returning id, code`, [at.agency, at.account, c.me.id, c.me.session, kind, randomBytes(8).toString('hex'), name])), who = `${identity(c.account.id, c.me.id)}_${x!.code}`;
     return { ready: true, id: x!.id, identity: who, token: voicePass({ sid: t.config.sid, key: t.config.key, secret: secret(t).secret, identity: who, push }) };

@@ -1,4 +1,5 @@
 // The owner's screens: addresses and certificates, outside services, the server, monitoring, updates, abuse and limits.
+import { NAMES } from '../carriers/base.ts';
 import { resolve4, resolve6 } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import { readFile } from 'node:fs/promises';
@@ -63,8 +64,8 @@ export default async function (app: FastifyInstance) {
   });
 
   /* Outside services of the server */
-  app.get(P + '/services', async r => { const c = await platform(r); void c; const use = await tx(SYS, async q => ({ con: await q.all('select kind, count(*) as n, count(*) filter (where error is not null) as bad from connections group by kind order by 2 desc'), ch: await q.all('select kind, count(*) as n, count(*) filter (where error is not null) as bad from channels group by kind'), pay: await q.all('select kind, count(*) as n from pay_logins where agency_id is null group by kind'), up: await setting(q, 'updates') })), s = mailState();
-    return { mail: { on: canMail(), from: config.mailFrom, error: s.error, at: s.at }, https: config.https, google: !!process.env.GOOGLE_CLIENT_ID, licence: !!process.env.LICENCE_KEY, pay: use.pay.map(x => x.kind), updates: !!use.up?.on, used: [...use.ch.map(x => ({ name: x.kind === 'twilio' ? 'Twilio' : 'Mailbox', n: x.n, bad: x.bad })), ...use.con.map(x => ({ name: SERVICES[x.kind]?.name || x.kind, n: x.n, bad: x.bad }))], count: Object.keys(PROVIDERS).length } });
+  app.get(P + '/services', async r => { const c = await platform(r); void c; const use = await tx(SYS, async q => ({ con: await q.all('select kind, count(*) as n, count(*) filter (where error is not null) as bad from connections group by kind order by 2 desc'), ch: await q.all(`select case when kind = 'twilio' or kind like 'phone-%' then company else kind end as kind, count(*) as n, count(*) filter (where error is not null) as bad from channels group by 1`), pay: await q.all('select kind, count(*) as n from pay_logins where agency_id is null group by kind'), up: await setting(q, 'updates') })), s = mailState();
+    return { mail: { on: canMail(), from: config.mailFrom, error: s.error, at: s.at }, https: config.https, google: !!process.env.GOOGLE_CLIENT_ID, licence: !!process.env.LICENCE_KEY, pay: use.pay.map(x => x.kind), updates: !!use.up?.on, used: [...use.ch.map(x => ({ name: NAMES[x.kind] || 'Mailbox', n: x.n, bad: x.bad })), ...use.con.map(x => ({ name: SERVICES[x.kind]?.name || x.kind, n: x.n, bad: x.bad }))], count: Object.keys(PROVIDERS).length } });
   app.post(P + '/services/mail', async r => { const c = await platform(r); await limit('mail-test', 5, 10); if (!canMail() && !config.test) return fail(409, 'No mail server is set. Enter SMTP_URL in the file .env and start the program again.'); if (!await mail(c.me.email, `Test from ${config.baseDomain}`, 'This email shows that the mail server of your platform works.')) return fail(502, mailState().error || 'The email could not be sent'); return { to: c.me.email } });
 
   /* Server */

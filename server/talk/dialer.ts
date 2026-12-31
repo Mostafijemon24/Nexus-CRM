@@ -6,7 +6,7 @@ import { tx, type Q } from '../db.ts';
 import { audience, start } from '../flows.ts';
 import { merge, values } from '../fill.ts';
 import { account, fail, id, isId, limit, maybe, oneOf, text } from '../http.ts';
-import { channel, type At } from '../talk.ts';
+import { channel, phoneOf, type At } from '../talk.ts';
 import { tell } from '../pay/money.ts';
 import { api, e164, say, twiml, TwilioError } from '../twilio.ts';
 import { loginOf } from '../routes/channels.ts';
@@ -117,7 +117,7 @@ export async function dialRoutes(app: FastifyInstance) {
   });
   /** The words of the list are read to the voicemail of the other side, while the person of the team goes on. */
   app.post(L + '/:id/items/:item/drop', async r => {
-    const c = await account(r), { m, t, l } = await tx(c.scope, async q => { const l = await listOf(q, r), x = await item(q, r, c); held(x, c); return { l, t: await channel(q, 'twilio'), m: x.message_id ? await q.one('select * from messages where id = $1', [x.message_id]) : null, v: x } }); if (!l.voicemail && !l.voicemail_sound) fail(400, 'This list has no voicemail message'); if (!t || !m?.leg_id || m.status !== 'In progress') return fail(409, 'This call is not running any more'); await limit('drop:' + m.id, 1, 10);
+    const c = await account(r), { m, t, l } = await tx(c.scope, async q => { const l = await listOf(q, r), x = await item(q, r, c); held(x, c); const m = x.message_id ? await q.one('select * from messages where id = $1', [x.message_id]) : null; return { l, t: await phoneOf(q, m || {}), m, v: x } }); if (!l.voicemail && !l.voicemail_sound) fail(400, 'This list has no voicemail message'); if (!t || !m?.leg_id || m.status !== 'In progress') return fail(409, 'This call is not running any more'); await limit('drop:' + m.id, 1, 10);
     const words = await tx(c.scope, q => message(q, atOf(c), l, m.contact_id)); try { await api(loginOf(t), 'POST', `/Calls/${m.leg_id}.json`, { Twiml: twiml(words) }) } catch (e) { if (e instanceof TwilioError) return fail(409, e.message); throw e } await tx(c.scope, q => q.all('update dial_calls set dropped = true where message_id = $1', [m.id])); return {};
   });
 }
