@@ -12,6 +12,7 @@ import { AFTER, DONE, FAILED, desks, intentOf, invoiceOf, paypalOf, secretOf, SY
 import { fromStripe, PayError, stripe, toStripe } from './stripe.ts';
 import { amountOf, paypal } from './paypal.ts';
 import { gate } from '../selling/gate.ts';
+import { signOf } from '../profile/person.ts';
 
 export type Item = { product?: string | null; name: string; about?: string | null; qty: number; price: number; taxed: boolean; every?: number; unit?: string | null; trial?: number; /** The cost of sending: a coupon does not make it cheaper. */ ship?: true };
 export type Doc = { items: Item[]; discount?: { k: 'percent' | 'amount'; v: number } | null; taxes: { name: string; rate: number; included: boolean }[]; notes?: string | null; terms?: string | null };
@@ -51,8 +52,8 @@ export async function tell(q: Q, at: At, contact: string, way: By, o: Opt & { ke
   }
   if (!k.email) return z.why ? `${z.why}. This contact has no email address either` : 'This contact has no email address'; if (o.news && k.no_email) return 'This person does not want email'; const c = await channel(q, 'email');
   // An invoice or a receipt is not advertising, so it also reaches people who do not want news. Their own mailbox program is not used for that then.
-  if (c && !k.no_email) await queue(q, at, { contact, channel: 'Email', subject: o.subject, body: o.text, ours: c.config.address, theirs: k.email, user: o.user, auto: o.auto, extra });
-  else { const h = await homeOf(q, at); await deliver(q, at, 'mail', o.key, { to: k.email, from: h.name, reply: h.profile.email || undefined, subject: o.subject, text: o.text }) } return null;
+  if (c && !k.no_email) await queue(q, at, { contact, channel: 'Email', subject: o.subject, body: o.text, ours: c.config.address, theirs: k.email, user: o.user, auto: o.auto, extra: o.user && !o.auto ? { ...extra, made: true } : extra });
+  else { const h = await homeOf(q, at), s = o.user && !o.auto ? await signOf(q, o.user, h, true) : null; await deliver(q, at, 'mail', o.key, { to: k.email, from: h.name, reply: h.profile.email || undefined, subject: o.subject, text: o.text + (s ? `\n\n${s.text}` : '') }) } return null;
 }
 
 /* ---- Invoices and estimates ---- */

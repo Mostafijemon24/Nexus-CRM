@@ -36,7 +36,7 @@ async function walk(q: Q, a: At, p: any) {
   while (n < steps.length) {
     const x = steps[n]!;
     if (x.t === 'Wait') { await log(x, 'Done'); await q.all(`update sequence_people set step = $2, next_at = case when $4 = 'hours' then now() + $3 * interval '1 hour' else (now() at time zone $5 + $3 * interval '1 day') at time zone $5 end where id = $1`, [p.id, n + 1, x.n, x.unit, h.timezone]); return }
-    if (s.workdays) { const o = (await q.one('select open_until(now(), 0, $1::jsonb, $2) as t, now() as now', [WORK, h.timezone]))!; if (+o.t > +o.now) return void await q.all('update sequence_people set step = $2, next_at = $3 where id = $1', [p.id, n, o.t]) }
+    if (s.workdays) { const o = (await q.one('select pf_until($3, now(), 0, $1::jsonb, $2) as t, now() as now', [WORK, h.timezone, a.account]))!; if (+o.t > +o.now) return void await q.all('update sequence_people set step = $2, next_at = $3 where id = $1', [p.id, n, o.t]) }
     if (!v) { const u = p.user_id ? await q.one('select name, email from users where id = $1', [p.user_id]) : null; v = { ...await values(q, a, k.id, {}, h), sender: u?.name || h.name, sender_email: u?.email || h.profile.email || '' } }
     if (x.t === 'Call' || x.t === 'Task') { const title = x.t === 'Call' ? `Call ${k.name}` : merge(x.body!, v).slice(0, 200); await q.all('insert into tasks (agency_id, account_id, title, note, due_on, assignee_id, contact_id) values ($1, $2, $3, $4, (now() at time zone $5)::date, $6, $7)', [a.agency, a.account, title, x.t === 'Call' ? merge(x.body || '', v) || null : null, h.timezone, p.user_id, k.id]); await log(x, 'Done') }
     else if (x.t === 'WhatsApp') {
