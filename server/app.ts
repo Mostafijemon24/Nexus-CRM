@@ -13,15 +13,19 @@ import deals from './routes/deals.ts';
 import tasks from './routes/tasks.ts';
 import calendar from './routes/calendar.ts';
 import backup from './routes/backup.ts';
+import channels from './routes/channels.ts';
+import inbox from './routes/inbox.ts';
+import calls from './routes/calls.ts';
+import hooks from './routes/hooks.ts';
 
 const WEB = fileURLToPath(new URL('../web/', import.meta.url));
-const CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
+const CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://eventgw.twilio.com wss://voice-js.roaming.twilio.com https://media.twiliocdn.com https://sdk.twilio.com; media-src 'self' mediastream: blob: https://media.twiliocdn.com https://sdk.twilio.com; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
 
 export async function build() {
   // The proxy in front (Caddy) is the only one that can reach this port, so its X-Forwarded-For is trusted when TRUST_PROXY=on.
   const app = Fastify({ trustProxy: process.env.TRUST_PROXY === 'on', bodyLimit: 1024 * 1024, routerOptions: { maxParamLength: 600 }, logger: config.test ? false : { level: 'info', redact: ['req.headers.cookie'], serializers: { req: (r: any) => ({ method: r.method, url: r.url.split('?')[0], host: r.host }) } } });
   app.addHook('onRequest', async (r, p) => {
-    p.header('content-security-policy', CSP).header('x-content-type-options', 'nosniff').header('referrer-policy', 'no-referrer').header('x-frame-options', 'DENY').header('permissions-policy', 'camera=(), geolocation=()');
+    p.header('content-security-policy', CSP).header('x-content-type-options', 'nosniff').header('referrer-policy', 'no-referrer').header('x-frame-options', 'DENY').header('permissions-policy', 'camera=(), geolocation=(), microphone=(self)');
     if (config.https) p.header('strict-transport-security', 'max-age=31536000');
     // Clients put the booking page inside their own website. Nothing else of the CRM may be shown inside another site.
     if (/^\/book\/[^/]+$/.test(r.url.split('?')[0]!)) p.header('content-security-policy', CSP.replace("frame-ancestors 'none'", 'frame-ancestors *')).removeHeader('x-frame-options');
@@ -40,7 +44,7 @@ export async function build() {
   app.get('/healthz', async () => { await tx({ scope: 'auth' }, q => q.one('select 1')); return { ok: true } });
   // Caddy asks here before it gets a certificate for an address, so nobody can make it request certificates for random names.
   app.get('/internal/domain', async (r, p) => { const q = r.query as any; if (!config.internalKey || !same(sha(String(q.key || '')), sha(config.internalKey))) return p.status(403).send(); return p.status(await findSite(String(q.domain || '').toLowerCase()) ? 200 : 404).send() });
-  for (const x of [auth, people, tenants, contacts, deals, tasks, calendar, backup]) await app.register(x);
+  for (const x of [auth, people, tenants, contacts, deals, tasks, calendar, backup, channels, inbox, calls, hooks]) await app.register(x);
   await app.register(files, { root: WEB, cacheControl: false, setHeaders: (res, path) => { res.header('cache-control', path.includes('/fonts/') ? 'public, max-age=31536000, immutable' : 'no-cache') } });
   for (const u of ['/book/:slug', '/booking/:token']) app.get(u, async (r, p) => { await site(r); return p.sendFile('index.html') });
   return app;

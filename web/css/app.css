@@ -255,3 +255,14 @@ video{width:100%;border-radius:var(--r3);background:#0b0e18;display:block;aspect
 @media(max-width:860px){.stats strong .num{font-size:19px;letter-spacing:-.02em}}
 [dir=rtl] :is([data-act^=cmove],[data-act^=pmon],[data-act="go:set-calendars"]) .i{transform:scaleX(-1)}[dir=rtl] :is(.prose,.pinfo [data-no-tr]){unicode-bidi:plaintext}
 .searchbtn>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.searchbtn kbd{flex:none;white-space:nowrap}
+/* Inbox and phone */
+.thh{padding:10px 14px;border-bottom:1px solid var(--line);gap:6px}.thh .linkbtn{text-align:start;color:inherit;overflow:hidden}.csm{width:auto!important;min-height:32px!important;padding:3px 8px!important;max-width:240px}
+.composer.isnote{background:var(--warn-bg)}.composer .subjin{margin-top:8px}.composer label.iconbtn{cursor:pointer}.composer label.iconbtn input{position:absolute;opacity:0;width:1px;height:1px}.composer label.iconbtn:focus-within{outline:2px solid var(--pri)}
+.star[aria-pressed=true]{color:var(--pri)}.star[aria-pressed=true] svg{fill:currentColor}.cv .count{line-height:19px}
+.m.out{text-align:start}.m .btn{margin-top:6px}.m.fail .bub{background:var(--bad-bg)}.m .subj{display:block;margin-bottom:4px}.m details{margin-top:8px}.m summary{cursor:pointer}.m.out small,.m.out>.late{text-align:end}.msgs>.empty{margin:auto}
+.files{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.pic{max-width:220px;max-height:200px;border-radius:var(--r2);display:block}.fchip{display:inline-flex;gap:6px;align-items:center;max-width:260px;border:1px solid var(--line-strong);border-radius:var(--r2);padding:4px 9px;font-size:14px;color:inherit;text-decoration:none;background:var(--surface)}.fchip .iconbtn{width:24px;height:24px}
+.recd{margin-top:8px;display:flex;flex-direction:column;gap:2px;white-space:normal}.recd audio{width:min(300px,62vw);height:40px}
+#dial .dialer{inset-inline:auto 18px}.stepn{width:28px;height:28px;border-radius:50%;background:var(--pri-soft);color:var(--pri);display:grid;place-items:center;font-weight:650;flex:none}.bul{margin:0;padding-inline-start:20px}.bul li{margin-bottom:8px;white-space:normal}
+.callbtns{grid-template-columns:repeat(3,1fr)}.callbtns button:disabled{opacity:.5}
+@media(max-width:860px){#dial .dialer{inset:auto 0 0 0;width:100%;border-radius:var(--r3) var(--r3) 0 0;max-height:88dvh}.keys button{height:46px}.m{max-width:90%}.inbox .thread{height:100%}}
+.ibt{margin:0;padding:0 6px;gap:0}.ibt button{padding-inline:8px;font-size:14px}.csm{text-overflow:ellipsis}

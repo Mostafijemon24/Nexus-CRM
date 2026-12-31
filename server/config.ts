@@ -12,9 +12,10 @@ export const config = {
   internalKey: process.env.INTERNAL_KEY || '',
   dataDir: process.env.DATA_DIR || './data',
   smtp: process.env.SMTP_URL || '', mailFrom: process.env.MAIL_FROM || '',
+  privateMail: test || process.env.MAIL_PRIVATE === 'on', // a mail server inside your own network
   google: { id: process.env.GOOGLE_CLIENT_ID || '', secret: process.env.GOOGLE_CLIENT_SECRET || '' },
   // Only the automated tests may point these at a fake server.
-  googleApi: (test && process.env.TEST_GOOGLE) || '', s3Api: (test && process.env.TEST_S3) || '',
+  googleApi: (test && process.env.TEST_GOOGLE) || '', s3Api: (test && process.env.TEST_S3) || '', twilioApi: (test && process.env.TEST_TWILIO) || '',
 };
 export const baseHost = config.baseDomain.split(':')[0];
 export const urlFor = (host: string) => { const port = config.baseDomain.split(':')[1]; return `${config.https ? 'https' : 'http'}://${host}${port ? ':' + port : ''}` };

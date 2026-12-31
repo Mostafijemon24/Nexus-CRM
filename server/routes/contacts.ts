@@ -18,7 +18,7 @@ const MINE = '($1::uuid is null or c.owner_id = $1)';
 export default async function (app: FastifyInstance) {
   const B = '/api/accounts/:acc/contacts';
   const owner = async (q: Q, v: unknown) => { if (!v) return null; if (!isId(v) || !(await q.one('select 1 from memberships where user_id = $1', [v]))) fail(400, 'Choose somebody from the team', 'owner_id'); return v as string };
-  const read = async (q: Q, b: any) => ({ name: text(b?.name, 'name', 160), email: b.email ? email(b.email) : null, phone: maybe(b.phone, 'phone', 40), company: maybe(b.company, 'company', 160), source: maybe(b.source, 'source', 80), tags: tags(b.tags), custom: custom(await fields(q), b.custom) });
+  const read = async (q: Q, b: any) => ({ name: text(b?.name, 'name', 160), email: b.email ? email(b.email) : null, phone: maybe(b.phone, 'phone', 40), company: maybe(b.company, 'company', 160), source: maybe(b.source, 'source', 80), tags: tags(b.tags), custom: custom(await fields(q), b.custom), no: [!!b.no_sms, !!b.no_email, !!b.no_calls] });
   const filter = (r: any, mine: string | null) => {
     const v: unknown[] = [mine], w = [MINE, r.query.deleted ? 'c.deleted_at is not null' : 'c.deleted_at is null'], add = (sql: string, x: unknown) => { v.push(x); w.push(sql.replace('?', '$' + v.length)) };
     for (const t of String(r.query.q || '').toLowerCase().slice(0, 100).split(/\s+/).filter(Boolean).slice(0, 5)) add('c.search like ?', `%${t.replace(/[\\%_]/g, '\\$&')}%`);
@@ -32,7 +32,8 @@ export default async function (app: FastifyInstance) {
       ...await q.one(`select count(*)::int total, (count(*) filter (where created_at > now() - interval '7 days'))::int week, (count(*) filter (where owner_id is null))::int free, (count(*) filter (where owner_id = $2))::int mine from contacts c where deleted_at is null and ${MINE}`, [mine, c.me.id]),
       days: await q.all(`select to_char(d, 'YYYY-MM-DD') d, coalesce(n, 0)::int n from generate_series((now() at time zone $2)::date - 29, (now() at time zone $2)::date, interval '1 day') d left join (select (created_at at time zone $2)::date t, count(*) n from contacts c where deleted_at is null and ${MINE} and created_at > now() - interval '32 days' group by 1) x on x.t = d::date order by 1`, [mine, c.account.timezone]),
       newest: await q.all(`select id, name, created_at from contacts c where deleted_at is null and ${MINE} order by created_at desc limit 6`, [mine]), totp: !!totp?.totp_on,
-      ...(c.admin ? { team: (await q.one('select count(*)::int n from memberships')).n, profile: !!(c.account.profile.phone || c.account.profile.email), places: (await q.one(`select count(*)::int n from backup_places where level = 'account'`)).n, backup: (await q.one(`select max(created_at) t from backups where status = 'Completed' and level = 'account'`)).t } : {}),
+      unread: (await q.one(`select count(*)::int n from conversations v join contacts c on c.id = v.contact_id where v.unread > 0 and not v.closed and c.deleted_at is null and ${MINE}`, [mine])).n,
+      ...(c.admin ? { channels: (await q.all('select kind from channels')).map(x => x.kind), team: (await q.one('select count(*)::int n from memberships')).n, profile: !!(c.account.profile.phone || c.account.profile.email), places: (await q.one(`select count(*)::int n from backup_places where level = 'account'`)).n, backup: (await q.one(`select max(created_at) t from backups where status = 'Completed' and level = 'account'`)).t } : {}),
     }));
   });
   app.get(B, async r => {
@@ -51,7 +52,7 @@ export default async function (app: FastifyInstance) {
   });
   app.get(B + '/:id', async r => {
     const c = await account(r), mine = c.onlyMine ? c.me.id : null; return await tx(c.scope, async q => {
-      const x = await q.one(`select c.id, c.name, c.email, c.phone, c.company, c.source, c.tags, c.custom, c.owner_id, c.created_at, c.updated_at, c.deleted_at, u.name as owner from contacts c left join users u on u.id = c.owner_id where ${MINE} and c.id = $2`, [mine, id((r.params as any).id)]); if (!x) return fail(404, 'Not found');
+      const x = await q.one(`select c.id, c.name, c.email, c.phone, c.company, c.source, c.tags, c.custom, c.owner_id, c.created_at, c.updated_at, c.deleted_at, c.no_sms, c.no_email, c.no_calls, u.name as owner from contacts c left join users u on u.id = c.owner_id where ${MINE} and c.id = $2`, [mine, id((r.params as any).id)]); if (!x) return fail(404, 'Not found');
       return { ...x, fields: await fields(q), people: await q.all('select distinct u.id, u.name from users u join memberships m on m.user_id = u.id order by u.name'), notes: await q.all('select n.id, n.body, n.created_at, u.name as who from notes n left join users u on u.id = n.user_id where n.contact_id = $1 order by n.created_at desc limit 200', [x.id]),
         deals: await q.all(`select d.id, d.name, d.value::float8 as value, d.status, s.name as stage from deals d join stages s on s.id = d.stage_id where d.contact_id = $2 and ($1::uuid is null or d.owner_id = $1) order by d.status = 'Open' desc, d.created_at desc limit 100`, [mine, x.id]), tasks: await tasksOf(q, mine, c.account.timezone, 'contact_id', x.id), bookings: await bookingsOf(q, mine, c.account.timezone, x.id) };
     });
@@ -66,7 +67,7 @@ export default async function (app: FastifyInstance) {
   app.put(B + '/:id', async r => {
     const c = await account(r), b = r.body as any; await tx(c.scope, async q => {
       const x = await read(q, b), o = await owner(q, b.owner_id);
-      if (!(await q.one(`update contacts c set name = $3, email = $4, phone = $5, company = $6, source = $7, tags = $8, custom = $9, owner_id = case when $1::uuid is null then $10 else owner_id end, updated_at = now() where ${MINE} and c.id = $2 returning id`, [c.onlyMine ? c.me.id : null, id((r.params as any).id), x.name, x.email, x.phone, x.company, x.source, x.tags, x.custom, o]))) fail(404, 'Not found');
+      if (!(await q.one(`update contacts c set name = $3, email = $4, phone = $5, company = $6, source = $7, tags = $8, custom = $9, owner_id = case when $1::uuid is null then $10 else owner_id end, no_sms = $11, no_email = $12, no_calls = $13, updated_at = now() where ${MINE} and c.id = $2 returning id`, [c.onlyMine ? c.me.id : null, id((r.params as any).id), x.name, x.email, x.phone, x.company, x.source, x.tags, x.custom, o, ...x.no]))) fail(404, 'Not found');
     }); return {};
   });
   // Deleting moves contacts to Restore. Only an admin can remove them for good.

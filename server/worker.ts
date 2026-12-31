@@ -3,18 +3,23 @@ import pg from 'pg';
 import { config } from './config.ts';
 import { tx, pool } from './db.ts';
 import { sendDue } from './calendar.ts';
+import { closeCalls, sendWaiting } from './talk.ts';
+import { readMail } from './mailbox.ts';
 import { ensureSettings, planDue, planTests, pruneDeleted, runBackup, runRestore } from './backup/engine.ts';
 
 let on = true; const busy = new Set<Promise<void>>(), SYS = { scope: 'system' } as const;
 const wait = (ms: number) => new Promise(r => setTimeout(r, ms)), safe = async (n: string, f: () => Promise<unknown>) => { try { await f() } catch (e) { console.error(n + ':', (e as Error).message) } };
+/** Runs beside everything else, and never twice at the same time: one slow provider must not hold up the rest. */
+const side = new Map<string, Promise<void>>(), beside = (n: string, f: () => Promise<unknown>) => { if (!side.has(n)) side.set(n, safe(n, f).then(() => { side.delete(n) })) };
 export async function tick() {
+  beside('messages', sendWaiting); beside('mailboxes', readMail); beside('calls', closeCalls);
   await safe('settings', ensureSettings); await safe('plan', planDue); await safe('booking mails', sendDue);
   while (busy.size < 3) {
     const j = await tx(SYS, q => q.one(`(select id, 'b' as k, created_at from backups where status = 'Waiting' order by created_at limit 1) union all (select id, 'r', created_at from restores where status = 'Waiting' order by created_at limit 1) order by created_at limit 1`)); if (!j) break;
     const p = safe('job', () => j.k === 'b' ? runBackup(j.id) : runRestore(j.id)).then(() => { busy.delete(p) }); busy.add(p); await wait(150);
   }
 }
-export const idle = () => Promise.all(busy);
+export const idle = () => Promise.all([...busy, ...side.values()]);
 async function main() {
   const lock = new pg.Client({ connectionString: config.appUrl }); await lock.connect(); lock.on('error', () => process.exit(1)); await lock.query('select pg_advisory_lock(7423)');
   // Work that was cut off by a restart is marked as failed, so nobody believes it finished.
