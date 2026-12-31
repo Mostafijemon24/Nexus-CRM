@@ -7,8 +7,10 @@ else if(b.dataset.like){const r=await mbDo(b,b.dataset.like,{});if(r){b.setAttri
 else if('copy' in b.dataset){const i=$('[data-link]',b.closest('.mpc'));i.select();try{await navigator.clipboard.writeText(i.value)}catch{document.execCommand('copy')}b.textContent=b.dataset.done}
 else if('back' in b.dataset){const d=b.closest('[data-door]');$('[data-second]',d).hidden=true;$('[data-first]',d).hidden=false;$('[name=email]',d).focus()}
 else if('install' in b.dataset&&window._mbAsk){window._mbAsk.prompt();b.hidden=true}});
+/* Google does not allow its login inside an app of our own, so the button is not shown there. */
+if(window.Capacitor?.isNativePlatform?.())for(const x of $$('[data-google],.btor'))x.remove();
 /* First the address, then the code */
-for(const d of $$('[data-door]')){const A=$('[data-first]',d),B=$('[data-second]',d),api='/api/public/portal/'+d.dataset.door;let ticket='';
+for(const d of $$('[data-door]')){const A=$('[data-first]',d),B=$('[data-second]',d),api='/api/public/portal/'+d.dataset.door;let ticket=d.dataset.ticket||'';
 const run=(f,go)=>f.addEventListener('submit',async e=>{e.preventDefault();if(f._busy)return;f._busy=true;const b=$('button.go',f);b.disabled=true;wrong(f);let stay=false;try{stay=await go(values(f))}catch(x){wrong(f,x)}finally{if(!stay){f._busy=false;b.disabled=false}}});
 run(A,async v=>{const r=await send(api+'/login',v);ticket=r.ticket;B.reset();A.hidden=true;B.hidden=false;$('[data-msg]',B).textContent=r.msg;$('[name=code]',B).focus()});
 run(B,async v=>{const r=await send(api+'/code',{ticket,code:v.code});location.href=r.url;return true})}

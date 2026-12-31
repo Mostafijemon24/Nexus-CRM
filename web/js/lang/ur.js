@@ -3687,6 +3687,7 @@ I18N.ur={
 "Email me the link":"مجھے لنک ای میل کریں",
 "Email of the owner":"مالک کی ای میل",
 "Email or phone":"ای میل یا فون",
+"Email or phone number":"ای میل یا فون نمبر",
 "Email parts":"ای میل کے حصے",
 "Email sending":"ای میل بھیجنا",
 "Email sent to":"ای میل بھیجی گئی:",

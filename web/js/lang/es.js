@@ -3687,6 +3687,7 @@ I18N.es={
 "Email me the link":"Enviarme el enlace por correo",
 "Email of the owner":"Correo del propietario",
 "Email or phone":"Correo o teléfono",
+"Email or phone number":"Correo o número de teléfono",
 "Email parts":"Partes del correo",
 "Email sending":"Envío de correo",
 "Email sent to":"Correo enviado a",

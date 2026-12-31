@@ -1,4 +1,5 @@
 // The settings of WhatsApp after it is connected: numbers, business profile, reply hours, quality, blocked people, links to a chat.
+import { askOld } from '../bits/history.ts';
 import type { FastifyInstance } from 'fastify';
 import { tx, type Q } from '../db.ts';
 import { account, audit, fail, id, isId, limit, maybe, oneOf, text } from '../http.ts';
@@ -28,7 +29,7 @@ export default async function (app: FastifyInstance) {
     const c = await account(r); return await tx(c.scope, async q => {
       const x = await channel(q, 'whatsapp'), k = await signKeys(q); if (!x) return { on: false, signup: !!k?.extra.wa_config, old: (await q.one(`select count(*)::int as n from (select 1 from messages where channel = 'WhatsApp' limit 1000) t`))!.n };
       const since = (await q.one(`select max(at) as at from wa_marks where kind = 'account' and now in ('CONNECTED', 'AGAIN')`))?.at || new Date(0), s = x.state || {}, l = await nums(q);
-      return { on: true, signup: !!k?.extra.wa_config, way: x.config.way === 'signup' ? 'signup' : 'own', waba: x.config.waba, name: x.config.name, app_id: x.config.app_id, error: x.error, checked_at: x.checked_at, review: s.review || null, verified: s.verified || null, until: s.until || null, ban: s.ban || null, news: s.news || null, more: s.more || [], numbers: l.map(show), zone: c.account.timezone,
+      return { on: true, signup: !!k?.extra.wa_config, way: x.config.way === 'signup' ? 'signup' : 'own', waba: x.config.waba, name: x.config.name, app_id: x.config.app_id, error: x.error, checked_at: x.checked_at, review: s.review || null, verified: s.verified || null, until: s.until || null, ban: s.ban || null, news: s.news || null, more: s.more || [], numbers: l.map(show), zone: c.account.timezone, old_chats: await q.all(`select o.number, coalesce(n.label, n.phone) as name, n.id, o.state, o.progress, o.people, o.messages, o.error, o.asked_at, o.updated_at from wa_old o join wa_numbers n on n.ext_id = o.number where n.biz_app order by o.asked_at desc`),
         first: (await q.one(`select min(at) as at from messages where channel = 'WhatsApp' and not is_out and at >= $1 and ours = any($2)`, [since, l.map(n => n.ext_id)]))?.at || null };
     });
   });
@@ -64,6 +65,9 @@ export default async function (app: FastifyInstance) {
     await ask(c, () => graph(token, n.ext_id, { json: { pin } }), 'pin'); await tx(c.scope, async q => { await q.all('update wa_numbers set pin_enc = $2 where id = $1', [n.id, pinSeal(n.id, pin)]); await audit(q, r, c.me, 'Changed the PIN of a WhatsApp number', n.phone, at(c)) }); return {};
   });
 
+  /** Once more, when Meta did not take the question the first time. It is only possible in the first 24 hours. */
+  app.post(N + '/old', async r => { const c = await account(r, 'admin'), { n, token } = await with_(c, r); await limit('wa:' + c.account.id, 40, 15); if (!n.biz_app) fail(409, 'This number does not run in the WhatsApp Business app'); const e = await ask(c, () => askOld(at(c), token, n.ext_id)); await tx(c.scope, q => audit(q, r, c.me, 'Asked WhatsApp for the old chats', n.phone, at(c))); if (e) return fail(400, e); return {} });
+
   /* ---- Business profile ---- */
   const FIELDS = 'about,address,description,email,profile_picture_url,websites,vertical';
   app.get(N + '/profile', async r => {
@@ -88,16 +92,16 @@ export default async function (app: FastifyInstance) {
   /* ---- Reply hours and first words ---- */
   app.get(N + '/hours', async r => {
     const c = await account(r), { n, token } = await with_(c, r); await limit('waread:' + c.account.id, 200, 10); let h = n.hello || {}, stale = false;
-    try { const x = (await ask(c, () => graph(token, `${n.ext_id}?fields=conversational_automation`)))?.conversational_automation; if (x) h = { ...h, prompts: x.prompts || [], commands: (x.commands || []).map((k: any) => ({ name: k.command_name, about: k.command_description })) } } catch { stale = true }
-    return { always: !n.hours, hours: n.hours || {}, away: n.away || '', welcome: h.welcome || '', prompts: h.prompts || [], commands: h.commands || [], stale, zone: c.account.timezone };
+    try { const x = (await ask(c, () => graph(token, `${n.ext_id}?fields=conversational_automation`)))?.conversational_automation; if (x) h = { ...h, ...(typeof x.enable_welcome_message === 'boolean' ? { open: x.enable_welcome_message } : {}), prompts: x.prompts || [], commands: (x.commands || []).map((k: any) => ({ name: k.command_name, about: k.command_description })) } } catch { stale = true }
+    return { always: !n.hours, hours: n.hours || {}, away: n.away || '', welcome: h.welcome || '', open: h.open === true, prompts: h.prompts || [], commands: h.commands || [], stale, zone: c.account.timezone };
   });
   app.put(N + '/hours', async r => {
     const c = await account(r, 'admin'), b = r.body as any, always = !!b?.always, hours = always ? null : hoursOf(b?.hours); if (hours && !Object.keys(hours).length) fail(400, 'Open at least one day, or choose Always', 'hours'); const away = always ? null : text(b?.away, 'the message outside opening hours', 1000, 1, 'away');
     const welcome = maybe(b?.welcome, 'welcome message', 1000), prompts = [...new Set<string>((Array.isArray(b?.prompts) ? b.prompts : []).map((x: unknown) => maybe(x, 'question', 80)).filter(Boolean))].slice(0, 4), commands = (Array.isArray(b?.commands) ? b.commands : []).slice(0, 30).map((x: any) => ({ name: String(x?.name || '').trim().replace(/^\//, ''), about: String(x?.about || '').trim() })).filter((x: any) => x.name || x.about);
     if (prompts.some(p => EMOJI.test(p))) fail(400, 'WhatsApp does not allow emojis in these questions', 'prompts'); for (const k of commands) { if (!/^[\p{L}\p{N}_-]{1,32}$/u.test(k.name)) fail(400, 'A command is one word of up to 32 letters', 'commands'); if (!k.about || k.about.length > 256 || EMOJI.test(k.about)) fail(400, 'Every command needs a short explanation without emojis', 'commands') } if (new Set(commands.map((k: any) => k.name.toLowerCase())).size < commands.length) fail(400, 'Two commands have the same name', 'commands');
-    await limit('wa:' + c.account.id, 40, 15); const { n, token } = await with_(c, r), was = { prompts: n.hello?.prompts || [], commands: n.hello?.commands || [] }, sent = JSON.stringify({ prompts, commands }) !== JSON.stringify(was) || b?.touched === true;
-    if (sent) await ask(c, () => graph(token, `${n.ext_id}/conversational_automation`, { json: { prompts, commands: commands.map((k: any) => ({ command_name: k.name, command_description: k.about })) } }), 'prompts');
-    await tx(c.scope, async q => { await q.all('update wa_numbers set hours = $2, away = $3, hello = $4 where id = $1', [n.id, hours && JSON.stringify(hours), away, { welcome, prompts, commands }]); await audit(q, r, c.me, 'Changed the WhatsApp reply hours', n.phone, at(c)) }); return {};
+    await limit('wa:' + c.account.id, 40, 15); const { n, token } = await with_(c, r), opens = !!b?.open && !!welcome, was = { open: n.hello?.open === true, prompts: n.hello?.prompts || [], commands: n.hello?.commands || [] }, sent = JSON.stringify({ open: opens, prompts, commands }) !== JSON.stringify(was) || b?.touched === true;
+    if (sent) await ask(c, () => graph(token, `${n.ext_id}/conversational_automation`, { json: { enable_welcome_message: opens, prompts, commands: commands.map((k: any) => ({ command_name: k.name, command_description: k.about })) } }), 'prompts');
+    await tx(c.scope, async q => { await q.all('update wa_numbers set hours = $2, away = $3, hello = $4 where id = $1', [n.id, hours && JSON.stringify(hours), away, { welcome, open: opens, prompts, commands }]); await audit(q, r, c.me, 'Changed the WhatsApp reply hours', n.phone, at(c)) }); return {};
   });
 
   /* ---- Quality and blocked people ---- */

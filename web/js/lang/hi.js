@@ -3687,6 +3687,7 @@ I18N.hi={
 "Email me the link":"लिंक मुझे ईमेल करें",
 "Email of the owner":"ओनर की ईमेल",
 "Email or phone":"ईमेल या फ़ोन",
+"Email or phone number":"ईमेल या फ़ोन नंबर",
 "Email parts":"ईमेल के हिस्से",
 "Email sending":"ईमेल भेजना",
 "Email sent to":"ईमेल भेजी गई:",

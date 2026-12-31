@@ -17,8 +17,8 @@ The menu **Files and apps, Mobile app** sends this link to a phone and shows a c
 What to know:
 
 - On an iPhone, notifications work only in the app on the home screen, from iOS 16.4.
-- Sharing a picture from another app into the CRM works on Android. An iPhone does not offer this to web apps, and the store app for iPhone does not have it yet either.
-- When somebody calls, the phone shows who it is. It rings like a normal call only while the app is open. Forward the number to your own phone if you must not miss a call.
+- Sharing a picture from another app into the CRM works on Android. An iPhone does not offer this to web apps. The app from the stores can do it on both.
+- When somebody calls, the phone shows who it is. This app without a store rings like a normal call only while it is open. The app from the stores also rings while it is closed, see step 6. Forward the number to your own phone if you must not miss a call.
 - Without internet the app shows what you opened last. Messages wait on the phone and are sent once when you are back. The app must be open for that: it does not send in the background.
 - The phone keeps only what was opened, for 7 days at most. Logging out wipes it, and so does a login that has ended. Messages that still wait are lost then. The app warns you before you log out.
 
@@ -37,7 +37,7 @@ The stores give you a page where people find the app, and notifications through 
 | Name | Apple Developer Program | Google Play Console |
 | Price | [99 US dollars for each year](https://developer.apple.com/programs/enroll/) | [25 US dollars once](https://support.google.com/googleplay/android-developer/answer/6112435) |
 | For a company | A legal company and a [D-U-N-S number](https://developer.apple.com/help/account/membership/program-enrollment/) | A company account with a D-U-N-S number |
-| Extra test | none | New personal accounts: see step 7 |
+| Extra test | none | New personal accounts: see step 8 |
 
 Taxes and other currencies can change the price. Start with the accounts, because the checks can take days or weeks. Choose a **company** account if you have a company.
 
@@ -59,7 +59,7 @@ The home screen app does not need this step.
 **Android (Firebase, free of charge for notifications):**
 
 1. Open console.firebase.google.com and make a project.
-2. Add an Android app with your app ID. Download `google-services.json`. You need it in step 6.
+2. Add an Android app with your app ID. Download `google-services.json`. You need it in step 7.
 3. Project settings, **Service accounts**, **Generate new private key**.
 4. Upload this second file in the CRM under **Google Firebase** and press **Test the key**.
 
@@ -71,7 +71,43 @@ The home screen app does not need this step.
 
 The keys are stored encrypted. Nobody can read them again in the CRM.
 
-## 6. Build the apps
+## 6. Calls, cards and sharing in the store app
+
+These work only in the app for your team. The app for customers does not ask for any of it.
+
+**Calls that ring while the app is closed.** They work for calls to your Twilio numbers.
+
+- **Android** needs the Firebase key of step 5 and nothing else. If you saved that key before this version of the CRM, upload the same file once more.
+- **iPhone** needs one more thing, because Twilio does not take the `.p8` key:
+  1. developer.apple.com, **Certificates**, plus sign, **VoIP Services Certificate**, and choose your app ID.
+  2. Make it on a Mac with Keychain Access and export it with its key as `voip.p12`. A company that builds apps can do this for you.
+  3. Turn it into two text files, as the [guide of Twilio](https://github.com/twilio/voice-quickstart-ios) shows:
+
+         openssl pkcs12 -in voip.p12 -nokeys -out cert.pem -nodes
+         openssl pkcs12 -in voip.p12 -nocerts -out key.pem -nodes
+
+     Add `-legacy` when the computer says that the algorithm is not supported.
+  4. Agency, **Mobile app**, **Calls that ring while the app is closed**: choose both files.
+  5. The certificate is good for one year. Make a new one before it runs out.
+- On the phone, every person opens **My login** and presses **Ring on this phone** once. On Android they also allow calls on the full screen.
+- Logging out, or ending a login on the page My login, stops the ringing on that phone. Quiet hours count too.
+- Twilio rings ten places for one call and no more. Browsers come first, then the phones.
+- WhatsApp calls ring on Android for up to 40 seconds and open the app when you answer. On the iPhone they show a notice.
+- Calls that you make yourself run inside the app as before.
+
+**Cards held to the phone (Tap to Pay).** First set up Stripe and the place under **Tap to pay** in the CRM.
+
+- **Android:** a phone with Android 13 or newer, NFC and Google services. Nothing to apply for.
+- **iPhone:** an iPhone XS or newer. Apple must give your company a permission first: [ask for it here](https://developer.apple.com/tap-to-pay/). Developers report that Apple gives it for testing first, and that you ask again for the App Store. When you have it, add a variable (not a secret) on GitHub with the name `APPLE_TAP_TO_PAY` and the value `yes`, and build again. Without the permission leave the variable away, or the build fails.
+- Stripe offers this only in certain countries. The page Tap to pay in the CRM links to the list.
+
+**Business cards with a chip.** Add contact, **Hold a card to the phone**. Chips with a contact, a phone number or an email address fill in the fields. Other chips say nothing that the app can use.
+
+**Sharing from other apps.** Choose the app in the list Share of another app. Up to 5 files, 10 MB together. On the iPhone you then open the app yourself, because Apple does not let the list open it.
+
+**Links** to your CRM open in the app when the address is all yours, and after the fingerprint of step 8 and the Team ID of step 5 are saved. The CRM serves the two files that Google and Apple look for.
+
+## 7. Build the apps
 
 You do not need a Mac.
 
@@ -85,9 +121,9 @@ GitHub charges for minutes in private repositories above the free share, and Mac
 
 Keep the Android upload key (`app.jks`) and its password in two safe places.
 
-**What was tried by us:** making the project, installing its packages, adding Android and iPhone and filling in all names, icons and permissions (Capacitor 9.2.1). **What was not:** the final builds, the two GitHub recipes, a real phone and the reviews. They need the Android SDK, Xcode and your accounts. Plan some time with a developer for the first build. Capacitor 9 needs Xcode 27 or newer and iPhones with iOS 16 or newer.
+**What was tried by us:** making the project, installing its packages, adding Android and iPhone and filling in all names, icons and permissions (Capacitor 9.2.1). The Android code for calls, chips and sharing was compiled against Android 16 and the package of Twilio, with stand-ins for Capacitor and Firebase. The iPhone code was only checked for correct writing. **What was not:** the final builds, the two GitHub recipes, a real phone, a real call through Twilio, a real card and the reviews. They need the Android SDK, Xcode and your accounts. Plan some time with a developer for the first build. Capacitor 9 needs Xcode 27 or newer and iPhones with iOS 16 or newer.
 
-## 7. Google Play
+## 8. Google Play
 
 1. Play Console, **Create app**.
 2. Fill in the store page. The texts are in `store/listing.md`, the pictures in `pictures/store`. Take the screenshots on a phone, with invented customers only.
@@ -98,9 +134,11 @@ Keep the Android upload key (`app.jks`) and its password in two safe places.
 7. Send it to the review.
 8. Play Console, **Test and release, App integrity**: copy the SHA-256 fingerprint into the CRM. Links then open in the app.
 
+The Play Console also asks why the app may fill the screen and why it uses the microphone in the background. Answer: it is a phone for calls of the business ([rules of Google](https://support.google.com/googleplay/android-developer/answer/13392821)).
+
 Google asks for a [recent Android version](https://support.google.com/googleplay/android-developer/answer/11926878) (API level 36 since 31 August 2026). The project uses level 37.
 
-## 8. App Store
+## 9. App Store
 
 1. App Store Connect, **My Apps**, plus sign, **New App**, with the same app ID.
 2. Fill in the page with the texts from `store/listing.md` and the privacy answers from `store/privacy.md`.
@@ -115,11 +153,11 @@ When Apple says no, read the number of the rule and answer in the same place. Co
 - **5.1.1(v) deleting an account:** people find "Delete my account" on their profile page in the client app. Their login and access end at once, and your team gets a notice to delete the rest that does not have to be kept.
 - **3.1.1 buying:** digital courses that are sold inside an iPhone app may need Apple's own payment. Do not sell courses inside the client app for the App Store.
 
-## 9. Updates
+## 10. Updates
 
 Most changes need no new version. The app opens your CRM, so it is up to date by itself.
 
-You need a new upload when the name, icon, colour or address changes, when a store asks for a newer version of Android or iOS, or when a new Capacitor comes out. Download the project again, put the files into the same repository and run the workflow with a higher version number.
+You need a new upload when the name, icon, colour or address changes, when the CRM gets new parts for the phone, such as the calls and cards of step 6, when a store asks for a newer version of Android or iOS, or when a new Capacitor comes out. Download the project again, put the files into the same repository and run the workflow with a higher version number.
 
 After the first release, enter the two store addresses in the CRM. Your clients then see the buttons for the stores.
 

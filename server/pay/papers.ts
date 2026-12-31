@@ -8,6 +8,7 @@ import { deliver } from '../flows.ts';
 import { clean, personFor } from '../talk.ts';
 import { t } from '../words.ts';
 import type { By } from '../meta/touch.ts';
+import { signOf } from '../profile/person.ts';
 import { acc, cleanDoc, cur, currencyOf, day, saveInvoice, sendInvoice, tell, type Doc } from './money.ts';
 
 export const BLOCKS = ['Heading', 'Text', 'Picture', 'Logo', 'Line', 'Price table', 'Signature', 'Initials', 'Date', 'Text field', 'Tick box', 'Payment'] as const;
@@ -35,7 +36,7 @@ export async function savePaper(q: Q, at: At, b: any, user: string | null) {
 async function invite(q: Q, at: At, h: Home, d: any, s: any, by: By, user: string | null, o: { note?: string } = {}) {
   const w = (x: string) => t(h.lang, x), link = `${h.base}/d/${s.code}`, head = `${w('Please sign')}: ${d.name}`, body = [`${w('Hello')} ${s.name},`, '', w('Here is a document for you to read and sign.'), '', d.name, ...(d.ends_on ? [`${w('Valid until')}: ${day(d.ends_on, h.lang)}`] : []), '', link, '', h.name].join('\n');
   if (by !== 'Email') { if (!s.contact_id) return by === 'SMS' ? 'Text messages need a contact with a phone number' : 'This needs a contact. Choose the person from your contacts.'; const sms = `${h.name}: ${head}. ${link}`, x: Parameters<typeof tell>[4] = { key: `sign:${s.id}:${Date.now()}`, use: 'document', vars: { what: d.name, link, first_name: String(s.name).split(/\s+/)[0]! }, subject: `${head} (${h.name})`, text: by === 'SMS' ? sms : body, sms, user, auto: user ? null : 'Documents' }, why = await tell(q, at, s.contact_id, by, x); if (why) return why; if (x.note) o.note = x.note }
-  else { if (!s.email) return 'Every person who signs needs an email address'; if (s.contact_id) { const why = await tell(q, at, s.contact_id, 'Email', { key: `sign:${s.id}:${Date.now()}`, subject: `${head} (${h.name})`, text: body, user, auto: user ? null : 'Documents' }); if (why) return why } else await deliver(q, at, 'mail', `sign:${s.id}:${Date.now()}`, { to: s.email, from: h.name, reply: h.profile.email || undefined, subject: `${head} (${h.name})`, text: body }) }
+  else { if (!s.email) return 'Every person who signs needs an email address'; if (s.contact_id) { const why = await tell(q, at, s.contact_id, 'Email', { key: `sign:${s.id}:${Date.now()}`, subject: `${head} (${h.name})`, text: body, user, auto: user ? null : 'Documents' }); if (why) return why } else { const m = await signOf(q, user, h, true); await deliver(q, at, 'mail', `sign:${s.id}:${Date.now()}`, { to: s.email, from: h.name, reply: h.profile.email || undefined, subject: `${head} (${h.name})`, text: body + (m ? `\n\n${m.text}` : '') }) } }
   await q.all(`update signers set status = case when status = 'Waiting' then 'Sent' else status end where id = $1`, [s.id]); return null;
 }
 export async function sendPaper(q: Q, at: At, id: string, o: { by: By | 'Link'; user: string | null; who: string; note?: string }) {
@@ -66,7 +67,7 @@ export async function sign(at: At, code: string, b: any, ip: string, agent: stri
       const P = (d.body as Block[]).filter(x => x.t === 'Price table'), one = P.length === 1 ? P[0]!.doc! : { items: P.map((x, i) => ({ name: P.length > 1 ? `${d.name} ${i + 1}` : d.name, qty: 1, price: draw.msums(x.doc).total, taxed: false })), taxes: [], discount: null };
       const id = await saveInvoice(q, at, { contact: d.contact_id, title: d.name, doc: one, currency: d.currency, due_on: new Date().toISOString().slice(0, 10), document: d.id }); await sendInvoice(q, at, id, { by: 'Link' }); await q.all('update documents set invoice_id = $2 where id = $1', [d.id, id]); const i = (await q.one('select code from invoices where id = $1', [id]))!; if (s.contact_id === d.contact_id || l.length === 1) next = `/i/${i.code}`;
     }
-    for (const x of l) if (x.email) await deliver(q, at, 'mail', `signed:${x.id}`, { to: x.email, from: h.name, reply: h.profile.email || undefined, subject: `${w('Signed by everybody')}: ${d.name}`, text: [`${w('Hello')} ${x.name},`, '', w('Everybody has signed. Here you can read, print and save the document:'), `${h.base}/d/${x.code}`, '', h.name].join('\n') });
+    for (const x of l) if (x.email) await deliver(q, at, 'mail', `signed:${x.id}`, { pdf: { kind: 'document', id: d.id }, to: x.email, from: h.name, reply: h.profile.email || undefined, subject: `${w('Signed by everybody')}: ${d.name}`, text: [`${w('Hello')} ${x.name},`, '', w('Everybody has signed. Here you can read, print and save the document:'), `${h.base}/d/${x.code}`, '', h.name].join('\n') });
     await tellOwner('Everybody has signed'); return { next };
   });
 }

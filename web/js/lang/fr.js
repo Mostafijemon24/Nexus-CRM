@@ -3687,6 +3687,7 @@ I18N.fr={
 "Email me the link":"M'envoyer le lien par e-mail",
 "Email of the owner":"E-mail du propriétaire",
 "Email or phone":"E-mail ou téléphone",
+"Email or phone number":"E-mail ou numéro de téléphone",
 "Email parts":"Éléments d'e-mail",
 "Email sending":"Envoi d'e-mails",
 "Email sent to":"E-mail envoyé à",

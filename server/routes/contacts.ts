@@ -7,6 +7,7 @@ import { room } from '../pay/plans.ts';
 import { csvCell, parseCsv } from '../csv.ts';
 import { check, checkAll, rulesOf, tidy } from '../people/clean.ts';
 import { once } from '../mobile/once.ts';
+import { SHOP_IS } from '../books/who.ts';
 
 export type Field = { key: string; label: string; type: string; options: string[] };
 const fields = (q: Q) => q.all<Field>('select key, label, type, options from custom_fields order by position, created_at');
@@ -18,13 +19,13 @@ const custom = (fs: Field[], b: any) => { const o: any = {}; for (const f of fs)
 const SORT: Record<string, string> = { score: 'c.score desc, c.id', new: 'c.created_at desc, c.id', name: 'lower(c.name), c.id', updated: 'c.updated_at desc, c.id' };
 const MINE = '($1::uuid is null or c.owner_id = $1)';
 /** Who can be reached how. */
-const wrote = (n: string) => `exists (select 1 from net_people n where n.contact_id = c.id and n.channel = '${n}')`, REACH: Record<string, string> = { wa: `not c.no_wa and (c.phone is not null or ${wrote('WhatsApp')})`, wrote_wa: wrote('WhatsApp'), no_wa: 'c.no_wa', fb: `not c.no_dm and ${wrote('Facebook')}`, ig: `not c.no_dm and ${wrote('Instagram')}` };
+const wrote = (n: string) => `exists (select 1 from net_people n where n.contact_id = c.id and n.channel = '${n}')`, REACH: Record<string, string> = { wa: `not c.no_wa and (c.phone is not null or ${wrote('WhatsApp')})`, wrote_wa: wrote('WhatsApp'), no_wa: 'c.no_wa', fb: `not c.no_dm and ${wrote('Facebook')}`, ig: `not c.no_dm and ${wrote('Instagram')}`, tk: `not c.no_dm and ${wrote('TikTok')}` };
 /** The contacts that a search and its filters mean. Bulk actions use the same, so that both always mean the same people. */
 export const pick = (z: any, mine: string | null) => {
   const v: unknown[] = [mine], w = [MINE, z.deleted ? 'c.deleted_at is not null' : 'c.deleted_at is null'], add = (sql: string, x: unknown) => { v.push(x); w.push(sql.replace('?', '$' + v.length)) };
   for (const t of String(z.q || '').toLowerCase().slice(0, 100).split(/\s+/).filter(Boolean).slice(0, 5)) add('c.search like ?', `%${t.replace(/[\\%_]/g, '\\$&')}%`);
   if (z.tag) add('c.tags @> array[?]', String(z.tag)); if (z.owner === 'none') w.push('c.owner_id is null'); else if (z.owner && isId(z.owner)) add('c.owner_id = ?', z.owner); if (isId(z.company)) add('c.company_id = ?', z.company);
-  if (REACH[z.reach]) w.push(REACH[z.reach]!);
+  if (REACH[z.reach]) w.push(REACH[z.reach]!); if (SHOP_IS[z.shop]) w.push(SHOP_IS[z.shop]!);
   if (z.score !== undefined && z.score !== '' && Number.isFinite(Number(z.score))) add('c.score >= ?', Math.max(-2e9, Math.min(2e9, Math.round(Number(z.score))))); return { v, w: w.join(' and ') };
 };
 
@@ -51,7 +52,7 @@ export default async function (app: FastifyInstance) {
       total: (await q.one(`select count(*)::int n from contacts c where ${f.w}`, f.v)).n, page,
       rows: await q.all(`select c.id, c.name, c.email, c.phone, c.company, c.source, c.tags, c.score, c.created_at, c.deleted_at, u.name as owner from contacts c left join users u on u.id = c.owner_id where ${f.w} order by ${SORT[p.sort] || SORT.new} limit 50 offset ${(page - 1) * 50}`, f.v),
       tags: (await q.all('select distinct unnest(tags) t from contacts where deleted_at is null order by 1 limit 200')).map(x => x.t),
-      people: await q.all('select distinct u.id, u.name from users u join memberships m on m.user_id = u.id order by u.name'),
+      shops: !!await q.one('select 1 from bk_shops limit 1'), people: await q.all('select distinct u.id, u.name from users u join memberships m on m.user_id = u.id order by u.name'),
     }));
   });
   app.get(B + '/export', async (r, reply) => {

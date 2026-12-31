@@ -3687,6 +3687,7 @@ I18N.id={
 "Email me the link":"Kirim tautan lewat email",
 "Email of the owner":"Email pemilik",
 "Email or phone":"Email atau telepon",
+"Email or phone number":"Email atau nomor telepon",
 "Email parts":"Komponen email",
 "Email sending":"Pengiriman email",
 "Email sent to":"Email dikirim ke",

@@ -3687,6 +3687,7 @@ I18N.bn={
 "Email me the link":"আমাকে ইমেইলে লিংক পাঠান",
 "Email of the owner":"মালিকের ইমেইল",
 "Email or phone":"ইমেইল বা ফোন",
+"Email or phone number":"ইমেইল বা ফোন নম্বর",
 "Email parts":"ইমেইলের অংশ",
 "Email sending":"ইমেইল পাঠানো",
 "Email sent to":"ইমেইল পাঠানো হয়েছে:",

@@ -12,6 +12,7 @@ export const config = {
   internalKey: process.env.INTERNAL_KEY || '',
   dataDir: process.env.DATA_DIR || './data',
   smtp: process.env.SMTP_URL || '', mailFrom: process.env.MAIL_FROM || '',
+  pdf: (process.env.PDF_URL || '').replace(/\/$/, ''), // the container that makes PDF files; empty: people print from the browser
   privateMail: test || process.env.MAIL_PRIVATE === 'on', // a mail server inside your own network
   privateAi: test || process.env.AI_PRIVATE === 'on', // an AI model server inside your own network
   google: { id: process.env.GOOGLE_CLIENT_ID || '', secret: process.env.GOOGLE_CLIENT_SECRET || '' },

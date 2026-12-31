@@ -3687,6 +3687,7 @@ I18N.zh={
 "Email me the link":"邮件发送链接给我",
 "Email of the owner":"所有者邮箱",
 "Email or phone":"邮箱或电话",
+"Email or phone number":"邮箱或电话号码",
 "Email parts":"邮件组件",
 "Email sending":"邮件发送",
 "Email sent to":"邮件已发送给",

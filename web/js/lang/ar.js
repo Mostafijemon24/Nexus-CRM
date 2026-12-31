@@ -3687,6 +3687,7 @@ I18N.ar={
 "Email me the link":"إرسال الرابط إليّ بالبريد",
 "Email of the owner":"بريد المالك",
 "Email or phone":"البريد الإلكتروني أو الهاتف",
+"Email or phone number":"البريد الإلكتروني أو رقم الهاتف",
 "Email parts":"أجزاء الرسالة",
 "Email sending":"إرسال البريد",
 "Email sent to":"أُرسل بريد إلى",

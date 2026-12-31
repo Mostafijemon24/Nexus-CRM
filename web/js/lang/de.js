@@ -3687,6 +3687,7 @@ I18N.de={
 "Email me the link":"Link per E-Mail senden",
 "Email of the owner":"E-Mail des Inhabers",
 "Email or phone":"E-Mail oder Telefon",
+"Email or phone number":"E-Mail oder Telefonnummer",
 "Email parts":"E-Mail-Teile",
 "Email sending":"E-Mail-Versand",
 "Email sent to":"E-Mail gesendet an",
