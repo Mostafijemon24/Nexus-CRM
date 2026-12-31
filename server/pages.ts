@@ -1,11 +1,11 @@
 // Makes the public pages and forms from what was designed.
 import { tx, type Q } from './db.ts';
 import { draw, esc } from './draw.ts';
-import { homeOf, liveOf, locale, rtl, type At, type Home } from './fill.ts';
+import { fillOwn, homeOf, liveOf, locale, rtl, type At, type Home } from './fill.ts';
 import { t } from './words.ts';
 
 export const PAGE_CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-src 'self' https://www.youtube-nocookie.com https://player.vimeo.com; form-action 'self'; base-uri 'none'; frame-ancestors *";
-const SAY = ['Back', 'Next', 'Send', 'Choose one', 'Clear', 'Add another', 'Poor', 'Fair', 'Good', 'Great', 'Fill in again', 'Earlier days', 'Later days', 'Looking for free times', 'There are no free times right now.', 'The free times could not be loaded. Please try again later.', 'Please answer this question.', 'Please answer every line.', 'Enter a full email address.', 'Enter a full phone number.', 'Enter a full web address.', 'Enter a number.', 'This number is outside the allowed range.', 'Enter a full date.', 'This code is not valid.', 'Choose one of the answers.', 'A file may have up to 10 MB.', 'This time was just taken. Choose another one.', 'Thank you. We have your answers.', 'There is no connection. Try again in a moment.', 'Too many tries. Wait a few minutes and try again.', 'Some answers need another look.', 'Something went wrong on the server. Try again.', 'This file is too large'];
+const SAY = ['Back', 'Next', 'Send', 'Choose one', 'Clear', 'Add another', 'Poor', 'Fair', 'Good', 'Great', 'Fill in again', 'Earlier days', 'Later days', 'Looking for free times', 'There are no free times right now.', 'The free times could not be loaded. Please try again later.', 'Please answer this question.', 'Please answer every line.', 'Enter a full email address.', 'Enter a full phone number.', 'Enter a full web address.', 'Enter a number.', 'This number is outside the allowed range.', 'Enter a full date.', 'This code is not valid.', 'Choose one of the answers.', 'A file may have up to 10 MB.', 'This time was just taken. Choose another one.', 'Thank you. We have your answers.', 'There is no connection. Try again in a moment.', 'Too many tries. Wait a few minutes and try again.', 'Some answers need another look.', 'Something went wrong on the server. Try again.', 'This file is too large', 'May we remember which pages you look at here? It helps us to answer you better.', 'Yes, that is fine', 'No, thank you'];
 export const wordsOf = (lang: string) => Object.fromEntries(SAY.map(s => [s, t(lang, s)]));
 /** What a browser may know about a form. Codes for a discount and what happens afterwards stay here. */
 export const outside = (d: any) => ({ th: d.th || {}, after: { msg: d.after?.msg || '' }, pages: (d.pages || []).map((p: any) => ({ t: p.t, f: (p.f || []).map(({ codes, map, sc, ...f }: any) => ({ ...f, ...(sc && (d.pages || []).some((x: any) => x.f?.some((y: any) => y.t === 'calc' && y.calc === 'score')) ? { sc } : {}) })) })) });
@@ -16,9 +16,9 @@ export const notice = (lang: string, title: string, text: string, extra = '') =>
 type Design = { id: string; slug: string; live: any };
 /** One step of a page. path: where the visitor is, so that "next" leads to the right place on every address. */
 export async function drawPage(q: Q, at: At, d: Design, no: number, path: (step: number) => string) {
-  const h = await homeOf(q, at), doc = d.live, meta = doc.meta || {}, lang = meta.lang || h.lang, step = doc.steps?.[no]; if (!step) return null; const blocks = (step.s || []).flatMap((s: any) => (s.cols || []).flat()).filter((b: any) => b.t === 'Form'), forms: Record<string, object> = {}, th = draw.themeOf(doc.th);
+  const h = await homeOf(q, at), doc = fillOwn(d.live, h), meta = doc.meta || {}, lang = meta.lang || h.lang, step = doc.steps?.[no]; if (!step) return null; const blocks = (step.s || []).flatMap((s: any) => (s.cols || []).flat()).filter((b: any) => b.t === 'Form'), forms: Record<string, object> = {}, th = draw.themeOf(doc.th);
   for (const b of blocks) {
-    if (b.form) { const f = await q.one('select id, slug, live from forms where id = $1 and is_on and deleted_at is null', [b.form]); if (f) forms[b.form] = { doc: outside(f.live), url: `/api/public/form/${f.slug}`, hit: f.id } }
+    if (b.form) { const f = await q.one('select id, slug, live from forms where id = $1 and is_on and deleted_at is null', [b.form]); if (f) forms[b.form] = { doc: outside(fillOwn(f.live, h)), url: `/api/public/form/${f.slug}`, hit: f.id } }
     else forms[b.id] = { doc: { ...draw.miniForm(b), th: { c: th.c, r: Math.min(th.r, 28), ff: th.ff, lay: 'Pages', btn: draw.txt(b.x) || 'Send', dark: false }, after: { msg: b.done || '' } }, url: `/api/public/page/${d.id}/${no}/${encodeURIComponent(b.id)}` };
   }
   const next = no + 1 < doc.steps.length ? path(no + 1) : '', code = (b: any) => `<iframe src="/code/${d.id}/${no}/${encodeURIComponent(b.id)}" title="" sandbox="allow-scripts allow-forms allow-popups" loading="lazy" style="display:block;width:100%;height:${Math.min(3000, Math.max(20, Number(b.h) || 300))}px;border:0"></iframe>`;
@@ -26,7 +26,7 @@ export async function drawPage(q: Q, at: At, d: Design, no: number, path: (step:
   return shell({ lang, title: meta.title || step.n || h.name, about: meta.about, image: meta.image && /^\/a\//.test(meta.image) ? h.base + meta.image : '', index: meta.index !== false && no === 0, css: `body{background:${th.paper};font-family:${draw.ff(th.ff)}}${draw.RESP}`, body: `<main>${html}</main>`, data: { ref: d.id, step: no, next, after: blocks.length && next ? 'next' : '', forms, words: wordsOf(lang), lang: locale(lang), zone: h.timezone, currency: h.profile.currency || 'USD' } });
 }
 export function drawForm(h: Home, f: { id: string; slug: string; name: string; live: any }, inside: boolean) {
-  const d = f.live, th = d.th || {}, lang = d.lang || h.lang, bg = /^#[0-9a-f]{6}$/i.test(th.bg || '') ? th.bg : '#eef1ff';
+  const d = fillOwn(f.live, h), th = d.th || {}, lang = d.lang || h.lang, bg = /^#[0-9a-f]{6}$/i.test(th.bg || '') ? th.bg : '#eef1ff';
   return shell({ lang, title: d.title || f.name, css: inside ? 'body{background:transparent}main{padding:10px}' : `body{background:${th.dark ? '#0b0e18' : bg};min-height:100vh}main{max-width:680px;margin:0 auto;padding:clamp(12px,5vh,56px) 14px}main>div{background:${th.dark ? '#171b2b' : '#fff'};border-radius:18px;padding:clamp(20px,5vw,40px)}`, body: `<main><div data-form="${f.id}"></div></main>`, data: { ref: f.id, step: 0, forms: { [f.id]: { doc: outside(d), url: `/api/public/form/${f.slug}`, hit: f.id } }, words: wordsOf(lang), lang: locale(lang), zone: h.timezone, currency: h.profile.currency || 'USD' } });
 }
 export const homeIn = (at: At) => tx({ scope: 'account', ...at }, q => homeOf(q, at));

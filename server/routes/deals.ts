@@ -4,6 +4,7 @@ import { tx, type Q } from '../db.ts';
 import { account, audit, fail, id, isId, maybe, oneOf, text } from '../http.ts';
 import { csvCell } from '../csv.ts';
 import { t } from '../words.ts';
+import { dealCheck } from '../people/clean.ts';
 
 type Acc = Awaited<ReturnType<typeof account>>;
 const P = '/api/accounts/:acc/pipelines', B = '/api/accounts/:acc/deals';
@@ -95,11 +96,11 @@ export default async function (app: FastifyInstance) {
   };
   const TOP = '(select coalesce(min(position), 0) - 1 from deals where stage_id = $1)';
   app.get(B + '/:id', async r => { const c = await account(r); return await tx(c.scope, async q => { const d = await one(q, c, id((r.params as any).id)); return { ...d, pipelines: await pipelines(q), people: await q.all(PEOPLE), tasks: await q.all(`select id, title, to_char(due_on, 'YYYY-MM-DD') as due_on, done_at from tasks where deal_id = $1 and ($2::uuid is null or assignee_id = $2 or created_by = $2) order by done_at nulls first, due_on nulls last limit 50`, [d.id, mine(c)]) } }) });
-  app.post(B, async r => { const c = await account(r); return await tx(c.scope, async q => { const d = await read(q, c, r.body), pos = (await q.one(`select ${TOP} p`, [d.stage])).p; return await q.one('insert into deals (agency_id, account_id, pipeline_id, stage_id, contact_id, name, value, source, note, owner_id, close_on, position) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) returning id', [c.agency.id, c.account.id, d.pipeline, d.stage, d.contact, d.name, d.value, d.source, d.note, d.owner, d.close, pos]) }) });
+  app.post(B, async r => { const c = await account(r); return await tx(c.scope, async q => { const d = await read(q, c, r.body), pos = (await q.one(`select ${TOP} p`, [d.stage])).p; const x = await q.one('insert into deals (agency_id, account_id, pipeline_id, stage_id, contact_id, name, value, source, note, owner_id, close_on, position) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) returning id', [c.agency.id, c.account.id, d.pipeline, d.stage, d.contact, d.name, d.value, d.source, d.note, d.owner, d.close, pos]); await dealCheck(q, x!.id, { stage: d.stage }); return x }) });
   app.put(B + '/:id', async r => {
     const c = await account(r), i = id((r.params as any).id), b = r.body as any; await tx(c.scope, async q => {
       const o = await one(q, c, i); if (c.onlyMine && b?.contact_id === o.contact_id) b.contact_id = null; const d = await read(q, c, b), same = d.stage === o.stage_id; // they may keep a contact they cannot open
-      await q.all('update deals set name = $2, value = $3, stage_id = $4, pipeline_id = $5, contact_id = $6, source = $7, note = $8, owner_id = $9, close_on = $10, position = $11, stage_at = case when $12 then stage_at else now() end, updated_at = now() where id = $1', [i, d.name, d.value, d.stage, d.pipeline, d.contact || (c.onlyMine ? o.contact_id : null), d.source, d.note, d.owner, d.close, same ? o.position : (await q.one(`select ${TOP} p`, [d.stage])).p, same]);
+      await q.all('update deals set name = $2, value = $3, stage_id = $4, pipeline_id = $5, contact_id = $6, source = $7, note = $8, owner_id = $9, close_on = $10, position = $11, stage_at = case when $12 then stage_at else now() end, updated_at = now() where id = $1', [i, d.name, d.value, d.stage, d.pipeline, d.contact || (c.onlyMine ? o.contact_id : null), d.source, d.note, d.owner, d.close, same ? o.position : (await q.one(`select ${TOP} p`, [d.stage])).p, same]); if (!same) await dealCheck(q, i, { stage: d.stage });
     }); return {};
   });
   /** Dropped on the board: into this stage, in front of that deal, or at the end. */
@@ -109,12 +110,12 @@ export default async function (app: FastifyInstance) {
       const l = (await q.all(`select id, position from deals where stage_id = $1 and status = 'Open' and id <> $2 order by position, created_at desc`, [s.id, i])), k = isId(b.before) ? l.findIndex(x => x.id === b.before) : -1, at = k < 0 ? l.length : k, a = l[at - 1]?.position, z = l[at]?.position;
       let pos = a == null ? (z ?? 1) - 1 : z == null ? a + 1 : (a + z) / 2;
       if (a != null && z != null && !(pos > a && pos < z)) { await q.all('update deals d set position = x.n from (select * from unnest($1::uuid[]) with ordinality as x(id, n)) x where d.id = x.id', [l.map(x => x.id)]); pos = at + 0.5 }
-      await q.all('update deals set stage_at = case when stage_id = $2 then stage_at else now() end, stage_id = $2, position = $3, updated_at = now() where id = $1', [i, s.id, pos]);
+      await q.all('update deals set stage_at = case when stage_id = $2 then stage_at else now() end, stage_id = $2, position = $3, updated_at = now() where id = $1', [i, s.id, pos]); if (s.id !== d.stage_id) await dealCheck(q, i, { stage: s.id });
     }); return {};
   });
   app.post(B + '/:id/status', async r => {
     const c = await account(r), i = id((r.params as any).id), b = r.body as any, s = oneOf(b?.status, ['Open', 'Won', 'Lost'] as const, 'a status'); await tx(c.scope, async q => {
-      const d = await one(q, c, i); await q.all(`update deals set status = $2, lost_reason = $3, closed_at = case when $2 = 'Open' then null when status = $2 then closed_at else now() end, updated_at = now() where id = $1`, [i, s, s === 'Lost' ? maybe(b.reason, 'reason', 80) : null]);
+      const d = await one(q, c, i); if (s !== d.status) await dealCheck(q, i, { status: s }); await q.all(`update deals set status = $2, lost_reason = $3, closed_at = case when $2 = 'Open' then null when status = $2 then closed_at else now() end, updated_at = now() where id = $1`, [i, s, s === 'Lost' ? maybe(b.reason, 'reason', 80) : null]);
       if (s !== d.status) await audit(q, r, c.me, s === 'Won' ? 'Won a deal' : s === 'Lost' ? 'Lost a deal' : 'Reopened a deal', d.name, { agency: c.agency.id, account: c.account.id });
     }); return {};
   });
