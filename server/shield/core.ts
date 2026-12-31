@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { baseHost, config, urlFor } from '../config.ts';
 import { pool, tx, type Q } from '../db.ts';
 import { canMail, mail } from '../mail.ts';
-import { open } from '../crypto.ts';
+import { open, unsign } from '../crypto.ts';
 import { bossesOf, ownersOf } from '../agencies/guard.ts';
 import { lanes, load, type Lane } from './pool.ts';
 import { NO_EDGE, netOf, nets, setEdge, shared, tidyNet, wideOf, type Edge, type Nets } from './net.ts';
@@ -94,6 +94,8 @@ export const banned = (ip: string): Ban | null => { const b = S.bans.get(netOf(i
 const known = new Map<string, number>(), KEEP = 2 * 3600_000, fp = (s: string) => createHash('sha256').update(s).digest('base64url').slice(0, 22), COOKIE = /(?:^|;\s*)(?:__Host-)?nexus=([\w-]{20,})/;
 const pass = (r: FastifyRequest) => { const a = String(r.headers.authorization || ''); if (a.length > 12) return { id: 'k' + fp(a), cookie: '' }; const c = COOKIE.exec(String(r.headers.cookie || ''))?.[1]; return c ? { id: 's' + fp(c + '|' + r.headers.host), cookie: c } : null };
 const ONLY = /^\/(api\/(accounts|agency|platform|me)(\/|\?|$)|api\/v1\/|v1\/|scim\/v2\/|mcp(\?|$))/;
+/** A held message that somebody of the team lets through comes back in with a sign of ours. Only that sign counts: the header alone, or another signed text such as a puzzle, says nothing. */
+export const isBack = (r: FastifyRequest) => { const v = r.headers['x-shield-back']; if (!v) return false; try { const d = unsign(String(v)); return typeof d?.back === 'string' && d.back.length === 36 } catch { return false } };
 export const isKnown = (r: FastifyRequest) => !!(r as any).shieldLane?.known;
 
 /* What a request is */

@@ -73,9 +73,9 @@ export async function planCard(b: Buyer, back: string) { const s = await tx(SYS,
 /* ---- People who sign up by themselves ---- */
 DONE.signup = async (q, x, p) => { const s = await q.one('select * from sign_ups where id = $1 for update', [x.ref]); if (!s || s.status === 'Done') return; const b = await open(q, s); await DONE.plan!(q, { ...x, data: { ...b, plan: s.plan_id, unit: s.unit } } as Try, p) };
 AFTER.signup = x => ready(x.ref!);
-/** Whether this address already got free days from this seller. What comes after a plus sign is the same mailbox. The lock is for many tries at the same moment. */
+/** Whether this address already got free days from this seller. What comes after a plus sign is the same mailbox, and Gmail does not look at dots. The lock is for many tries at the same moment. */
 export async function hadTrial(q: Q, agency: string | null, mail: string) {
-  const same = (c: string) => `regexp_replace(lower(${c}), '\\+[^@]*@', '@')`; await q.all('select pg_advisory_xact_lock(hashtext($1))', [`trial:${agency}:${mail.replace(/\+[^@]*@/, '@')}`]);
+  const same = (c: string) => `trial_mail(${c})`; await q.all(`select pg_advisory_xact_lock(hashtext($1 || trial_mail($2)))`, [`trial:${agency}:`, mail]);
   return !!await q.one(`select 1 from sign_ups s join plans p on p.id = s.plan_id and p.trial > 0 where s.status = 'Done' and s.agency_id is not distinct from $1 and ${same(`s.data->>'email'`)} = ${same('$2::text')} limit 1`, [agency, mail]);
 }
 /** Makes the account, or the agency, that somebody has signed up for. */

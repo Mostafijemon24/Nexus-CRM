@@ -11,7 +11,7 @@ const un = (s: string) => draw.txt(s.replace(/</g, '&lt;')).replace(/&(\w{2,8});
 
 /** A small reader for HTML. It forgives what is not closed, and stops at 60 000 parts or 200 steps deep. */
 export function parse(h: string): El {
-  const root: El = { t: '#root', a: {}, k: [], up: null }; let at = root, deep = 0, n = 0, i = 0; h = h.slice(0, 4e6); const add = (s: string) => { if (s) at.k.push(s) };
+  const root: El = { t: '#root', a: {}, k: [], up: null }; let at = root, deep = 0, n = 0, i = 0; h = h.slice(0, 4e6); const low = h.replace(/[A-Z]/g, c => c.toLowerCase()); const add = (s: string) => { if (s) at.k.push(s) };
   while (i < h.length && n < 60_000) {
     const j = h.indexOf('<', i); if (j < 0) { add(h.slice(i)); break } if (j > i) add(h.slice(i, j)); if (h.startsWith('<!--', j)) { const e = h.indexOf('-->', j + 4); i = e < 0 ? h.length : e + 3; continue } if (h[j + 1] === '!' || h[j + 1] === '?') { const e = h.indexOf('>', j); i = e < 0 ? h.length : e + 1; continue }
     const m = /^<(\/?)([a-zA-Z][\w:-]*)/.exec(h.slice(j, j + 80)); if (!m) { add('<'); i = j + 1; continue } n++; let p = j + m[0].length; const t = m[2]!.toLowerCase(), a: Record<string, string> = {};
@@ -19,7 +19,7 @@ export function parse(h: string): El {
     for (;;) { while (p < h.length && /[\s/]/.test(h[p]!)) p++; if (p >= h.length || h[p] === '>') { p++; break } let q = p; while (q < h.length && !/[\s=>/]/.test(h[q]!)) q++; if (q === p) { p++; continue } const k = h.slice(p, q).toLowerCase(); p = q; while (/\s/.test(h[p] || '')) p++; let v = ''; if (h[p] === '=') { p++; while (/\s/.test(h[p] || '')) p++; const c = h[p]; if (c === '"' || c === "'") { const e = h.indexOf(c, p + 1); v = h.slice(p + 1, e < 0 ? h.length : e); p = e < 0 ? h.length : e + 1 } else { q = p; while (q < h.length && !/[\s>]/.test(h[q]!)) q++; v = h.slice(p, q); p = q } } if (!(k in a) && k.length < 60) a[k] = un(v) }
     const selfShut = h[p - 2] === '/'; i = p;
     if (m[1]) { let x: El | null = at, d = 0; while (x && x.t !== t) { x = x.up; d++ } if (x?.up) { at = x.up; deep -= d + 1 } continue }
-    if (RAW.has(t)) { const e = h.toLowerCase().indexOf('</' + t, i), s = h.slice(i, e < 0 ? h.length : e); if (e < 0) i = h.length; else { const g = h.indexOf('>', e); i = g < 0 ? h.length : g + 1 } at.k.push({ t, a, k: [s], up: at }); continue }
+    if (RAW.has(t)) { const e = low.indexOf('</' + t, i), s = h.slice(i, e < 0 ? h.length : e); if (e < 0) i = h.length; else { const g = h.indexOf('>', e); i = g < 0 ? h.length : g + 1 } at.k.push({ t, a, k: [s], up: at }); continue }
     const shut = SHUT[t]; if (shut) while (at.up && shut.includes(at.t)) { at = at.up; deep-- } if (at.t === 'p' && BLOCKS.test(t)) { at = at.up!; deep-- }
     const x: El = { t, a, k: [], up: at }; at.k.push(x); if (!VOID.has(t) && !(selfShut && (t.includes(':') || at.t === 'svg')) && deep < 200) { at = x; deep++ }
   }
@@ -30,7 +30,7 @@ const words = (x: El | string): string => typeof x === 'string' ? un(x) : /^(scr
 
 /* The part of CSS that says how something looks. Only what can become a setting of ours is kept. */
 const KEEP = /^(color|background|background-color|background-image|background-size|font|font-size|font-weight|font-style|text-align|text-transform|line-height|letter-spacing|padding|padding-(top|right|bottom|left)|margin|margin-(top|bottom|left|right)|border|border-(radius|top|bottom|left|right|color|width|style)|box-shadow|display|flex-direction|grid-template-columns|flex|flex-basis|width|max-width|min-height|gap|column-gap|visibility|opacity|text-decoration|font-family|align-items|justify-content|--[\w-]+)$/;
-const decls = (s: string): Css => { const o: Css = {}; for (const d of s.split(/;(?![^(]*\))/)) { const i = d.indexOf(':'); if (i < 1) continue; const k = d.slice(0, i).trim().toLowerCase(), v = d.slice(i + 1).replace(/!important/i, '').trim(); if (KEEP.test(k) && v && v.length < 600) o[k] = v } return o };
+const decls = (s: string): Css => { const o: Css = {}; for (const d of draw.cssCut(s, ';')) { const i = d.indexOf(':'); if (i < 1) continue; const k = d.slice(0, i).trim().toLowerCase(), v = d.slice(i + 1).replace(/!important/i, '').trim(); if (KEEP.test(k) && v && v.length < 600) o[k] = v } return o };
 function simple(s: string): Simple | null { const o: Simple = { t: '', id: '', c: [], a: [] }; s = s.replace(/::?(before|after|hover|focus|active|visited|focus-visible|focus-within|placeholder|marker|selection|target|disabled)\b.*$/i, '\u0000').replace(/:(root)\b/gi, 'html').replace(/:(link|any-link)\b/gi, ''); if (s.includes('\u0000') || /:/.test(s)) return null; for (const m of s.matchAll(/([a-z][\w-]*|\*)|#([\w-]+)|\.((?:[\w-]|\\.)+)|\[([\w-]+)(?:[~|^$*]?=["']?([^"'\]]*)["']?)?\]/gi)) { if (m[1]) o.t = m[1] === '*' ? '' : m[1].toLowerCase(); else if (m[2]) o.id = m[2]; else if (m[3]) o.c.push(m[3].replace(/\\/g, '')); else if (m[4]) o.a.push([m[4].toLowerCase(), m[5] ?? null]) } return o }
 /** Rules of a style sheet. Those for phones are kept apart, those for other things such as printing are left out. */
 export function rulesOf(css: string, out: Rule[] = []): Rule[] {
@@ -62,8 +62,8 @@ export function colour(v: string | undefined): string {
 }
 export type Read = { title: string; about: string; lang: string; th: any; sections: any[]; /** Addresses of the pictures, as they stand in the page. In the design they are called in:0, in:1 and so on. */ pics: string[]; left: string[] };
 /** The whole way, with a time limit: HTML to sections. sheets: style sheets that were loaded beside it. at: the address of the page, for its links. */
-export function read(h: string, o: { kind: 'page' | 'email'; sheets?: string[]; at?: string; /** Links to pages that come along. */ link?: (u: string) => string } = { kind: 'page' }): Read {
-  return within(() => take(h, o), 5000);
+export function read(h: string, o: { kind: 'page' | 'email'; sheets?: string[]; at?: string; /** Links to pages that come along. */ link?: (u: string) => string; /** How long it may take. */ ms?: number } = { kind: 'page' }): Read {
+  return within(() => take(h, o), Math.max(20, Math.min(5000, o.ms ?? 5000)));
 }
 function take(h: string, o: { kind: 'page' | 'email'; sheets?: string[]; at?: string; link?: (u: string) => string }): Read {
   const root = parse(h), left = new Set<string>(), pics: string[] = [], head = all(root, x => x.t === 'title')[0], meta = (n: string) => flat(all(root, x => x.t === 'meta' && (x.a.name || x.a.property || '').toLowerCase() === n)[0]?.a.content || ''), body = all(root, x => x.t === 'body')[0] || root; dress(root, [...(o.sheets || []), ...all(root, x => x.t === 'style').map(x => String(x.k[0] || ''))].reduce((r, s) => rulesOf(s, r), [] as Rule[])); let n = 0; const nid = () => 'i' + (++n).toString(36), mail = o.kind === 'email';
@@ -126,4 +126,4 @@ function take(h: string, o: { kind: 'page' | 'email'; sheets?: string[]; at?: st
   return { title: flat(head ? un(String(head.k[0] || '')) : '').slice(0, 200), about: meta('description').slice(0, 400), lang: /^[a-z]{2}/i.exec(all(root, x => x.t === 'html')[0]?.a.lang || '')?.[0].toLowerCase() || '', th: { ...(colour(c) ? { c: colour(c) } : {}), ...(colour(b.color) ? { ink: colour(b.color) } : {}), ...(bgOf(b) ? mail ? { bg: bgOf(b) } : { paper: bgOf(b) } : {}), ff: serif(b['font-family']), hf: serif(h1?.css?.['font-family'] || b['font-family']), r: Math.min(30, px(all(root, press)[0]?.css?.['border-radius'])) }, sections, pics, left: [...left] };
 }
 /** Style sheets that a page asks for. */
-export const sheetsOf = (h: string) => all(parse(h), x => x.t === 'link' && /stylesheet/i.test(x.a.rel || '') && !/print/i.test(x.a.media || '')).map(x => x.a.href || '').filter(Boolean).slice(0, 8);
+export const sheetsOf = (h: string) => within(() => all(parse(h), x => x.t === 'link' && /stylesheet/i.test(x.a.rel || '') && !/print/i.test(x.a.media || '')).map(x => x.a.href || '').filter(Boolean).slice(0, 8));

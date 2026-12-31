@@ -1,10 +1,10 @@
 // Answers, chats and reviews that look like advertising by a robot. They are put aside before a contact is made and before anything starts. One click sends them through again.
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { createHash } from 'node:crypto';
-import { sign, unsign } from '../crypto.ts';
+import { sign } from '../crypto.ts';
 import { tx } from '../db.ts';
 import { isId, limit, site } from '../http.ts';
-import { active, isKnown, Recent, S, tally } from './core.ts';
+import { active, isBack, isKnown, Recent, S, tally } from './core.ts';
 
 /** Programs that are only used to send advertising or to copy websites. */
 const SENDERS = /xrumer|gsa ser|scrapebox|semalt|zennoposter|python-requests|scrapy|libwww-perl|masscan|zgrab|nikto|sqlmap|dotbot|petalbot|bytespider|mj12bot/i;
@@ -31,7 +31,7 @@ async function whose(r: FastifyRequest, path: string) {
 }
 export function spam(app: FastifyInstance) {
   app.addHook('preHandler', async (r, p) => {
-    if (!active() || r.method !== 'POST' || isKnown(r) || !KINDS.some(([re]) => re.test(r.url.split('?')[0]!))) return; const back = r.headers['x-shield-back']; if (back) { try { if (unsign(String(back))?.b) return } catch {} }
+    if (!active() || r.method !== 'POST' || isKnown(r) || !KINDS.some(([re]) => re.test(r.url.split('?')[0]!))) return; if (isBack(r)) return;
     const b = r.body as any; if (!b || typeof b !== 'object' || Buffer.isBuffer(b)) return; const l = texts(b.answers || (b.text !== undefined ? { name: b.name, text: b.text, way: b.way } : b)), why = smell(l, String(r.headers['user-agent'] || '')); const path = r.url.split('?')[0]!; if (again(l)) why.push('The same text came many times'); if (!why.includes(NAMED) && await names(r, path, l)) why.unshift(NAMED); if (!why.length) return;
     const x = await whose(r, path); if (!x || !spamOn(x.agency)) return; await limit('spam:' + x.account, 300, 60);
     // Large files are not kept, only what was written.
@@ -46,7 +46,7 @@ export function spam(app: FastifyInstance) {
 /** Sends one through as if it had just come in: the contact is made and the automations start. */
 export async function bringBack(app: FastifyInstance, at: { agency: string; account: string }, i: string, who: string) {
   const scope = { scope: 'account', ...at } as const, x = await tx(scope, q => q.one(`update shield_spam set state = 'Working', done_at = now() where id = $1 and (state = 'Waiting' or (state = 'Working' and done_at < now() - interval '2 minutes')) returning *`, [i])); if (!x) return null; const q0 = x.request;
-  const h: Record<string, string> = { host: q0.host, origin: `https://${q0.host}`, 'x-nexus': '1', 'content-type': q0.type, 'user-agent': q0.agent, 'accept-language': q0.lang || 'en', 'x-shield-back': sign({ b: i }, 60_000), ...(q0.visitor ? { 'x-visitor': q0.visitor } : {}) };
+  const h: Record<string, string> = { host: q0.host, origin: `https://${q0.host}`, 'x-nexus': '1', 'content-type': q0.type, 'user-agent': q0.agent, 'accept-language': q0.lang || 'en', 'x-shield-back': sign({ back: i }, 60_000), ...(q0.visitor ? { 'x-visitor': q0.visitor } : {}) };
   let r; try { r = await app.inject({ method: 'POST', url: q0.url, headers: h, payload: q0.body, remoteAddress: x.ip || '127.0.0.1' }) } catch { r = null } const ok = !!r && r.statusCode < 400;
   await tx(scope, q => q.all(`update shield_spam set state = $2, done_by = $3 where id = $1`, [i, ok ? 'Brought back' : 'Waiting', who])); let error = ''; if (!ok) try { error = r!.json().error } catch {} return { ok, error };
 }

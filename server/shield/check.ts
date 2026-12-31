@@ -8,7 +8,7 @@ import { Fail, site } from '../http.ts';
 import { out } from '../out.ts';
 import { notice } from '../pages.ts';
 import { langOf, t } from '../words.ts';
-import { active, isKnown, refused, S, sends, solves, tally, under, type Captcha, type Mode } from './core.ts';
+import { active, isBack, isKnown, refused, S, sends, solves, tally, under, type Captcha, type Mode } from './core.ts';
 import { netOf } from './net.ts';
 
 /** Turnstile: cloudflare-docs, turnstile/get-started. hCaptcha: github.com/hCaptcha/hcaptcha-wordpress-plugin (Main.php, API.php). reCAPTCHA v2: github.com/google/recaptcha (ReCaptcha.php, examples). */
@@ -20,9 +20,11 @@ export const CAPTCHAS = {
 
 /** What the check protects. The first match counts. */
 const GUARDED: [RegExp, string][] = [
-  [/^\/api\/auth\/(login|forgot|signup)$/, 'login'], [/^\/api\/public\/join$/, 'login'], [/^\/partner\/([^/]+\/)?(login|join)$/, 'login'], [/^\/api\/public\/portal\/[^/]+\/(login|code|link|password)$/, 'login'],
+  [/^\/api\/auth\/(login|forgot|signup)$/, 'login'], [/^\/api\/public\/(join|my\/[^/]+)$/, 'login'], [/^\/unlock\/(form\/)?[^/]+$/, 'login'], [/^\/partner\/([^/]+\/)?(login|join)$/, 'login'], [/^\/api\/public\/portal\/[^/]+\/(login|code|link|password)$/, 'login'],
   [/^\/api\/public\/(form\/[^/]+|page\/[^/]+\/\d+\/[^/]+)$/, 'form'], [/^\/api\/public\/chat\/[^/]+$/, 'chat'], [/^\/api\/public\/(book\/[^/]+|event\/[^/]+\/(book|wait)|menu\/[^/]+\/table|rent\/[^/]+|webinar\/[^/]+\/join)$/, 'booking'],
-  [/^\/api\/public\/(shop\/[^/]+\/checkout|menu\/[^/]+\/order|pay\/[^/]+|order\/[^/]+\/\d+\/[^/]+)$/, 'shop'], [/^\/(r\/[^/]+|vr\/[^/]+|api\/public\/shop\/[^/]+\/review\/[^/]+)$/, 'review'], [/^\/api\/public\/portal\/(lessons\/[^/]+\/comments|groups\/[^/]+\/posts(\/[^/]+\/comments)?)$/, 'comment'], [/^\/api\/public\/help\/[^/]+\/ask$/, 'form'], [/^\/(about|privacy\/[^/]+)$/, 'form'],
+  [/^\/api\/public\/(shop\/[^/]+\/checkout|menu\/[^/]+\/order|pay\/[^/]+|order\/[^/]+\/\d+\/[^/]+)$/, 'shop'], [/^\/(r\/[^/]+|vr\/[^/]+|api\/public\/shop\/[^/]+\/review\/[^/]+)$/, 'review'], [/^\/api\/public\/portal\/(lessons\/[^/]+\/comments|groups\/[^/]+\/posts(\/[^/]+\/comments)?)$/, 'comment'], [/^\/api\/public\/(help\/[^/]+\/ask|check-in\/[^/]+|sign\/[^/]+|form\/[^/]+\/code)$/, 'form'], [/^\/api\/public\/(waiting|once|poll|meet)\/[^/]+$/, 'booking'],
+  // Asked for again and again while somebody fills in a page. A person only waits when a code is tried or an email goes out.
+  [/^\/api\/public\/(form\/[^/]+\/part|(shop|event|pay|menu)\/[^/]+\/quote)$/, 'light'], [/^\/(about|privacy\/[^/]+)$/, 'form'],
 ];
 const path = (r: FastifyRequest) => r.url.split('?')[0]!;
 export const guarded = (method: string, p: string) => method === 'POST' ? GUARDED.find(([re]) => re.test(p))?.[1] || '' : '';
@@ -34,7 +36,7 @@ export const captchaOf = (agency: string): Captcha | undefined => S.captchas.get
 /* A form can have a rule of its own. Kept for a moment so that a flood does not ask the database each time. */
 const rules = new Map<string, { m: Mode | ''; to: number }>();
 async function formRule(r: FastifyRequest): Promise<Mode | ''> {
-  const m = /^\/api\/public\/form\/([a-z0-9-]{1,81})$/i.exec(path(r)), a = agencyOf(r); if (!m || !a) return ''; const k = a + m[1]!.toLowerCase(), had = rules.get(k); if (had && had.to > Date.now()) return had.m;
+  const m = /^\/api\/public\/form\/([a-z0-9-]{1,81})(\/(part|code))?$/i.exec(path(r)), a = agencyOf(r); if (!m || !a) return ''; const k = a + m[1]!.toLowerCase(), had = rules.get(k); if (had && had.to > Date.now()) return had.m;
   const x = await tx({ scope: 'agency', agency: a }, q => q.one(`select live->'after'->>'guard' as g from forms where slug = $1 and deleted_at is null`, [m[1]!.toLowerCase()])); if (rules.size > 5000) rules.clear(); const g = ['off', 'suspicious', 'always'].includes(x?.g) ? x!.g as Mode : ''; rules.set(k, { m: g, to: Date.now() + 20_000 }); return g;
 }
 export const forgetRules = () => rules.clear();
@@ -86,8 +88,8 @@ async function gate(r: FastifyRequest, p: FastifyReply) {
 export function checks(app: FastifyInstance) {
   app.addHook('onRequest', async (r, p) => { if (!active()) return; if (under(agencyOf(r)) || S.attack.size && !(r as any).site) { if (!(r as any).site && !NOGATE.test(path(r))) await site(r).catch(() => {}); if (under(agencyOf(r)) && await gate(r, p)) return p } });
   app.addHook('preValidation', async r => {
-    if (!active() || r.headers['x-shield-back']) return; const kind = guarded(r.method, path(r)); if (!kind || isKnown(r) && kind !== 'login') return; if (!(r as any).site) await site(r).catch(() => {}); const a = agencyOf(r), mode = await formRule(r) || modeOf(a), hot = under(a), points = odd(r); sends.add(netOf(r.ip));
-    if (mode === 'off' && !hot) return; if (!hot && mode === 'suspicious' && points < 2) return;
+    if (!active() || isBack(r)) return; const kind = guarded(r.method, path(r)); if (!kind || isKnown(r) && kind !== 'login') return; if (!(r as any).site) await site(r).catch(() => {}); const a = agencyOf(r), mode = await formRule(r) || modeOf(a), hot = under(a), points = odd(r); sends.add(netOf(r.ip));
+    if (mode === 'off' && !hot) return; const b = r.body as any, light = kind === 'light' && !(path(r).endsWith('/part') ? b?.mail : b?.code || b?.gift); if (!hot && (mode === 'suspicious' || light) && points < 2) return;
     const need = r.headers['x-shield-trap'] === '1' || (r.body as any)?.contact_url ? BITS.most : hot ? BITS.attack : points >= 2 ? BITS.odd : BITS.easy, given = r.headers['x-shield'] || (r.body as any)?._shield;
     const s = await solved(r, given); if (s.ok && (captchaOf(a) || s.bits >= need - 2)) { (r as any).shieldOk = s.bits; tally(a, 'solved'); return } tally(a, 'check', r.ip); throw new Puzzle(r, need);
   });

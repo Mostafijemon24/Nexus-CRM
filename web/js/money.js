@@ -5,7 +5,7 @@ const ccy=()=>ST.acc?.currency||'USD',amt=(n,c)=>`<span class="num nowrap" data-
 const minp=(n,c)=>n==null||n===''?'':String(mout(n,c||ccy()));
 /** Reads a typed amount, or says at the right field that it is not one. */
 const oneAmt=(v,c,f)=>{const n=mread(v,c||ccy());if(n===null)throw new ApiError('Enter an amount',400,f);return n};
-const EVERY=[['week','week'],['month','month'],['year','year']],everyT=(n,k)=>n>1?`<span>every ${n} ${k}s</span>`:`<span>every ${k}</span>`;
+const EVERY=[['week','week'],['month','month'],['year','year']],everyT=(n,k)=>n>1?`<span>every ${esc(n)} ${esc(k)}s</span>`:`<span>every ${esc(k)}</span>`;
 const MU=(p='')=>A('/money'+p);
 /* Lists with a search box, a filter and pages. What somebody typed is kept while they look at other screens. */
 const pq=()=>ST.q['m:'+ST.route]??={q:'',page:1,st:''},psearch=ph=>`<input class="in" type="search" id="mq" data-in="mq" placeholder="${esc(ph)}" aria-label="${esc(ph)}" value="${esc(pq().q)}">`;

@@ -3,10 +3,10 @@ import type { FastifyInstance } from 'fastify';
 import { at } from '../crud.ts';
 import { tx } from '../db.ts';
 import { audit, fail, id, limit, oneOf, text } from '../http.ts';
-import { maker } from '../routes/designs.ts';
+import { maker, oddId } from '../routes/designs.ts';
 
 /** Only the shape is looked at here. What is in it is checked each time it is drawn, like everything else in a design. */
-const partOf = (v: any, sort: string) => { if (!v || typeof v !== 'object' || Array.isArray(v) || (sort === 'section' ? !Array.isArray(v.cols) : typeof v.t !== 'string')) return fail(400, 'This request is not complete'); if (JSON.stringify(v).length > 1e6) return fail(400, 'This is too large to save. Put fewer pictures in it.'); const { g, gx, ...rest } = v; if (JSON.stringify(rest).includes('"g":"')) fail(400, 'A part that is used on many pages cannot stand inside another one'); return rest };
+const partOf = (v: any, sort: string) => { if (!v || typeof v !== 'object' || Array.isArray(v) || (sort === 'section' ? !Array.isArray(v.cols) : typeof v.t !== 'string') || oddId(v)) return fail(400, 'This request is not complete'); if (JSON.stringify(v).length > 1e6) return fail(400, 'This is too large to save. Put fewer pictures in it.'); const { g, gx, ...rest } = v; if (JSON.stringify(rest).includes('"g":"')) fail(400, 'A part that is used on many pages cannot stand inside another one'); return rest };
 /** Writes the shared part into a design, no longer shared. */
 const settle = (x: any, i: string, now: any): any => Array.isArray(x) ? x.map(y => settle(y, i, now)) : x && typeof x === 'object' ? x.g === i ? { ...(x.gx ? x : now), id: x.id, g: undefined, gx: undefined } : Object.fromEntries(Object.entries(x).map(([k, v]) => [k, settle(v, i, now)])) : x;
 /** Where a part is used, by name. */
