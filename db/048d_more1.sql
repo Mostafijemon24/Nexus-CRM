@@ -23,7 +23,7 @@ select agency_table('mz_rate_set'), agency_table('mz_rates', true);
 create function mz_dec(c text) returns int language sql immutable as $$ select case when c in ('BIF','CLP','DJF','GNF','ISK','JPY','KMF','KRW','MGA','PYG','RWF','UGX','VND','VUV','XAF','XOF','XPF') then 0 when c in ('BHD','JOD','KWD','OMR','TND') then 3 else 2 end $$;
 /* The rate of a day: of that day, else the newest one before it, else the first one after it. Straight, turned round, or through a third currency. */
 create function mz_rate(ag uuid, f text, t text, d date) returns table (rate numeric, day date, source text) language sql stable as $$
-  with r as (select distinct on (base, quote) base, quote, x.rate, x.day, x.source from mz_rates x where agency_id = ag and (x.quote in (f, t) or x.base in (f, t)) order by base, quote, x.day > d, case when x.day > d then x.day - d else d - x.day end)
+  with r as (select distinct on (base, quote) base, quote, x.rate, x.day, x.source from mz_rates x where agency_id = ag and x.quote in (f, t) order by base, quote, x.day > d, case when x.day > d then x.day - d else d - x.day end)
   select 1::numeric, d, 'Same' where f = t
   union all (select y.rate, y.day, y.source from (
     select 1 as o, r.rate, r.day, r.source from r where base = f and quote = t union all select 1, 1 / r.rate, r.day, r.source from r where base = t and quote = f
@@ -33,6 +33,10 @@ create function mz_in(n numeric, f text, t text, d date) returns numeric languag
 /* A deal agreed in another currency keeps what was agreed; value stays in the currency of the account. */
 alter table deals add column own_value numeric(16, 3) check (own_value >= 0), add column own_currency text check (own_currency ~ '^[A-Z]{3}$'), add column own_rate numeric check (own_rate > 0), add column own_day date;
 alter table deals add constraint deals_own check ((own_currency is null) = (own_value is null) and (own_currency is null) = (own_rate is null) and (own_currency is null) = (own_day is null));
+/* Who writes a new value in the currency of the account (an automation, an import, another program) replaces what was agreed in the other one. */
+create function mz_deal() returns trigger language plpgsql as $$ begin
+  if new.own_currency is not null and new.value is distinct from old.value and (new.own_value, new.own_currency, new.own_rate, new.own_day) is not distinct from (old.own_value, old.own_currency, old.own_rate, old.own_day) then new.own_value := null; new.own_currency := null; new.own_rate := null; new.own_day := null; end if; return new; end $$;
+create trigger mz_deal before update of value on deals for each row execute function mz_deal();
 
 /* How often each link of a page was pressed. Only sums, nothing about people. */
 create table mz_links (

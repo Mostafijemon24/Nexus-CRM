@@ -4,6 +4,7 @@ import { tx, type Q } from '../db.ts';
 import { account, audit, fail, id, isId, maybe, oneOf, text, own } from '../http.ts';
 import { csvCell } from '../csv.ts';
 import { t } from '../words.ts';
+import { dealValue, fx, reach } from '../more1/rates.ts';
 import { gate } from '../selling/gate.ts';
 import { dealCheck } from '../people/clean.ts';
 
@@ -12,7 +13,7 @@ const P = '/api/accounts/:acc/pipelines', B = '/api/accounts/:acc/deals';
 export const PEOPLE = 'select distinct u.id, u.name from users u join memberships m on m.user_id = u.id order by u.name';
 /** The first parameter is the person who may only see their own, or null. */
 const MINE = '($1::uuid is null or d.owner_id = $1)', mine = (c: Acc) => c.onlyMine ? c.me.id : null;
-const SHOW = `d.id, d.name, d.value::float8 as value, d.status, d.lost_reason, d.source, d.owner_id, d.pipeline_id, d.stage_id, d.contact_id, to_char(d.close_on, 'YYYY-MM-DD') as close_on, d.stage_at, d.closed_at, d.created_at, u.name as owner, k.name as contact`;
+const SHOW = `d.id, d.name, d.value::float8 as value, d.own_value::float8 as own_value, d.own_currency, d.own_rate::float8 as own_rate, d.own_day::text as own_day, d.status, d.lost_reason, d.source, d.owner_id, d.pipeline_id, d.stage_id, d.contact_id, to_char(d.close_on, 'YYYY-MM-DD') as close_on, d.stage_at, d.closed_at, d.created_at, u.name as owner, k.name as contact`;
 const FROM = 'from deals d left join users u on u.id = d.owner_id left join contacts k on k.id = d.contact_id';
 export const date = (v: unknown, name: string) => { const s = maybe(v, name, 10); if (!s) return null; const d = new Date(s + 'T00:00:00Z'); return /^[12]\d{3}-\d\d-\d\d$/.test(s) && !isNaN(+d) && d.toISOString().slice(0, 10) === s ? s : fail(400, 'Enter a full date', name) };
 /** A contact that this person may see, or null. */
@@ -63,7 +64,7 @@ export default async function (app: FastifyInstance) {
   const pick = (l: any[], r: any) => l.find(p => p.id === r.query.pipeline) || l[0];
   app.get(B, async r => {
     const c = await account(r), z = r.query as any; return await tx(c.scope, async q => {
-      const l = await ready(q, c), all = z.pipeline === 'all', p = pick(l, r), f = filter(r, c, all ? null : p.id), base = { pipelines: l, pipeline: all ? null : p.id, people: await q.all(PEOPLE) };
+      const l = await ready(q, c), all = z.pipeline === 'all', p = pick(l, r), f = filter(r, c, all ? null : p.id), base = { pipelines: l, pipeline: all ? null : p.id, people: await q.all(PEOPLE), fxc: await fx(q, c.agency.id, c.account.profile?.currency || 'USD', z.cur) };
       if (z.view !== 'list') {
         f.add('d.status = ?', 'Open'); const sums = await q.all(`select d.stage_id as id, count(*)::int as n, sum(d.value)::float8 as value ${FROM} where ${f.w()} group by 1`, f.v);
         // The first 100 of each stage. The list shows the rest.
@@ -74,13 +75,13 @@ export default async function (app: FastifyInstance) {
     });
   });
   app.get(B + '/export', async (r, reply) => {
-    const c = await account(r, 'admin'), rows = await tx(c.scope, async q => { const x = await q.all(`select d.name, k.name as contact, k.email, k.phone, d.value::float8 as value, p.name as pipeline, s.name as stage, d.status, d.lost_reason, d.source, u.name as owner, to_char(d.close_on, 'YYYY-MM-DD') as close_on, to_char(d.created_at, 'YYYY-MM-DD') as created, to_char(d.closed_at, 'YYYY-MM-DD') as closed, d.note ${FROM} join stages s on s.id = d.stage_id join pipelines p on p.id = d.pipeline_id order by d.created_at limit 200000`); await audit(q, r, c.me, 'Exported deals', String(x.length), { agency: c.agency.id, account: c.account.id }); return x });
-    return reply.type('text/csv; charset=utf-8').header('content-disposition', 'attachment; filename="deals.csv"').send('\uFEFF' + [['Deal', 'Contact', 'Email', 'Phone', 'Value', 'Pipeline', 'Stage', 'Status', 'Lost because', 'Source', 'Owner', 'Expected', 'Added', 'Closed', 'Note'], ...rows.map(x => Object.values(x))].map(x => x.map(csvCell).join(',')).join('\r\n'));
+    const c = await account(r, 'admin'), rows = await tx(c.scope, async q => { const x = await q.all(`select d.name, k.name as contact, k.email, k.phone, d.value::float8 as value, coalesce(d.own_value, d.value)::float8 as agreed, coalesce(d.own_currency, $1) as agreed_in, d.own_rate::float8 as rate, d.own_day::text as rate_day, p.name as pipeline, s.name as stage, d.status, d.lost_reason, d.source, u.name as owner, to_char(d.close_on, 'YYYY-MM-DD') as close_on, to_char(d.created_at, 'YYYY-MM-DD') as created, to_char(d.closed_at, 'YYYY-MM-DD') as closed, d.note ${FROM} join stages s on s.id = d.stage_id join pipelines p on p.id = d.pipeline_id order by d.created_at limit 200000`, [c.account.profile?.currency || 'USD']); await audit(q, r, c.me, 'Exported deals', String(x.length), { agency: c.agency.id, account: c.account.id }); return x });
+    return reply.type('text/csv; charset=utf-8').header('content-disposition', 'attachment; filename="deals.csv"').send('\uFEFF' + [['Deal', 'Contact', 'Email', 'Phone', `Value (${c.account.profile?.currency || 'USD'})`, 'Agreed value', 'Agreed in', 'Exchange rate', 'Day of the rate', 'Pipeline', 'Stage', 'Status', 'Lost because', 'Source', 'Owner', 'Expected', 'Added', 'Closed', 'Note'], ...rows.map(x => Object.values(x))].map(x => x.map(csvCell).join(',')).join('\r\n'));
   });
   app.get('/api/accounts/:acc/forecast', async r => {
     const c = await account(r), m = mine(c), z = c.account.timezone; return await tx(c.scope, async q => {
       const l = await ready(q, c), p = pick(l, r), v = [m, p.id], w = `where ${MINE} and d.pipeline_id = $2`, soft = 'd.value * s.chance / 100', S = 'from deals d join stages s on s.id = d.stage_id left join users u on u.id = d.owner_id';
-      return { pipelines: l, pipeline: p.id,
+      return { pipelines: l, pipeline: p.id, fxc: await fx(q, c.agency.id, c.account.profile?.currency || 'USD', (r.query as any).cur),
         ...await q.one(`select count(*) filter (where status = 'Open')::int as open, coalesce(sum(value) filter (where status = 'Open'), 0)::float8 as total, coalesce(sum(${soft}) filter (where status = 'Open'), 0)::float8 as likely, count(*) filter (where status = 'Won' and closed_at > now() - interval '90 days')::int as won, count(*) filter (where status = 'Lost' and closed_at > now() - interval '90 days')::int as lost, coalesce(sum(value) filter (where status = 'Won' and (closed_at at time zone $3) >= date_trunc('month', now() at time zone $3)), 0)::float8 as month ${S} ${w}`, [...v, z]),
         months: await q.all(`select to_char(d.close_on, 'YYYY-MM') as month, count(*)::int as n, sum(d.value)::float8 as value, sum(${soft})::float8 as likely ${S} ${w} and status = 'Open' group by 1 order by 1 nulls last limit 14`, v),
         stages: await q.all(`select s.id, s.name, s.chance, count(d.id)::int as n, coalesce(sum(d.value), 0)::float8 as value from stages s left join deals d on d.stage_id = s.id and d.status = 'Open' and ${MINE} where s.pipeline_id = $2 group by s.id order by s.position`, v),
@@ -90,19 +91,19 @@ export default async function (app: FastifyInstance) {
   });
 
   const one = async (q: Q, c: Acc, i: string) => await q.one(`select ${SHOW}, d.note, d.position ${FROM} where ${MINE} and d.id = $2`, [mine(c), i]) || fail(404, 'Not found');
-  const read = async (q: Q, c: Acc, b: any) => {
+  const read = async (q: Q, c: Acc, b: any, old?: any) => {
     const n = Number(String(b?.value ?? '').replace(/[\s,]/g, '') || 0); if (!isFinite(n) || n < 0 || n >= 1e12) fail(400, 'Enter an amount', 'value');
     const s = await q.one('select id, pipeline_id from stages where id = $1', [isId(b?.stage_id) ? b.stage_id : null]) || fail(400, 'Choose a stage', 'stage_id'), k = await contactOf(q, c, b.contact_id);
-    return { name: text(b.name, 'a name for this deal', 160, 1, 'name'), value: Math.round(n * 100) / 100, stage: s.id as string, pipeline: s.pipeline_id as string, contact: k?.id || null, source: maybe(b.source, 'source', 80), note: maybe(b.note, 'note', 5000), close: date(b.close_on, 'close_on'), owner: await personOf(q, c, b.owner_id, 'owner_id') };
+    const w = await dealValue(q, c.agency.id, c.account.profile?.currency || 'USD', Math.round(n * 100) / 100, b.currency, old); return { name: text(b.name, 'a name for this deal', 160, 1, 'name'), value: w.value, own: w.own, stage: s.id as string, pipeline: s.pipeline_id as string, contact: k?.id || null, source: maybe(b.source, 'source', 80), note: maybe(b.note, 'note', 5000), close: date(b.close_on, 'close_on'), owner: await personOf(q, c, b.owner_id, 'owner_id') };
   };
   const TOP = '(select coalesce(min(position), 0) - 1 from deals where stage_id = $1)';
-  app.get(B + '/:id', async r => { const c = await account(r); return await tx(c.scope, async q => { const d = await one(q, c, id((r.params as any).id)); return { ...d, pipelines: await pipelines(q), people: await q.all(PEOPLE), tasks: await q.all(`select id, title, to_char(due_on, 'YYYY-MM-DD') as due_on, done_at from tasks where deal_id = $1 and ($2::uuid is null or assignee_id = $2 or created_by = $2) order by done_at nulls first, due_on nulls last limit 50`, [d.id, mine(c)]) } }) });
-  app.post(B, async r => { const c = await account(r); return await tx(c.scope, async q => { const d = await read(q, c, r.body), pos = (await q.one(`select ${TOP} p`, [d.stage])).p; const x = await q.one('insert into deals (agency_id, account_id, pipeline_id, stage_id, contact_id, name, value, source, note, owner_id, close_on, position) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) returning id', [c.agency.id, c.account.id, d.pipeline, d.stage, d.contact, d.name, d.value, d.source, d.note, d.owner, d.close, pos]); await dealCheck(q, x!.id, { stage: d.stage }); return x }) });
+  app.get(B + '/:id', async r => { const c = await account(r); return await tx(c.scope, async q => { const d = await one(q, c, id((r.params as any).id)); return { ...d, pipelines: await pipelines(q), people: await q.all(PEOPLE), tasks: await q.all(`select id, title, to_char(due_on, 'YYYY-MM-DD') as due_on, done_at from tasks where deal_id = $1 and ($2::uuid is null or assignee_id = $2 or created_by = $2) order by done_at nulls first, due_on nulls last limit 50`, [d.id, mine(c)]), currencies: [c.account.profile?.currency || 'USD', ...await reach(q, c.agency.id, c.account.profile?.currency || 'USD')] } }) });
+  app.post(B, async r => { const c = await account(r); return await tx(c.scope, async q => { const d = await read(q, c, r.body), pos = (await q.one(`select ${TOP} p`, [d.stage])).p; const x = await q.one('insert into deals (agency_id, account_id, pipeline_id, stage_id, contact_id, name, value, source, note, owner_id, close_on, position, own_value, own_currency, own_rate, own_day) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) returning id', [c.agency.id, c.account.id, d.pipeline, d.stage, d.contact, d.name, d.value, d.source, d.note, d.owner, d.close, pos, ...d.own]); await dealCheck(q, x!.id, { stage: d.stage }); return x }) });
   app.put(B + '/:id', async r => {
     const c = await account(r), i = id((r.params as any).id), b = r.body as any; await tx(c.scope, async q => {
-      const o = await one(q, c, i); if (c.onlyMine && b?.contact_id === o.contact_id) b.contact_id = null; const d = await read(q, c, b), same = d.stage === o.stage_id; // they may keep a contact they cannot open
+      const o = await one(q, c, i); if (c.onlyMine && b?.contact_id === o.contact_id) b.contact_id = null; const d = await read(q, c, b, o), same = d.stage === o.stage_id; // they may keep a contact they cannot open
       if (o.status === 'Won' && d.value > o.value) await gate(q, { agency: c.agency.id, account: c.account.id }, { kind: 'Deal', ref: i, size: d.value, about: d.name, contact: d.contact, user: c.me.id, opts: { do: 'save' } });
-      await q.all('update deals set name = $2, value = $3, stage_id = $4, pipeline_id = $5, contact_id = $6, source = $7, note = $8, owner_id = $9, close_on = $10, position = $11, stage_at = case when $12 then stage_at else now() end, updated_at = now() where id = $1', [i, d.name, d.value, d.stage, d.pipeline, d.contact || (c.onlyMine ? o.contact_id : null), d.source, d.note, d.owner, d.close, same ? o.position : (await q.one(`select ${TOP} p`, [d.stage])).p, same]); if (!same) await dealCheck(q, i, { stage: d.stage });
+      await q.all('update deals set name = $2, value = $3, stage_id = $4, pipeline_id = $5, contact_id = $6, source = $7, note = $8, owner_id = $9, close_on = $10, position = $11, stage_at = case when $12 then stage_at else now() end, own_value = $13, own_currency = $14, own_rate = $15, own_day = $16, updated_at = now() where id = $1', [i, d.name, d.value, d.stage, d.pipeline, d.contact || (c.onlyMine ? o.contact_id : null), d.source, d.note, d.owner, d.close, same ? o.position : (await q.one(`select ${TOP} p`, [d.stage])).p, same, ...d.own]); if (!same) await dealCheck(q, i, { stage: d.stage });
     }); return {};
   });
   /** Dropped on the board: into this stage, in front of that deal, or at the end. */
