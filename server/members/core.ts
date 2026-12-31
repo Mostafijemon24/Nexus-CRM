@@ -8,6 +8,7 @@ import { homeOf, type At, type Home } from '../fill.ts';
 import { deliver } from '../flows.ts';
 import { email, fail, hostOf, isId, limit, maybe } from '../http.ts';
 import { active, placeOf } from '../routes/public.ts';
+import { attempt, bad, good } from '../shield/login.ts';
 import { personFor } from '../talk.ts';
 import { langOf, t } from '../words.ts';
 import { looksLikePhone, phoneLogin } from '../bits/login.ts';
@@ -114,9 +115,9 @@ export async function codeLogin(r: FastifyRequest, p: FastifyReply, s: Spot, b: 
 export const linkOpen = (s: Spot, key: string) => tx(s.scope, async q => !!await q.one('select 1 from member_codes where link_hash = $1 and phone is null and used_at is null and known and expires_at > now()', [sha(key)]));
 export async function linkLogin(r: FastifyRequest, p: FastifyReply, s: Spot, key: string) { await limit('portal-code:' + r.ip, 40, 15); const x = await tx(s.scope, q => q.one('select id from member_codes where link_hash = $1 and phone is null', [sha(key)])); if (!x) return fail(400, 'This link was used or is too old. Ask for a new one.'); return await finish(r, p, s, x.id) }
 export async function passLogin(r: FastifyRequest, p: FastifyReply, s: Spot, b: any) {
-  const mail = email(b?.email), pw = String(b?.password || '').slice(0, 200); await limit('portal-pw:' + r.ip, 40, 15); await limit(`portal-pw:${s.at.account}:${mail}:${r.ip}`, 8, 15); await limit(`portal-pw:${s.at.account}:${mail}`, 60, 60);
+  const mail = email(b?.email), pw = String(b?.password || '').slice(0, 200); const go = await attempt(r, mail, 'portal:' + s.at.account);
   const x = await tx(s.scope, async q => { const k = (await confOf(q)).portal.login === 'both' ? await byMail(q, mail) : null; return k?.member && k.status !== 'Blocked' ? { id: k.id as string, hash: (await q.one('select hash from member_passwords where member_id = $1', [k.member]))?.hash as string | undefined } : null });
-  const ok = await checkPassword(pw, x?.hash || dummyHash); if (!ok || !x?.hash) return fail(400, 'The email or the password is not right', 'password'); await tx(s.scope, q => enter(r, p, s, x.id, q)); return { url: s.base };
+  const ok = await checkPassword(pw, x?.hash || dummyHash); if (!ok || !x?.hash) { await bad(go); return fail(400, 'The email or the password is not right', 'password') } await tx(s.scope, q => enter(r, p, s, x.id, q)); await good(go, p); return { url: s.base };
 }
 export async function leave(r: FastifyRequest, p: FastifyReply) { const m = await memberOf(r); if (m) await tx(m.scope, q => q.all('delete from member_sessions where token_hash = $1', [m.session])); setCookie(p, '') }
 export const invite = async (q: Q, at: At, contact: string, why = '') => {

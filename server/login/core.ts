@@ -1,4 +1,5 @@
 // Around the login: which browser somebody knows, limits that an attacker cannot use against the real person, and news about a login.
+import { attempt } from '../shield/login.ts';
 import { randomBytes } from 'node:crypto';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { config, urlFor } from '../config.ts';
@@ -18,10 +19,7 @@ const netOf = async (q: Q, ip: string) => Buffer.from((await q.one(`select host(
 const knows = async (q: Q, r: FastifyRequest, who: { mail: string } | { id: string }) => { const m = markOf(r); if (!/^[\w-]{43}$/.test(m)) return null; const u = 'id' in who ? who : await q.one('select id from users where email = $1', [who.mail]); return u && await q.one(`select 1 from lg_seen where user_id = $1 and kind = 'device' and key = $2`, [u.id, keyOf(m, u.id)]) ? keyOf(m, u.id).toString('hex').slice(0, 32) : null };
 
 /** Counts one try at a password. A browser that this person used before has its own count, so that nobody can lock them out by guessing from elsewhere. */
-export async function tries(r: FastifyRequest, address: string) {
-  const own = await tx(AUTH, q => knows(q, r, { mail: address })); if (own) return await limit('login-own:' + own, 10, 15);
-  await limit('login-ip:' + r.ip, 40, 15); await limit(`login:${address}:${r.ip}`, 8, 15); await limit('login-all:' + address, 60, 60);
-}
+export async function tries(r: FastifyRequest, address: string) { await limit('login-ip:' + r.ip, 40, 15); await attempt(r, address) }
 /** The same for the code of the second step, and for asking for a new password. */
 export async function codeTries(r: FastifyRequest, user: string) { const own = await tx(AUTH, q => knows(q, r, { id: user })); await limit(own ? 'totp-own:' + own : 'totp:' + user, 8, 15) }
 export async function askTries(r: FastifyRequest, address: string) { const own = await tx(AUTH, q => knows(q, r, { mail: address })); if (own) return await limit('forgot-own:' + own, 4, 60); await limit('forgot:' + r.ip, 10, 60); await limit('forgot:' + address, 4, 60) }

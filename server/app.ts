@@ -10,6 +10,7 @@ import { seen } from './law/hipaa.ts';
 import { sayAll } from './login/core.ts';
 import { danger } from './login/proof.ts';
 import login from './login/routes.ts';
+import { notice } from './pages.ts';
 import { agencyHost, Fail, findSite, hostOf, site } from './http.ts';
 import auth from './routes/auth.ts';
 import people from './routes/people.ts';
@@ -31,9 +32,13 @@ import chat from './routes/chat.ts';
 import money from './routes/money.ts';
 import billing from './routes/billing.ts';
 import pay from './routes/pay.ts';
-import open, { clientSite, isOpen, OPEN } from './routes/public.ts';
+import open, { clientSite, html, isOpen, OPEN } from './routes/public.ts';
 import connections from './routes/connections.ts';
 import './mods/index.ts';
+import { clear } from './shield/net.ts';
+import { shieldFirst } from './shield/core.ts';
+import { checks } from './shield/check.ts';
+import { spam } from './shield/spam.ts';
 import { EARLY, FRAMES, HOSTS, ROUTES } from './registry.ts';
 
 const WEB = fileURLToPath(new URL('../web/', import.meta.url));
@@ -44,11 +49,11 @@ const CSP = `default-src 'none'; script-src 'self' https://cdn.jsdelivr.net/npm/
 /** An address for the log: without what was asked for, and without the secret part of a personal link. */
 export const logged = (url: string) => url.split('?')[0]!.replace(/[\w.~%-]{40,}/g, '…');
 export async function build() {
-  // The proxy in front (Caddy) is the only one that can reach this port. TRUST_PROXY=on: only the address that this one proxy wrote counts. What a visitor wrote before it is not believed.
-  // A number: so many proxies stand in a row.
-  const hops = process.env.TRUST_PROXY === 'on' ? 1 : Math.floor(Number(process.env.TRUST_PROXY)) || 0, app = Fastify({ trustProxy: hops ? (_a: string, i: number) => i < hops : false, bodyLimit: 1024 * 1024, routerOptions: { maxParamLength: 600 }, logger: config.test ? false : { level: 'info', redact: ['req.headers.cookie', 'err.detail', 'err.where', 'err.internalQuery'], serializers: { req: (r: any) => ({ method: r.method, url: logged(r.url), host: r.host }) } } });
+  // Who the visitor is gets decided once, in clear(): with TRUST_PROXY=on it believes the machine in front (Caddy) in our own network, and nobody else.
+  const app = Fastify({ trustProxy: true, rewriteUrl: r => { clear(r); return r.url! }, bodyLimit: 1024 * 1024, routerOptions: { maxParamLength: 600 }, logger: config.test ? false : { level: 'info', redact: ['req.headers.cookie', 'err.detail', 'err.where', 'err.internalQuery'], serializers: { req: (r: any) => ({ method: r.method, url: logged(r.url), host: r.host }) } } });
   // Every address of the program, for the test that tries them all.
   const doors: [string, string][] = []; app.decorate('doors', doors); app.addHook('onRoute', o => { for (const m of [o.method].flat()) if (m !== 'HEAD' && m !== 'OPTIONS') doors.push([m, o.url]) });
+  shieldFirst(app); checks(app); spam(app);
   app.addHook('onRequest', async (r, p) => {
     p.header('content-security-policy', CSP).header('x-content-type-options', 'nosniff').header('referrer-policy', 'no-referrer').header('x-frame-options', 'DENY').header('permissions-policy', 'camera=(self), geolocation=(self), microphone=(self)');
     if (config.https) p.header('strict-transport-security', 'max-age=31536000');
@@ -66,7 +71,8 @@ export async function build() {
   });
   app.addHook('onResponse', answered); app.addHook('onSend', seen); app.addHook('preHandler', danger); app.addHook('onSend', sayAll);
   app.setErrorHandler((e: any, r, p) => {
-    if (e instanceof Fail) return p.status(e.status).send({ error: e.message, field: e.field, anyway: (e as any).anyway, code: (e as any).code, ways: (e as any).ways });
+    if (e instanceof Fail) { if ((e as any).shield && !r.headers['x-nexus'] && /text\/html/.test(String(r.headers.accept))) return html(p, notice('en', 'One moment, please', e.message), e.status); if ((e as any).after) p.header('retry-after', String((e as any).after)); return p.status(e.status).send({ error: e.message, field: e.field, anyway: (e as any).anyway, shield: (e as any).shield, code: (e as any).code, ways: (e as any).ways }) }
+    if (e.code === 'NEXUS_BUSY' || e.code === '57014' || e.code === '55P03' || e.code === '53300' || /timeout exceeded when trying to connect/.test(e.message || '')) { r.log.warn(e); return p.status(503).header('retry-after', '5').send({ error: 'The server is very busy right now. Try again in a moment.' }) }
     if (e.code === '23P01') return p.status(409).send({ error: 'This person already has a booking at this time' });
     if (e.code === '23505') return p.status(409).send({ error: 'This already exists' }); if (e.statusCode === 413) return p.status(413).send({ error: 'This file is too large' }); if (e.statusCode && e.statusCode < 500) return p.status(e.statusCode).send({ error: 'This request is not complete' });
     // A value that the database cannot keep, such as a number of 40 digits or a character that is none. It is the fault of what was sent.
@@ -74,7 +80,8 @@ export async function build() {
     failed(r, e); r.log.error(e); if (config.test) console.error(e); return p.status(500).send({ error: 'Something went wrong on the server. Try again.' });
   });
   app.setNotFoundHandler((r, p) => p.status(404).send({ error: 'Not found' }));
-  app.get('/healthz', async () => { await tx({ scope: 'auth' }, q => q.one('select 1')); return { ok: true } });
+  // Asked many times at once, the database still answers only once.
+  let alive: Promise<unknown> | null = null; app.get('/healthz', async () => { await (alive ??= tx({ scope: 'auth' }, q => q.one('select 1')).finally(() => { alive = null })); return { ok: true } });
   // Caddy asks here before it gets a certificate for an address, so nobody can make it request certificates for random names.
   app.get('/internal/domain', async (r, p) => { const q = r.query as any; if (!config.internalKey || !same(sha(String(r.headers['x-key'] || q.key || '')), sha(config.internalKey))) return p.status(403).send(); const h = String(q.domain || '').toLowerCase(); if (h && [config.video.domain, config.video.turn].includes(h)) return p.status(200).send(); if (await findSite(h)) return p.status(200).send(); for (const f of HOSTS) if (await f(h)) return p.status(200).send(); return p.status(404).send() });
   for (const x of [auth, login, people, tenants, contacts, deals, tasks, calendar, backup, channels, inbox, calls, hooks, designs, flows, sends, ai, chat, money, billing, pay, open, connections, ...ROUTES]) await app.register(x);

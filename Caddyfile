@@ -1,4 +1,12 @@
 {
+	# A browser sends its first lines at once. Who takes longer only wants to keep the place.
+	servers {
+		timeouts {
+			read_header 10s
+			idle 2m
+		}
+		max_header_size 32KB
+	}
 	on_demand_tls {
 		ask http://127.0.0.1:2080/internal/domain
 	}

@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { gate } from '../agencies/guard.ts';
+import { attempt, bad, good } from '../shield/login.ts';
 import QR from 'qrcode';
 import { bootMore } from '../profile/agency.ts';
 import { config, urlFor } from '../config.ts';
@@ -83,14 +84,14 @@ export default async function (app: FastifyInstance) {
 
   app.post('/api/auth/login', async (r, p) => {
     const s = await site(r), b = r.body as any, mail = String(b?.email || '').toLowerCase().trim().slice(0, 254), pw = String(b?.password || '').slice(0, 200);
-    await gate(r, 'login', mail); /* bot check */ await tries(r, mail);
-    return await tx({ scope: 'auth' }, async q => {
-      const u = await check(q, mail, pw); if (!u) return fail(401, 'The email or password is not right');
+    await gate(r, 'login', mail); const go = await attempt(r, mail); let known = false, right = false;
+    try { const out = await tx({ scope: 'auth' }, async q => { known = !!await q.one('select 1 from users where email = $1', [mail]);
+      const u = await check(q, mail, pw); if (!u) return fail(401, 'The email or password is not right'); right = s.kind !== 'agency';
       if (s.kind === 'agency' && !(await q.one('select 1 from memberships where user_id = $1 and agency_id = $2', [u.id, s.agency.id]))) return fail(401, 'The email or password is not right');
-      if (s.kind === 'platform' && !u.is_platform) { const l = await q.all<Agency>('select distinct a.id, a.name, a.slug, a.custom_domain, a.domain_ok from agencies a join memberships m on m.agency_id = a.id where m.user_id = $1', [u.id]); return { step: 'elsewhere', agencies: l.map(a => ({ name: a.name, url: urlFor(agencyHost(a)) })) } }
+      right = true; if (s.kind === 'platform' && !u.is_platform) { const l = await q.all<Agency>('select distinct a.id, a.name, a.slug, a.custom_domain, a.domain_ok from agencies a join memberships m on m.agency_id = a.id where m.user_id = $1', [u.id]); return { step: 'elsewhere', agencies: l.map(a => ({ name: a.name, url: urlFor(agencyHost(a)) })) } }
       await audit(q, r, u, 'Logged in', '', { agency: s.kind === 'agency' ? s.agency.id : undefined });
       return await startSession(q, r, p, u.id);
-    });
+    }); await good(go, p); return out } finally { if (!right) await bad(go, known).catch(() => {}) }
   });
 
   app.post('/api/auth/totp', async (r, p) => {
