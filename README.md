@@ -53,6 +53,7 @@ An all-in-one CRM for agencies and their clients. It runs on your own server, un
 - AI from several companies or your own server, and videos with AI: [docs/MODELS.md](docs/MODELS.md).
 - QuickBooks, Xero, Shopify, WooCommerce, and expenses with receipts: [docs/BOOKS.md](docs/BOOKS.md). Cards in person with readers of Stripe and Square.
 - WordPress hosting for clients: [docs/WORDPRESS.md](docs/WORDPRESS.md). More ad networks and directories: [docs/ADSX.md](docs/ADSX.md).
+- Support access, browser extension, tours, letters, domains, spam callers and brand watch: [docs/MORE2.md](docs/MORE2.md).
 - Privacy requests, protection for health data, calling rules of the USA, passkeys and single sign-on: [docs/LAW.md](docs/LAW.md). This helps to follow the rules, but it is no legal advice and no certificate.
 - Audit log. 11 languages, right to left included. Light and dark. Phone and desktop.
 

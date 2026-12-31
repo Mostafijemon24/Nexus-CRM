@@ -32,12 +32,13 @@ export async function arrived(q: Q, r: FastifyRequest, p: FastifyReply, user: st
   if (!first && (device || place)) alarm(r, [user], 'login', device ? 'new browser' : 'new place');
 }
 
-export type Kind = 'login' | 'password' | 'two_off' | 'passkey' | 'key' | 'admin';
+export type Kind = 'login' | 'password' | 'two_off' | 'passkey' | 'key' | 'admin' | 'support';
 type Who = string[] | { agency: string; account?: string | null; and?: string };
 const SAYS: Record<Kind, [string, string]> = {
   login: ['A new login to your account', 'Somebody logged in with your email address, from a browser or a place that we have not seen before.'], password: ['Your password was changed', 'The password of your login was changed.'],
   two_off: ['Two-step login was turned off', 'Two-step login was turned off for your login.'], passkey: ['A passkey was added', 'A new passkey was added to your login. It opens your account without a password.'],
-  key: ['A new API key was made', 'Somebody on your team made a key with which another program can work with your data.'], admin: ['There is a new admin', 'Somebody on your team can now manage everything there.'] };
+  key: ['A new API key was made', 'Somebody on your team made a key with which another program can work with your data.'], admin: ['There is a new admin', 'Somebody on your team can now manage everything there.'],
+  support: ['Somebody can now work in the logins of your team', 'An owner gave a person of your agency the right to support access.'] };
 /** Says something about a login, by email and in the program. It goes out with the answer, so only when the work was done. */
 export function alarm(r: FastifyRequest, who: Who, kind: Kind, item = '', ref: string | null = null) { ((r as any).lgNews ||= []).push({ who, kind, item: item.slice(0, 200), ref }) }
 export async function sayAll(r: FastifyRequest, p: FastifyReply) {

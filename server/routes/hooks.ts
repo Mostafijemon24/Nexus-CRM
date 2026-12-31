@@ -1,4 +1,5 @@
 // What Twilio tells us and asks us. These addresses are open to the internet, so nothing is believed before its signature is checked.
+import { caller as spamCaller } from '../more2/outside.ts';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { far } from '../agencies/guard.ts';
 import { unsign } from '../crypto.ts';
@@ -23,11 +24,11 @@ import { bump, FREES, queueHooks, taken } from '../gaps/queue.ts';
 /** What phone companies send when the caller hides the number: the words ANONYMOUS, RESTRICTED, BLOCKED, UNKNOWN and UNAVAILABLE on the keypad. */
 const HIDDEN = new Set(['+266696687', '+7378742833', '+2562533', '+8656696', '+86282452253']);
 const GREETING = 'We cannot take your call right now. Please leave a message after the tone.', MAX_RING = 10;
-type Hook = { c: Channel; at: At; b: Record<string, string>; z: Record<string, string>; q: Q };
+type Hook = { c: Channel; at: At; b: Record<string, string>; z: Record<string, string>; q: Q; /** known for spam calls */ bad?: boolean };
 
 /** Everybody whose browser rings for a number. People who may only see their own contacts are left out, unless it is theirs or they were chosen by name. */
 const ringing = async (q: Q, n: any, contact: string) => (await q.all(`select m.user_id, (m.user_id = k.owner_id) as first, bool_or(m.account_id is not null) as here from memberships m, contacts k where k.id = $2 and (case when cardinality($1::uuid[]) > 0 then m.user_id = any($1) else (m.account_id is not null or m.role <> 'staff') and (not (m.only_assigned and m.role = 'user') or m.user_id = k.owner_id) end) and not (pf_acts(k.account_id, 'ring') and pf_gone(k.account_id, m.user_id) is not null) group by 1, 2 order by 2 desc nulls last, 3 desc limit ${MAX_RING}`, [n.ring, contact])).map(x => x.user_id as string);
-const client = (h: Hook, m: any, name: string, users: string[]) => users.map(u => el('Client', { statusCallback: hookUrl(h.c.hook, 'leg', { m: m.id, u }), statusCallbackEvent: 'answered' }, el('Identity', {}, identity(h.at.account, u)) + el('Parameter', { name: 'm', value: m.id }) + el('Parameter', { name: 'name', value: name }) + el('Parameter', { name: 'contact', value: m.contact_id })));
+const client = (h: Hook, m: any, name: string, users: string[]) => users.map(u => el('Client', { statusCallback: hookUrl(h.c.hook, 'leg', { m: m.id, u }), statusCallbackEvent: 'answered' }, el('Identity', {}, identity(h.at.account, u)) + el('Parameter', { name: 'm', value: m.id }) + el('Parameter', { name: 'name', value: name }) + el('Parameter', { name: 'contact', value: m.contact_id }) + (h.bad ? el('Parameter', { name: 'bad', value: '1' }) : '')));
 const dial = (h: Hook, m: any, n: any, step: number, inside: string, o: object = {}) => el('Dial', { timeout: n?.ring_seconds || 25, answerOnBridge: true, action: hookUrl(h.c.hook, 'dialed', { m: m.id, step: String(step) }), ...(m.record && mayTape(m) ? { record: 'record-from-answer-dual', recordingStatusCallback: hookUrl(h.c.hook, 'recorded', { m: m.id }) } : {}), ...o }, inside);
 const numberOf = (q: Q, phone: string) => q.one('select * from numbers where phone = $1', [phone]);
 const call = async (h: Hook) => { const m = isId(h.z.m) ? await h.q.one(`select m.*, k.name, to_jsonb(l) as ln from messages m join contacts k on k.id = m.contact_id left join line_calls l on l.message_id = m.id where m.id = $1 and m.channel = 'Call'`, [h.z.m]) : null; return m || fail(404, 'Not found') };
@@ -59,7 +60,7 @@ const HOOKS: Record<string, (h: Hook) => Promise<string>> = {
     if (stored && src) await touched(h.q, h.at, contact, 'text', src); const w = h.b.OptOutType ? ({ STOP: 'stop', START: 'start' } as any)[h.b.OptOutType.toUpperCase()] : await ownStop(h.q, h.b.Body || ''); if (stored && w) await h.q.all(`select set_config('app.how', $1, true)`, ['Text message: ' + String(h.b.Body || w).slice(0, 40)]); if (stored && w) await h.q.all('update contacts set no_sms = $2 where id = $1', [contact, w === 'stop']); else if (stored && !await answerWord(h.q, h.at, { contact, text: h.b.Body || '', ours: to, theirs: from })) await heard(h.q, h.at, { contact, channel: 'SMS', ours: to, theirs: from }); return twiml();
   },
   async voice(h) {
-    const n = await numberOf(h.q, h.b.To || ''); if (!n || !h.b.CallSid) return twiml(el('Reject')); const from = HIDDEN.has(h.b.From || '') ? null : e164(h.b.From), sid = h.b.CallSid; if (await barred(h.q, from)) return twiml(el('Reject'));
+    const n = await numberOf(h.q, h.b.To || ''); if (!n || !h.b.CallSid) return twiml(el('Reject')); const from = HIDDEN.has(h.b.From || '') ? null : e164(h.b.From), sid = h.b.CallSid; if (await barred(h.q, from)) return twiml(el('Reject')); const bad = await spamCaller(h.q, h.at, h.b.AddOns, from); if (bad === 'block') return twiml(el('Reject')); h.bad = bad === 'warn';
     let m = await h.q.one('select m.*, k.name from messages m join contacts k on k.id = m.contact_id where m.provider_id = $1', [sid]);
     const src = await sourceFor(h.q, n.phone); if (!m) { const contact = (await personFor(h.q, h.at, { phone: from || undefined, dial: h.c.config.dial, source: src?.name || 'Call' }))!; if (src) await touched(h.q, h.at, contact, 'call', src); await receive(h.q, h.at, { contact, channel: 'Call', status: 'Ringing', ours: n.phone, theirs: from, provider: sid }); m = await h.q.one('update messages m set record = $2 from contacts k where k.id = m.contact_id and m.provider_id = $1 returning m.*, k.name', [sid, n.record]) }
     const v = await menuFor(h.q, n.phone); if (v) return enter(h, v, m, n, HELP);

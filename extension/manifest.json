@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "CRM for the browser",
+  "short_name": "CRM",
+  "version": "1.0.0",
+  "description": "Save contacts, look up people, call, write notes and tasks, and see new messages of your CRM.",
+  "icons": { "16": "icons/icon-16.png", "32": "icons/icon-32.png", "48": "icons/icon-48.png", "128": "icons/icon-128.png" },
+  "action": { "default_title": "CRM", "default_popup": "panel.html", "default_icon": { "16": "icons/icon-16.png", "32": "icons/icon-32.png" } },
+  "background": { "service_worker": "background.js", "scripts": ["background.js"], "type": "module" },
+  "permissions": ["activeTab", "scripting", "storage", "contextMenus", "alarms", "notifications"],
+  "optional_host_permissions": ["https://*/*"],
+  "content_security_policy": { "extension_pages": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src https: http:; form-action 'none'; base-uri 'none'; frame-ancestors 'none'" },
+  "minimum_chrome_version": "121",
+  "browser_specific_settings": { "gecko": { "id": "extension@crm.example", "strict_min_version": "140.0", "data_collection_permissions": { "required": ["personallyIdentifyingInfo", "websiteContent"] } } }
+}
