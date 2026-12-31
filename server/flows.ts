@@ -219,7 +219,7 @@ const DO: Record<string, (c: Ctx) => Promise<Result>> = {
   async owner({ q, r, n }) {
     if (n.who === 'none') { await q.all('update contacts set owner_id = null, updated_at = now() where id = $1', [r.contact_id]); return ok('Nobody looks after this contact now') }
     if (n.only_free && (await q.one('select owner_id from contacts where id = $1', [r.contact_id]))?.owner_id) return skip('Somebody already looks after this contact');
-    const ids = (Array.isArray(n.who) ? n.who : [n.who]).filter(isId), p = await q.one(`select u.id, u.name from users u where u.id = any($1::uuid[]) and exists (select 1 from memberships m where m.user_id = u.id) order by (select count(*) from contacts c where c.owner_id = u.id and c.created_at > now() - interval '30 days'), random() limit 1`, [ids]); if (!p) return skip('This person has left the team');
+    const ids = (Array.isArray(n.who) ? n.who : [n.who]).filter(isId), p = await q.one(`select u.id, u.name from users u where u.id = any($1::uuid[]) and exists (select 1 from memberships m where m.user_id = u.id) order by pf_off($2, u.id), (select count(*) from contacts c where c.owner_id = u.id and c.created_at > now() - interval '30 days'), random() limit 1`, [ids, r.account_id]); if (!p) return skip('This person has left the team');
     await q.all('update contacts set owner_id = $2, updated_at = now() where id = $1', [r.contact_id, p.id]); return ok('Given to ' + p.name);
   },
   async note({ q, at, r, n, v }) { const b = merge(n.text, await v()).trim(); if (!b) return skip('The note was empty'); await q.all('insert into notes (agency_id, account_id, contact_id, body) values ($1, $2, $3, $4)', [at.agency, at.account, r.contact_id, b.slice(0, 5000)]); return ok('Wrote a note') },
