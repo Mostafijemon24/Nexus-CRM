@@ -77,6 +77,8 @@ export async function askToken(p: Provider, k: { id: string; secret: string }, f
 }
 /** PKCE: made from the state, so nothing has to be stored in between. */
 export const proofOf = (state: string) => createHmac('sha256', config.masterKey).update('proof:' + state).digest('base64url');
+/** Who somebody is at a provider, for a login with OpenID Connect. client: our own ID there, to compare. */
+export async function idToken(q: Q, provider: string, code: string): Promise<any> { const k = await appKeys(q, provider), p = PROVIDERS[provider]!; if (!k) throw new OutError('The keys for this provider are missing'); const t = good(await askToken(p, k, { grant_type: 'authorization_code', code, redirect_uri: back() }), 'The sign-in was not accepted'), x = String(t?.id_token || '').split('.')[1]; if (!x) throw new OutError('The sign-in was not accepted'); return { ...JSON.parse(Buffer.from(x, 'base64url').toString('utf8')), client: k.id } }
 export async function exchange(q: Q, provider: string, code: string, state = '') { const k = await appKeys(q, provider), p = PROVIDERS[provider]!; if (!k) throw new OutError('The keys for this provider are missing'); const t = good(await askToken(p, k, { grant_type: 'authorization_code', code, redirect_uri: back(), ...(p.proof ? { code_verifier: proofOf(state) } : {}) }), 'The sign-in was not accepted'); if (p.long && t?.access_token) { const l = await out(p.long(t.access_token, k)); if (l.ok && l.json?.access_token) { delete t.expires_in; Object.assign(t, l.json) } } if (!t?.access_token && !t?.authed_user) throw new OutError('The sign-in was not accepted'); return life(t) }
 
 export function use(at: At, row: Row | null, secret: any, conf: any = row?.config || {}): Use {

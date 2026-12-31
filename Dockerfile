@@ -15,6 +15,7 @@ RUN npm ci --omit=dev && npm cache clean --force
 COPY db ./db
 COPY server ./server
 COPY scripts ./scripts
+COPY hoster ./hoster
 COPY web ./web
 COPY mobile ./mobile
 COPY desktop ./desktop

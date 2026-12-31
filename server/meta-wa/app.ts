@@ -6,7 +6,7 @@ import { tx, type Q } from '../db.ts';
 import { agency, audit, fail, limit, platform } from '../http.ts';
 import { appToken, graph, verifyWord } from '../meta/graph.ts';
 
-export const WA_FIELDS = 'messages,calls,smb_message_echoes,user_preferences,account_alerts,account_review_update,account_update,business_capability_update,message_template_components_update,message_template_quality_update,message_template_status_update,template_category_update,phone_number_name_update,phone_number_quality_update,security';
+export const WA_FIELDS = 'messages,calls,smb_message_echoes,history,smb_app_state_sync,user_preferences,account_alerts,account_review_update,account_update,business_capability_update,message_template_components_update,message_template_quality_update,message_template_status_update,template_category_update,phone_number_name_update,phone_number_quality_update,security';
 /** What each kind of account may tell. The first list is everything that this program understands; the second is what the inbox cannot do without. */
 const OBJECTS: [string, string, string, string][] = [
   ['whatsapp_business_account', 'WhatsApp', WA_FIELDS, 'messages,account_update,phone_number_quality_update,phone_number_name_update,message_template_status_update'],

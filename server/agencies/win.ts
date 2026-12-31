@@ -9,6 +9,7 @@ import { room } from '../pay/plans.ts';
 import { html, missing } from '../routes/public.ts';
 import { langOf, t } from '../words.ts';
 import { CHECKS, lookAt, type Audit } from './audit.ts';
+import { fileOf } from './reports.ts';
 import { agencyMail, homeUrl, langIn, page, sheet, SYS } from './base.ts';
 
 const PLACES = 'https://places.googleapis.com/v1/places:searchText', find = async (key: string, q: string, n = 20) => good(await (await import('../out.ts')).out(PLACES, { json: { textQuery: q, pageSize: n }, headers: { 'x-goog-api-key': key, 'x-goog-fieldmask': 'places.id,places.displayName,places.formattedAddress,places.nationalPhoneNumber,places.websiteUri,places.rating,places.userRatingCount' } }), 'Google did not accept this key');
@@ -42,7 +43,7 @@ export default async function (app: FastifyInstance) {
   });
   app.post(P + '/:id/send', async r => {
     const c = await agency(r), b = r.body as any, x = await one(c, (r.params as any).id), to = email(b?.email), subject = text(b.subject, 'a subject', 150, 1, 'subject'), body = text(b.text, 'a text', 5000, 1, 'text'); if (!x.audit) fail(409, 'Check the website first'); await limit('prospect-mail:' + c.agency.id, 50, 1440); await limit('prospect:' + x.id, 1, 5);
-    const e = await agencyMail(c.agency, { to, subject, text: `${body}\n\n${homeUrl(c.agency)}/website-check/${x.code}`, replyTo: c.me.email }); if (e) return fail(502, e);
+    const l = langOf(langIn(r)), files = await fileOf(() => tx(SYS, q => sheet(q, c.agency, { lang: l, title: t(l, 'Website check'), body: auditBody(x.audit, x.name, l) }))), e = await agencyMail(c.agency, { to, subject, files, text: `${body}\n\n${homeUrl(c.agency)}/website-check/${x.code}`, replyTo: c.me.email }); if (e) return fail(502, e);
     await tx(c.scope, async q => { await q.all(`update ag_prospects set email = $2, status = case when status = 'New' then 'Sent' else status end, contacted_at = now() where id = $1`, [x.id, to]); await audit(q, r, c.me, 'Sent a website check', x.name, { agency: c.agency.id }) }); return {};
   });
   app.post(P + '/:id/win', async r => {

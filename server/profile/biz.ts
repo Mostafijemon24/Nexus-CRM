@@ -9,18 +9,20 @@ import { langIn } from '../agencies/base.ts';
 import { active, html, missing, placeOf } from '../routes/public.ts';
 import { PEOPLE } from '../routes/deals.ts';
 import { t } from '../words.ts';
-import { asset, colour, coming, dayText, face, first, line, linkRow, list, names, NETS, NOT, readHolidays, readLinks, readWeek, rights, sheet, slugIn, slugOf, team, tel, text, web, weekLines, DAYS } from './base.ts';
+import { asset, colour, coming, dayText, face, first, line, linkRow, list, names, NETS, NOT, readHolidays, readLinks, readWeek, rights, sheet, slugIn, slugOf, team, tel, text, web, weekLines, yes, DAYS } from './base.ts';
 
 export const FONTS = ['Hanken Grotesk', 'Modern', 'Friendly', 'Classic', 'Clear'];
 const SHOW = ['about', 'services', 'hours', 'places', 'team', 'photos', 'numbers', 'links', 'booking'] as const;
 /** The order of the parts of a public page, with those that were left out. */
 export const parts = <T extends string>(v: any, l: readonly T[]) => { const o = (Array.isArray(v?.order) ? v.order : []).filter((x: any) => l.includes(x)) as T[]; return { order: [...new Set([...o, ...l])], hide: [...new Set((Array.isArray(v?.hide) ? v.hide : []).filter((x: any) => l.includes(x)))] as T[] } };
+/** What away, working hours and closed days do. All of it is on until it is turned off. */
+const ACTS = ['days', 'closed', 'away', 'hours'] as const;
 const place = (x: any) => ({ name: line(x.name, 'places', 80), address: text(x.address, 'the address', 200, 1, 'places'), city: line(x.city, 'places', 80), country: line(x.country, 'places', 80), phone: line(x.phone, 'places', 40), email: line(x.email, 'places', 254), map: web(x.map, 'places') });
 
 /** One part of the profile, read from a browser. What belongs to other parts stays as it is. */
 export function readPart(part: string, b: any, old: any) {
   if (part === 'about') return { ...old, short: line(b.short, 'short', 160), about: line(b.about, 'about', 3000), industry: line(b.industry, 'industry', 80), map: web(b.map, 'map'), numbers: list(b.numbers, 10).filter(x => x.name || x.value).map(x => ({ name: text(x.name, 'what the number is', 60, 1, 'numbers'), value: text(x.value, 'the number', 80, 1, 'numbers') })), links: readLinks(b.links) };
-  if (part === 'hours') return { ...old, week: readWeek(b.week), holidays: readHolidays(b.holidays), places: list(b.places, 30).map(place) };
+  if (part === 'hours') return { ...old, week: readWeek(b.week), holidays: readHolidays(b.holidays), places: list(b.places, 30).map(place), ...(b.acts && typeof b.acts === 'object' ? { acts: yes(b.acts, ACTS) } : {}) };
   if (part === 'offer') return { ...old, services: list(b.services, 60).filter(x => x.name || x.text).map(x => ({ name: text(x.name, 'the name of the service', 120, 1, 'services'), text: line(x.text, 'services', 600), price: line(x.price, 'services', 60), pic: asset(x.pic) })), team: names(b.team), photos: (Array.isArray(b.photos) ? b.photos : []).map(asset).filter(Boolean).slice(0, 24), cover: asset(b.cover) };
   return old;
 }
@@ -56,10 +58,10 @@ export function bizPage(o: { h: Home; color: string; page: Page; people: any[]; 
 }
 
 export default async function (app: FastifyInstance) {
-  const U = '/api/accounts/:acc/profile', color = (h: Home, g: any) => h.look?.c || (/^#[0-9a-f]{6}$/i.test(g?.color || '') ? g.color : '#2f5bff'), may = async (q: Q, c: Acc, k: string) => { if (!c.top && !(await rights(q, c.agency.id))[k]) fail(403, NOT) };
+  const U = '/api/accounts/:acc/profile', color = (h: Home, g: any) => h.look?.c || (/^#[0-9a-f]{6}$/i.test(g?.color || '') ? g.color : '#2f5bff'), may = async (q: Q, c: Acc, k: string) => { if (!c.top && !(await rights(q, c.agency.id, c.account.id))[k]) fail(403, NOT) };
   const pageOf = async (q: Q) => (await q.one<Page>('select slug, is_on, show from pf_pages limit 1')) || { slug: '', is_on: false, show: {} };
   app.get(U + '/more', async r => {
-    const c = await account(r); return await tx(c.scope, async q => { const h = await homeOf(q, at(c)), b = await board(q), pg = await pageOf(q); return { profile: c.account.profile, name: c.account.name, timezone: c.account.timezone, brand: b ? readBrand(b.data, b.data) : null, page: { ...pg, show: parts(pg.show, SHOW) }, base: h.base, slug: slugOf(c.account.name), people: await q.all(PEOPLE), rights: c.top ? null : await rights(q, c.agency.id), can: c.admin, top: c.top, nets: NETS, calendars: h.calendars.length } });
+    const c = await account(r); return await tx(c.scope, async q => { const h = await homeOf(q, at(c)), b = await board(q), pg = await pageOf(q); return { profile: c.account.profile, name: c.account.name, timezone: c.account.timezone, brand: b ? readBrand(b.data, b.data) : null, page: { ...pg, show: parts(pg.show, SHOW) }, base: h.base, slug: slugOf(c.account.name), people: await q.all(PEOPLE), rights: c.top ? null : await rights(q, c.agency.id, c.account.id), can: c.admin, top: c.top, nets: NETS, calendars: h.calendars.length } });
   });
   app.put(U + '/more', async r => {
     const c = await account(r, 'admin'), b = r.body as any, part = oneOf(b?.part, ['about', 'hours', 'offer', 'brand', 'page', 'inside'] as const, 'a part'), who = at(c), note = (q: Q, s: string, x = '') => audit(q, r, c.me, s, x, who);
@@ -72,7 +74,7 @@ export default async function (app: FastifyInstance) {
         const slug = slugIn(b.slug), on = !!b.on; if (await q.one(`select 1 from pf_slug($1, $2, $3) as x where x`, [who.agency, slug, who.account])) fail(409, 'This address is taken. Try another.', 'slug');
         await q.all('insert into pf_pages (agency_id, account_id, slug, is_on, show) values ($1, $2, $3, $4, $5) on conflict (account_id) do update set slug = excluded.slug, is_on = excluded.is_on, show = excluded.show, updated_at = now()', [who.agency, who.account, slug, on, parts(b.show, SHOW)]); await note(q, on ? 'Put the public profile online' : 'Took the public profile offline', slug); return {};
       }
-      if (part === 'inside') { const n = readInside(b); if (!c.top && !(await rights(q, who.agency)).menu) Object.assign(n, { hide: old.inside?.hide || [], cards: old.inside?.cards || { order: [], hide: [] } }); await put({ ...old, inside: n }); await note(q, 'Changed the look of the program'); return {} }
+      if (part === 'inside') { const n = readInside(b); if (!c.top && !(await rights(q, who.agency, who.account)).menu) Object.assign(n, { hide: old.inside?.hide || [], cards: old.inside?.cards || { order: [], hide: [] } }); await put({ ...old, inside: n }); await note(q, 'Changed the look of the program'); return {} }
       await put(readPart(part, b, old)); await note(q, 'Changed the business profile', { about: 'Description', hours: 'Opening hours and locations', offer: 'Services, team and photos' }[part]); return {};
     });
   });

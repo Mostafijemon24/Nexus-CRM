@@ -56,7 +56,12 @@ export const PARTS = ['info', 'brand', 'public', 'look', 'menu'] as const;
 /** What the platform owner lets agencies change. */
 export const TOPS = ['brand', 'login', 'css', 'page', 'rights'] as const;
 export const yes = (v: any, l: readonly string[]) => Object.fromEntries(l.map(k => [k, v?.[k] !== false])) as Record<string, boolean>;
-export const rights = async (q: Q, agency: string) => yes((await q.one(`select value from agency_opts where agency_id = $1 and key = 'rights'`, [agency]))?.value, PARTS);
+export type Rights = Record<string, boolean>;
+/** The rule for all sub-accounts, and what is different for some: except[account][part]. */
+export const ruleOf = async (q: Q, agency: string) => { const v = (await q.one(`select value from agency_opts where agency_id = $1 and key = 'rights'`, [agency]))?.value; return { all: yes(v, PARTS), except: (v?.except || {}) as Record<string, Rights> } };
+export const rights = async (q: Q, agency: string, account: string): Promise<Rights> => { const r = await ruleOf(q, agency); return { ...r.all, ...r.except[account] } };
+/** What is not said for an account follows the rule. A list from a browser: [{ account, info, brand, … }]. */
+export const readExcept = (v: any) => Object.fromEntries(list(v, 2000).filter(x => isId(x.account)).map(x => [x.account, Object.fromEntries(PARTS.filter(k => typeof x[k] === 'boolean').map(k => [k, x[k]]))]).filter(([, x]) => Object.keys(x as object).length)) as Record<string, Rights>;
 export const tops = async (q: Q) => yes((await q.one(`select value from settings where key = 'pf_rights'`))?.value, TOPS);
 export const NOT = 'Your agency takes care of this part. Ask your agency to change it.', NOTOP = 'The owner of the platform takes care of this part.';
 export const slugIn = (v: unknown, min = 2) => { const s = String(v ?? '').trim().toLowerCase(); return s.length >= min && s.length <= 60 && /^[a-z0-9][a-z0-9-]*[a-z0-9]$/.test(s) ? s : fail(400, 'Use small letters, numbers and hyphens', 'slug') };

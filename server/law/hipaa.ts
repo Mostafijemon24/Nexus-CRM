@@ -25,7 +25,7 @@ export async function barred(q: Q, account: string, provider: string, always = f
 const CHANNEL: Record<string, string> = { SMS: 'twilio', Call: 'twilio', Email: 'mail', WhatsApp: 'meta', Facebook: 'meta', Instagram: 'meta', TikTok: 'ax_tiktok' };
 /** For a message to a customer that is about to leave. cover: this is sent in place of what was written, and the text itself waits behind the login. */
 export async function healthGate(q: Q, m: any): Promise<{ stop?: string; cover?: { subject: string; body: string } }> {
-  const h = await hipaaOf(q, m.account_id); if (!h) return {}; const p = CHANNEL[m.channel], no = p && await barred(q, m.account_id, p); if (no) return { stop: no }; if (!h.cover || m.campaign_id) return {};
+  const h = await hipaaOf(q, m.account_id); if (!h) return {}; const p = CHANNEL[m.channel], no = p && await barred(q, m.account_id, p); if (no) return { stop: no }; if (!h.cover || m.campaign_id || m.extra?.hide) return {}; // a login code says nothing about health, and without it nobody gets behind the login
   const a = (await q.one(`select a.name, a.profile, g.slug, g.custom_domain, g.domain_ok, (select slug from member_settings s where s.account_id = a.id limit 1) as portal, (select email from contacts where id = $2) as email from accounts a join agencies g on g.id = a.agency_id where a.id = $1`, [m.account_id, m.contact_id]))!, lang = a.profile?.lang || 'en';
   const head = `${t(lang, 'You have a new message from')} ${a.name}`; return { cover: { subject: head, body: a.email ? `${head}. ${t(lang, 'Log in to read it:')} ${urlFor(agencyHost(a as any))}/portal/${a.portal || m.account_id}/messages` : `${head}. ${t(lang, 'Please call us.')}` } };
 }

@@ -1,6 +1,6 @@
 // Deals: the board, the list, one deal, forecast, pipelines. Also what deals, tasks and bookings share: dates without a time zone, people, the contact picker.
 const pad=n=>String(n).padStart(2,'0'),addD=(s,n)=>new Date(Date.parse(s)+n*864e5).toISOString().slice(0,10),wdOf=s=>(new Date(s).getUTCDay()+6)%7+1;
-const dfmt=(s,o={dateStyle:'medium'})=>new Intl.DateTimeFormat(loc(),{...o,timeZone:'UTC'}).format(new Date(s.length<11?s:s.replace(' ','T')+'Z')),dd=(s,o)=>`<span data-no-tr class="nowrap">${esc(dfmt(s,o))}</span>`;
+const dfmt=(s,o={dateStyle:'medium'})=>{const d=new Date(s.length<11?s:s.replace(' ','T')+'Z');return pfDate(d,o,'UTC')||new Intl.DateTimeFormat(loc(),{...o,timeZone:'UTC'}).format(d)},dd=(s,o)=>`<span data-no-tr class="nowrap">${esc(dfmt(s,o))}</span>`;
 const nowIn=z=>new Date().toLocaleString('sv-SE',{timeZone:z}).slice(0,16),todayS=()=>nowIn(ST.acc.timezone).slice(0,10);
 const near=s=>{const n=(Date.parse(s)-Date.parse(todayS()))/864e5;return n===0?'<span>Today</span>':n===1?'<span>Tomorrow</span>':n===-1?'<span>Yesterday</span>':dd(s)};
 const psel=(k,l,v,people,none='Nobody',h='')=>[k,l,'select',v||'',h,[['',none],...people.map(p=>[p.id,p.name,1])]];

@@ -95,6 +95,10 @@ Nothing to install on the server: open the CRM on the phone and add it to the ho
 
 `MEDIA_QUOTA_MB` in `.env` is the room for each account (2048 without an entry), `MEDIA_FILE_MB` the largest single file (200). Look at the free disk space before you raise them, then run `docker compose up -d`.
 
+## PDF files
+
+Invoices, documents, tickets, certificates and reports become PDF files in the container `pdf`. It starts with the rest, has no way to the internet or to the database, and may use 700 MB of memory, only while a file is made. The first build loads a browser and fonts for all languages and takes some minutes. To do without it, write `PDF_URL=` in `.env`, run `docker compose up -d` and `docker compose stop pdf`: the pages can still be printed from the browser.
+
 ## Update
 
 Replace the files with the new version, keep `.env`, and run:
