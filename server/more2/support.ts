@@ -29,7 +29,9 @@ export async function stepped(r: FastifyRequest, p: FastifyReply, body: unknown)
   const v = (r as any).m2 as (Visit & { as: string; user: string; said?: boolean }) | undefined; if (!v || (r as any).m2done || p.statusCode >= 400 || r.method === 'HEAD') return body; (r as any).m2done = true; if (r.url === '/api/visit/end') return body;
   const url = r.url.split('?')[0]!, path = url.replace(/^\/api\/(accounts\/[^/]+\/|agency\/)?/, '').slice(0, 200), acc = (r.params as any)?.acc, read = r.method === 'GET'; if (read && NOISE.test(url)) return body;
   await tx(AUTH, async q => {
-    await q.all('insert into m2_steps (agency_id, visit_id, account_id, method, path) values ($1, $2, $3, $4, $5) on conflict (visit_id, method, path) do update set n = m2_steps.n + 1, last_at = now()', [v.agency, v.visit, isId(acc) ? acc : null, r.method, path]);
+    const in_ = isId(acc) ? acc : null; await q.all('insert into m2_steps (agency_id, visit_id, account_id, place, method, path) values ($1, $2, $3, $4, $5, $6) on conflict (visit_id, place, method, path) do update set n = m2_steps.n + 1, last_at = now()', [v.agency, v.visit, in_, in_ || '', r.method, path]);
+    // An account sees every visit that came to it, also when the person reaches it through the agency or was added to it in the middle.
+    if (in_) await q.all('update m2_visits set accounts = array_append(accounts, $2) where id = $1 and not ($2 = any(accounts))', [v.visit, in_]);
     if (!read && !v.said) await audit(q, r, { id: v.user, name: v.as }, 'Changed something during support access', `${r.method} ${path}`, { agency: v.agency, account: isId(acc) ? acc : undefined });
   }); return body;
 }
@@ -84,7 +86,8 @@ export default async function support(app: FastifyInstance) {
   const S = '/api/accounts/:acc/support';
   app.get(S, async r => { const c = await account(r, 'admin'); return await tx(c.scope, async q => { const x = await q.one('select allow, health, until, by_name as by, at from m2_support where account_id = $1', [c.account.id]), z = r.query as any; if (isId(z.visit)) return await detail(q, z.visit, c.account.id);
     return { health: !!c.hipaa, open: (await q.one('select m2_open($1) as x', [c.account.id]))!.x, own: await ownAdmin(q, c), choice: x || null, rows: await q.all(`select v.id, v.by_name as by, v.user_name as name, v.reason, v.at, ${OVER} as ended, (select count(*)::int from audit_log a where a.visit_id = v.id) as changes from m2_visits v order by v.at desc limit 50`) } }) });
-  const ownAdmin = async (q: Q, c: { me: Me; account: { id: string } }) => !!await q.one(`select 1 from memberships where account_id = $1 and user_id = $2 and role = 'admin'`, [c.account.id, c.me.id]);
+  /** Somebody who also works for the agency is not the account, even with a place in its team. */
+  const ownAdmin = async (q: Q, c: { me: Me; account: { id: string } }) => !!await q.one(`select 1 from memberships m where account_id = $1 and user_id = $2 and role = 'admin' and not exists (select 1 from memberships a where a.user_id = $2 and a.agency_id = m.agency_id and a.account_id is null)`, [c.account.id, c.me.id]);
   app.put(S, async r => {
     const c = await account(r, 'admin'), b = r.body as any, allow = b?.allow === true, days = Number(oneOf(String(b?.days || '0'), ['0', '1', '7', '30'], 'how long'));
     await tx(c.scope, async q => {
@@ -96,4 +99,4 @@ export default async function support(app: FastifyInstance) {
   });
 }
 /** Visits whose login is gone or whose time is over get their end. */
-export const visitRound = () => tx(AUTH, q => q.all(`update m2_visits set ended_at = least(until, now()), why = case when until <= now() then 'Time was over' else 'Logged out' end where ended_at is null and (until <= now() or session_id is null)`));
+export async function visitRound() { for (const v of await tx(AUTH, q => q.all('select id, until <= now() as over from m2_visits where ended_at is null and (until <= now() or session_id is null) limit 500'))) await endVisit(v.id, v.over ? 'Time was over' : 'Logged out') }

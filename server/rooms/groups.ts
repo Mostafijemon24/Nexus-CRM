@@ -3,7 +3,7 @@ import { randomInt } from 'node:crypto';
 import { tx, type Q, type Scope } from '../db.ts';
 import type { At } from '../fill.ts';
 import { fail, isId, maybe, text } from '../http.ts';
-import { gone, R, say, videoOf } from './livekit.ts';
+import { gone, R, say, videoOf, type Video } from './livekit.ts';
 
 /** The room of the video server in which somebody belongs right now. */
 export const roomOf = (m: { id: string; split_at?: Date | null }, p: { group_id?: string | null }): string => m.split_at && p.group_id || m.id;
@@ -44,6 +44,24 @@ async function over(q: Q, m: any) { const x = await q.one('update vr_meetings se
 export const timeUp = async (q: Q, m: any) => !!m.split_at && !!m.split_until && +new Date(m.split_until) <= Date.now() && await over(q, m);
 /** The rooms of the groups go away after the meeting. */
 export async function dropRooms(at: At, m: { id: string; server: string | null }, l: string[]) { const v = m.server ? await videoOf(at, m.server) : null; if (v) for (const room of l) await R(v, 'DeleteRoom', { room }).catch(e => { if (!gone(e)) console.error('video group:', (e as Error).message) }) }
+/** Puts somebody out of the rooms of a meeting, but not out of `but`. A changed browser could stay in the room it came from and listen on. first: the room where they should be, which is asked first. */
+export async function putOut(at: At, v: Video, meeting: string, who: string, first: string | null, but?: string) {
+  const l = [meeting, ...(await tx(S(at), q => q.all('select id from m2_groups where meeting_id = $1', [meeting]))).map(g => g.id as string)].filter(x => x !== first && x !== but);
+  for (const room of [...l, ...(first ? [first] : [])]) await R(v, 'RemoveParticipant', { room, identity: who }).catch(e => { if (!gone(e)) console.error('video host:', (e as Error).message) });
+}
+const wrong = new Map<string, number>(); let swept = 0;
+/** While a meeting is split: who is still in a room where they do not belong is put out after a minute. Honest browsers go over within seconds. */
+export async function sweep(wait = 60_000, every = 20_000) {
+  if (Date.now() - swept < every) return; swept = Date.now(); const seen = new Set<string>();
+  for (const m of await tx({ scope: 'system' }, q => q.all('select * from vr_meetings where split_at is not null and ended_at is null order by split_at limit 100'))) try {
+    const at = { agency: m.agency_id, account: m.account_id }, v = m.server ? await videoOf(at, m.server) : null; if (!v) continue; const [rooms, l] = await tx(S(at), async q => [await roomsOf(q, m), await q.all('select id, group_id, state from vr_people where meeting_id = $1 and run = $2', [m.id, m.run])] as const);
+    for (const room of rooms) for (const x of (await R(v, 'ListParticipants', { room }).catch(() => ({}))).participants || []) {
+      const p = l.find(y => y.id === x.identity); if (!p || roomOf(m, p) === room && p.state !== 'Removed') continue; const k = room + p.id; seen.add(k); if (!wrong.has(k)) wrong.set(k, Date.now()); if (Date.now() - wrong.get(k)! >= wait) await R(v, 'RemoveParticipant', { room, identity: p.id }).catch(() => {});
+    }
+  } catch (e) { console.error('video groups:', (e as Error).message) }
+  for (const k of wrong.keys()) if (!seen.has(k)) wrong.delete(k);
+}
 export async function groupRound() {
   for (const m of await tx({ scope: 'system' }, q => q.all('select * from vr_meetings where split_at is not null and split_until < now() limit 100'))) { const at = { agency: m.agency_id, account: m.account_id }; await tx(S(at), async q => { const v = await videoOf(at, m.server), l = await roomsOf(q, m); await over(q, m); if (v) for (const r of l) await say(v, r, { k: 'sync', now: true }) }).catch(e => console.error('video groups:', (e as Error).message)) }
+  await sweep();
 }
