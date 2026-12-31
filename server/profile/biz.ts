@@ -1,4 +1,5 @@
 // The profile of a business: what it says about itself, once, for pages, papers, mails and the AI; its public page; and how the program looks inside the sub-account.
+import { names as menuNames } from '../gaps/look.ts';
 import type { FastifyInstance } from 'fastify';
 import { at, type Acc } from '../crud.ts';
 import { tx, type Q } from '../db.ts';
@@ -26,7 +27,7 @@ export function readPart(part: string, b: any, old: any) {
   if (part === 'offer') return { ...old, services: list(b.services, 60).filter(x => x.name || x.text).map(x => ({ name: text(x.name, 'the name of the service', 120, 1, 'services'), text: line(x.text, 'services', 600), price: line(x.price, 'services', 60), pic: asset(x.pic) })), team: names(b.team), photos: (Array.isArray(b.photos) ? b.photos : []).map(asset).filter(Boolean).slice(0, 24), cover: asset(b.cover) };
   return old;
 }
-const readInside = (b: any) => ({ logo: !!b.logo, accent: colour(b.accent, 'accent'), welcome: line(b.welcome, 'welcome', 600), hide: ids(b.hide), cards: { order: ids(b.cards?.order), hide: ids(b.cards?.hide) } }), ids = (v: unknown) => [...new Set((Array.isArray(v) ? v : []).map(String).filter(x => /^[a-z][a-z0-9-]{1,40}$/.test(x)))].slice(0, 60);
+const readInside = (b: any) => ({ logo: !!b.logo, accent: colour(b.accent, 'accent'), welcome: line(b.welcome, 'welcome', 600), hide: ids(b.hide), names: menuNames(b.names), plain: !!b.plain, cards: { order: ids(b.cards?.order), hide: ids(b.cards?.hide) } }), ids = (v: unknown) => [...new Set((Array.isArray(v) ? v : []).map(String).filter(x => /^[a-z][a-z0-9-]{1,40}$/.test(x)))].slice(0, 60);
 
 /** Everything that the AI may say about the business from its profile. */
 export function facts(h: Pick<Home, 'profile' | 'timezone'>, lang = 'en'): string {
@@ -74,7 +75,7 @@ export default async function (app: FastifyInstance) {
         const slug = slugIn(b.slug), on = !!b.on; if (await q.one(`select 1 from pf_slug($1, $2, $3) as x where x`, [who.agency, slug, who.account])) fail(409, 'This address is taken. Try another.', 'slug');
         await q.all('insert into pf_pages (agency_id, account_id, slug, is_on, show) values ($1, $2, $3, $4, $5) on conflict (account_id) do update set slug = excluded.slug, is_on = excluded.is_on, show = excluded.show, updated_at = now()', [who.agency, who.account, slug, on, parts(b.show, SHOW)]); await note(q, on ? 'Put the public profile online' : 'Took the public profile offline', slug); return {};
       }
-      if (part === 'inside') { const n = readInside(b); if (!c.top && !(await rights(q, who.agency, who.account)).menu) Object.assign(n, { hide: old.inside?.hide || [], cards: old.inside?.cards || { order: [], hide: [] } }); await put({ ...old, inside: n }); await note(q, 'Changed the look of the program'); return {} }
+      if (part === 'inside') { const n = readInside(b); if (!c.top && !(await rights(q, who.agency, who.account)).menu) Object.assign(n, { hide: old.inside?.hide || [], names: old.inside?.names || {}, cards: old.inside?.cards || { order: [], hide: [] } }); await put({ ...old, inside: n }); await note(q, 'Changed the look of the program'); return {} }
       await put(readPart(part, b, old)); await note(q, 'Changed the business profile', { about: 'Description', hours: 'Opening hours and locations', offer: 'Services, team and photos' }[part]); return {};
     });
   });

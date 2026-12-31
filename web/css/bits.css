@@ -2,3 +2,21 @@
 .btcals{border:0;margin:16px 0 8px;padding:0;min-width:0}.btcals legend{font-weight:600;margin-bottom:6px}.btcals label{display:flex;align-items:center;gap:10px;min-height:40px}.btcals input{width:18px;height:18px;flex:none;accent-color:var(--pri)}
 .btmore{color:var(--pri);text-decoration:underline}
 .btbar{height:8px;border-radius:4px;background:var(--line);overflow:hidden;margin:8px 0 6px}.btbar i{display:block;height:100%;background:var(--pri)}
+.gpdrop{border:1px solid var(--line);border-radius:var(--r2);padding:14px}
+.gpmenu{display:grid;gap:8px}.gpmenu>div{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:center}
+.gppic{display:grid;place-items:center;width:56px;height:56px;border:1px solid var(--line);border-radius:var(--r2);padding:6px}.gppic.on{background:#14181f}.gppic img{max-width:100%;max-height:100%}
+.gplate{color:var(--bad);font-weight:600}
+.gpline{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,2fr) 90px 110px 40px;gap:8px;align-items:center}.gpline:has([hidden]){grid-template-columns:minmax(0,1fr) 90px 110px 40px}.gphead{grid-template-columns:minmax(0,1fr) 90px 110px 40px;margin-bottom:6px}
+@media(max-width:640px){.gpline,.gpline:has([hidden]){grid-template-columns:minmax(0,1fr) 72px 92px 40px}.gpline>select,.gpline>input:not(.num){grid-column:1/-1}.gphead{display:none}}
+.gpstep{display:grid;grid-template-columns:22px minmax(0,1fr) 150px 160px 40px;gap:8px;align-items:center}.gpit{padding:12px 14px;gap:8px}
+@media(max-width:640px){.gpstep{grid-template-columns:22px minmax(0,1fr) 40px}.gpstep>select{grid-column:2;grid-row:2}.gpstep>input[type=date]{grid-column:2;grid-row:3}.gpstep>button{grid-column:3;grid-row:1}}
+.gpcols{display:flex;gap:10px;flex-wrap:wrap}.gpcols label{position:relative;cursor:pointer}.gpcols input{position:absolute;opacity:0;inset:0}.gpcols i{display:block;width:40px;height:40px;border-radius:50%;border:2px solid var(--line)}.gpcols input:checked+i{outline:3px solid var(--pri);outline-offset:2px}.gpcols .hide{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.gpnews{align-items:flex-start}.gpnews.info{background:var(--pri-soft)}.gpnews p{margin:2px 0 0;font-size:14px}.gpon{background:var(--pri-soft);color:var(--pri)}.gpk{padding:10px 12px;display:grid;gap:4px;cursor:grab}.gpk .linkbtn{text-align:start}.gpyes{color:var(--ok)}.gpno{color:var(--warn)}
+.gpcc{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}@media(max-width:560px){.gpcc{grid-template-columns:1fr}}
+@media(max-width:560px){.composer .iconbtn{min-width:34px;width:34px}.composer [data-act=send],.composer [data-act=later]{flex:none}.composer .row:has(>:nth-child(10)) [data-act=send]{font-size:0;gap:0}}
+.gpts li{gap:8px;padding:6px 0;align-items:center}.gpts span{overflow-wrap:anywhere}
+.gptl{overflow-x:auto;padding:0;margin-bottom:12px}.gptw{min-width:100%;position:relative}.gpth,.gptr{display:grid;grid-template-columns:190px 1fr;min-height:40px;border-bottom:1px solid var(--line)}.gptr:last-child{border-bottom:0}.gpth>span,.gptr>.linkbtn{position:sticky;inset-inline-start:0;z-index:2;background:var(--surface);border-inline-end:1px solid var(--line);padding:8px 12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:start;display:block}
+.gpth>div,.gptr>div{position:relative;direction:ltr;background:repeating-linear-gradient(90deg,var(--line) 0 1px,transparent 1px var(--gpd))}.gpth i{position:absolute;top:10px;padding-inline-start:6px;font-style:normal;font-size:12px;color:var(--muted);white-space:nowrap}.gptr s{position:absolute;top:0;bottom:0;width:2px;background:var(--warn)}
+.gptb{position:absolute;top:8px;height:24px;border:0;border-radius:6px;background:var(--pri);color:var(--pri-ink);font-weight:500;font-size:12px;padding:0 8px;overflow:hidden;white-space:nowrap;text-align:start;cursor:pointer}.gptb.done{background:var(--ok)}.gptb.late{background:var(--bad)}
+@media(max-width:640px){.gptw{width:auto}.gpth,.gptr{grid-template-columns:120px 1fr}}
+#gplive:fullscreen{background:var(--bg);padding:32px;overflow:auto;font-size:1.25em;zoom:1.3}#gplive:fullscreen button{display:none}

@@ -29,7 +29,10 @@ export const OUTCOMES = ['Appointment booked', 'Follow up later', 'Question answ
 /** After how many hours somebody is tried again. Everything else ends the matter. */
 const AGAIN: Record<string, number> = { 'No answer': 4, 'Left voicemail': 24, 'Follow up later': 24 };
 /** What a call with this result means for the place in the list. */
-export const settle = (q: Q, item: string, outcome: string, note: string | null = null) => q.one(`update call_items i set outcome = $2, note = coalesce($3, i.note), locked_at = null, status = case when $4::int > 0 and i.tries < l.tries then 'Waiting' else 'Done' end, user_id = case when $4::int > 0 and i.tries < l.tries then null else i.user_id end, next_at = now() + $4::int * interval '1 hour', done_at = case when $4::int > 0 and i.tries < l.tries then null else now() end from call_lists l where l.id = i.list_id and i.id = $1 returning i.*`, [item, outcome, note, AGAIN[outcome] || 0]);
+export const settle = async (q: Q, item: string, outcome: string, note: string | null = null) => {
+  const i = await q.one(`update call_items i set outcome = $2, note = coalesce($3, i.note), locked_at = null, status = case when $4::int > 0 and i.tries < l.tries then 'Waiting' else 'Done' end, user_id = case when $4::int > 0 and i.tries < l.tries then null else i.user_id end, next_at = now() + $4::int * interval '1 hour', done_at = case when $4::int > 0 and i.tries < l.tries then null else now() end from call_lists l where l.id = i.list_id and i.id = $1 returning i.*`, [item, outcome, note, AGAIN[outcome] || 0]);
+  if (i?.message_id) await q.all(`update messages set extra = coalesce(extra, '{}') || jsonb_build_object('outcome', $2::text) where id = $1`, [i.message_id, outcome]); return i;
+};
 
 const zoneOf = (phone: string | null, dial: string, own: string) => zonesOf(e164(phone, dial), own);
 const free = (q: Q, list: string) => q.all(`update call_items set status = 'Waiting', user_id = null, locked_at = null where list_id = $1 and status = 'Calling' and locked_at < now() - interval '30 minutes'`, [list]);

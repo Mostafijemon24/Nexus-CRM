@@ -10,12 +10,14 @@ import { MINE, mineOf } from '../routes/inbox.ts';
 import { loginOf } from '../routes/channels.ts';
 import { noCall, phoneOf, type At, type Channel } from '../talk.ts';
 import { e164, el, hookUrl, identity, plain, TwilioError, twiml } from '../twilio.ts';
-import { bring, findRoom, hangup, hold, last, record, redirect, remove, room, setTape, tapes, type Tape } from './phone.ts';
+import { bring, rewatch, watch, type Ear, findRoom, hangup, hold, last, record, redirect, remove, room, setTape, tapes, type Tape } from './phone.ts';
 import { allowed, conf, waiting } from './settings.ts';
 import { lacks, nameOf } from '../carriers/base.ts';
 
 export type Hook = { c: Channel; at: At; b: Record<string, string>; z: Record<string, string>; q: Q };
-type Line = { message_id: string; cust: string | null; person: string | null; parent: 'cust' | 'person'; room: string | null; conf: string | null; moving: boolean; passing: boolean; part_at: Date | null; rec: 'off' | 'on' | 'paused'; own: boolean; sids: Tape[]; rec_at: Date | null; held_at: Date | null; help: Help | null };
+type Line = { message_id: string; cust: string | null; person: string | null; parent: 'cust' | 'person'; room: string | null; conf: string | null; moving: boolean; passing: boolean; part_at: Date | null; rec: 'off' | 'on' | 'paused'; own: boolean; sids: Tape[]; rec_at: Date | null; held_at: Date | null; help: Help | null; watch: Watch | null };
+/** Somebody of the team who listens in. */
+type Watch = { k: string; state: 'ringing' | 'in'; sid?: string; user: string; name: string; how: Ear };
 type Help = { k: string; state: 'ringing' | 'talking' | 'joined' | 'gone'; sid?: string; user?: string; phone?: string; name: string; why?: string };
 /* What is done beside a request. Tests wait for it. */
 const BUSY = new Set<Promise<unknown>>(); export const later = (f: () => Promise<unknown>) => { const x = new Promise(r => setTimeout(r, 0)).then(f).catch(e => console.error('call:', e.message)).finally(() => BUSY.delete(x)); BUSY.add(x) };
@@ -44,7 +46,7 @@ export async function apart(h: Hook, m: any): Promise<string | null> {
   if (me && me !== x.cust && (me !== x.person || x.passing)) return twiml(el('Hangup')); return null;
 }
 async function finish(q: Q, m: any, x: Line, c: Channel) {
-  await q.all(`update messages set status = 'Answered', seconds = coalesce(seconds, 0) + $2 where id = $1 and status = 'In progress'`, [m.id, x.part_at ? secs((Date.now() - +new Date(x.part_at)) / 1000) : 0]); await q.all('update line_calls set room = null, conf = null, part_at = null, moving = false, held_at = null, help = null where message_id = $1', [m.id]);
+  await q.all(`update messages set status = 'Answered', seconds = coalesce(seconds, 0) + $2 where id = $1 and status = 'In progress'`, [m.id, x.part_at ? secs((Date.now() - +new Date(x.part_at)) / 1000) : 0]); await q.all('update line_calls set room = null, conf = null, part_at = null, moving = false, held_at = null, help = null, watch = null where message_id = $1', [m.id]);
   if (x.help?.sid && x.help.state === 'ringing') { const s = x.help.sid; later(() => hangup(loginOf(c), s)) }
 }
 /** Twilio says that a leg has ended. True when that is not the end of the call, or when everything is done already. */
@@ -55,6 +57,8 @@ export const LINE_HOOKS: Record<string, (h: Hook, call: (h: any) => Promise<any>
   async room(h, call) { const m = await call(h), x = m.ln as Line | null; return x?.room && m.status === 'In progress' ? door(h, m, x.room) : twiml(el('Hangup')) },
   async left(h, call) { const m = await call(h), x = await line(h.q, m.id, true); if (x?.room && !x.passing && (h.b.CallSid === x.cust || h.b.CallSid === x.person)) await finish(h.q, m, x, h.c); return twiml(el('Hangup')) },
   hold: h => waiting(h.q, h.at, hookUrl(h.c.hook, 'hold', { m: h.z.m || '' })),
+  /** News about somebody who listens in. */
+  async watcher(h, call) { const m = await call(h), x = await line(h.q, m.id, true), w = x?.watch, s = h.b.CallStatus || ''; if (!w || w.k !== h.z.k) return ''; if (/^(in-progress|answered)$/.test(s)) await h.q.all('update line_calls set watch = $2 where message_id = $1', [m.id, { ...w, sid: h.b.CallSid || w.sid, state: 'in' }]); else if (over(s)) await h.q.all('update line_calls set watch = null where message_id = $1', [m.id]); return '' },
   /** News about the third person. */
   async helper(h, call) {
     const m = await call(h), x = await line(h.q, m.id, true), p = x?.help, s = h.b.CallStatus || ''; if (!x || !p || p.k !== h.z.k) return '';
@@ -66,11 +70,11 @@ export const LINE_HOOKS: Record<string, (h: Hook, call: (h: any) => Promise<any>
 export async function passed(h: Hook, m: any) {
   const x = m.ln as Line | null; await h.q.all(`update messages set status = 'In progress', seconds = case when $2::int > 0 then coalesce(seconds, 0) + $2 else seconds end where id = $1`, [m.id, x?.part_at ? secs((Date.now() - +new Date(x.part_at)) / 1000) : 0]); if (!x) return;
   // A recording between two phones ends here. dial() starts the next one, unless it was paused.
-  await h.q.all(`update line_calls set person = null, parent = 'cust', room = null, conf = null, part_at = null, held_at = null, moving = false, passing = true, help = null, sids = case when own then sids else '[]' end where message_id = $1`, [m.id]); m.ln = { ...x, person: null, room: null };
+  await h.q.all(`update line_calls set person = null, parent = 'cust', room = null, conf = null, part_at = null, held_at = null, moving = false, passing = true, help = null, watch = null, sids = case when own then sids else '[]' end where message_id = $1`, [m.id]); m.ln = { ...x, person: null, room: null };
 }
 
 /* ---- What the team does ---- */
-type On = { c: Acc; at: At; t: Channel; m: any; x: Line };
+export type On = { c: Acc; at: At; t: Channel; m: any; x: Line };
 const SEE = `(${MINE} or m.user_id = $1 or l.help->>'user' = $1::text)`;
 async function find(r: any): Promise<{ c: Acc; m: any; t: Channel | null }> {
   const c = await account(r); return await tx(c.scope, async q => { const m = await q.one(`select m.*, c.name, to_jsonb(l) as ln from messages m join contacts c on c.id = m.contact_id left join line_calls l on l.message_id = m.id where ${SEE} and m.id = $2 and m.channel = 'Call'`, [mineOf(c), id(r.params.id)]) || fail(404, 'Not found'); return { c, t: await phoneOf(q, m) || null, m } });
@@ -81,11 +85,11 @@ async function running(r: any): Promise<On> {
 }
 const set = (o: On, s: string, v: unknown[] = []) => tx(o.c.scope, q => q.all(`update line_calls set ${s} where message_id = $1`, [o.m.id, ...v]));
 /** Twilio says no: the person reads why. */
-const said = async <T>(f: () => Promise<T>): Promise<T> => { try { return await f() } catch (e) { if (e instanceof TwilioError) return fail(409, e.status === 404 ? 'This call is not running any more' : e.message); throw e } };
+export const said = async <T>(f: () => Promise<T>): Promise<T> => { try { return await f() } catch (e) { if (e instanceof TwilioError) return fail(409, e.status === 404 ? 'This call is not running any more' : e.message); throw e } };
 /** Somebody is in the room only a moment after they were sent there. */
 const soon = async <T>(f: () => Promise<T>): Promise<T> => { for (let i = 0; ; i++) try { return await f() } catch (e) { if (!(e instanceof TwilioError) || e.status !== 404 || i >= 12) throw e; await nap(600) } };
 /** One thing at a time in a call. A step that hangs lets go after half a minute. */
-async function alone<T>(r: any, f: (o: On) => Promise<T>): Promise<T> {
+export async function alone<T>(r: any, f: (o: On) => Promise<T>): Promise<T> {
   const o = await running(r); if (!(await tx(o.c.scope, q => q.one(`update line_calls set busy_until = now() + interval '30 seconds' where message_id = $1 and (busy_until is null or busy_until < now()) returning 1 as ok`, [o.m.id])))) fail(409, 'One moment, the last step is still running'); try { o.x = (await tx(o.c.scope, q => line(q, o.m.id)))!; return await f(o) } finally { await set(o, 'busy_until = null') }
 }
 /** The room of this call at Twilio. The call is moved there when it is not in one yet. */
@@ -132,7 +136,7 @@ export async function callRoutes(app: FastifyInstance) {
     const { c, m, t } = await find(r), x = m.ln as Line | null; return await tx(c.scope, async q => {
       const s = await conf(q), on = m.status === 'In progress' && !!x?.cust && !!x.person && !x.passing, h = x?.help; const p = m.user_id ? await q.one('select name from users where id = $1', [m.user_id]) : null;
       const d = await q.one(`select d.machine, d.dropped, i.status as item, i.outcome from dial_calls d left join call_items i on i.message_id = d.message_id where d.message_id = $1`, [m.id]);
-      return { on, status: m.status, rec: x?.rec || 'off', since: x?.rec === 'paused' ? x.rec_at : null, held: x?.held_at || null, help: h ? { state: h.state, name: h.name, user: h.user || null, why: h.why } : null, mine: m.user_id === c.me.id, admin: c.admin, asked: h?.user === c.me.id && h.state !== 'gone', who: p?.name || null, no: lacks(t), pause: allowed(s.pause, c.admin) && !lacks(t).pause, start: allowed(s.start, c.admin) && !lacks(t).start, remind: s.remind, dial: d || null };
+      return { on, status: m.status, rec: x?.rec || 'off', since: x?.rec === 'paused' ? x.rec_at : null, held: x?.held_at || null, help: h ? { state: h.state, name: h.name, user: h.user || null, why: h.why } : null, watch: x?.watch && (c.admin || x.watch.how !== 'listen') ? { name: x.watch.name, how: x.watch.how, mine: x.watch.user === c.me.id, state: x.watch.state } : null, mine: m.user_id === c.me.id, admin: c.admin, out: m.is_out, asked: h?.user === c.me.id && h.state !== 'gone', who: p?.name || null, no: lacks(t), pause: allowed(s.pause, c.admin) && !lacks(t).pause, start: allowed(s.start, c.admin) && !lacks(t).start, remind: s.remind, dial: d || null };
     });
   });
   app.get(K + '/log', async r => { const { c, m } = await find(r); return await tx(c.scope, q => q.all('select l.kind, l.at, l.who, u.name from line_log l left join users u on u.id = l.user_id where l.message_id = $1 order by l.at, l.id limit 200', [m.id])) });
@@ -159,8 +163,20 @@ export async function callRoutes(app: FastifyInstance) {
   /** The other person takes over, and the one who asked leaves. */
   app.post(K + '/through', async r => await alone(r, o => said(async () => {
     const h = helped(o, 'talking', 'joined'), l = loginOf(o.t), f = await toRoom(o), old = o.x.person!; await soon(() => last(l, f, h.sid, true)); await soon(() => last(l, f, old, false)); await holdOff(o, f);
-    await tx(o.c.scope, async q => { await q.all('update line_calls set person = $2, help = null where message_id = $1', [o.m.id, h.sid]); if (h.user) await q.all('update messages set user_id = $2 where id = $1', [o.m.id, h.user]); await log(q, o.at, o.m.id, 'pass', o.c.me.id, h.name) }); await remove(l, f, old); return { name: h.name };
+    await tx(o.c.scope, async q => { await q.all('update line_calls set person = $2, help = null where message_id = $1', [o.m.id, h.sid]); if (h.user) await q.all('update messages set user_id = $2 where id = $1', [o.m.id, h.user]); await log(q, o.at, o.m.id, 'pass', o.c.me.id, h.name) }); const e = o.x.watch; if (e?.sid && e.how !== 'talk') await rewatch(l, f, e.sid, e.how, h.sid).catch(() => {}); await remove(l, f, old); return { name: h.name };
   })));
+  /** An admin listens to the call of a colleague, speaks only to the colleague, or joins in. The first time the call moves to a room, which both of them may hear as a short pause. */
+  app.post(K + '/watch', async r => {
+    const how = String((r.body as any)?.how || ''); return await alone(r, o => said(async () => {
+      if (!o.c.admin) fail(403, 'Only an admin can listen in'); if (o.m.user_id === o.c.me.id) fail(400, 'This is your own call'); const no = lacks(o.t).watch; if (no) fail(409, no); const w = o.x.watch, l = loginOf(o.t), f = how === 'stop' && !w ? '' : await toRoom(o);
+      if (how === 'stop') { if (w) { if (w.user !== o.c.me.id) fail(409, 'Somebody else listens to this call'); await set(o, 'watch = null'); if (w.sid) await hangup(l, w.sid) } return {} }
+      if (!['listen', 'whisper', 'talk'].includes(how)) return fail(400, 'Choose what to do'); const as = how as Ear;
+      if (w) { if (w.user !== o.c.me.id) return fail(409, 'Somebody else already listens to this call'); if (!w.sid || w.state !== 'in') return fail(409, 'One moment, the last step is still running'); await soon(() => rewatch(l, f, w.sid!, as, o.x.person!)); await tx(o.c.scope, async q => { await q.all('update line_calls set watch = $2 where message_id = $1', [o.m.id, { ...w, how }]); await log(q, o.at, o.m.id, 'ear-' + how, o.c.me.id) }); return {} }
+      const k = Math.random().toString(36).slice(2, 12), me: Watch = { k, state: 'ringing', user: o.c.me.id, name: o.c.me.name, how: as }; await set(o, 'watch = $2', [me]); const to = `client:${identity(o.at.account, o.c.me.id)}?${new URLSearchParams({ m: o.m.id, name: o.m.name, contact: o.m.contact_id, watch: '1' })}`;
+      try { const sid = await watch(l, f, { from: o.m.ours, to, report: hookUrl(o.t.hook, 'watcher', { m: o.m.id, k }), how: as, coach: o.x.person! }); await set(o, 'watch = watch || $2', [{ sid }]) } catch (e) { await set(o, 'watch = null'); throw e }
+      await tx(o.c.scope, q => log(q, o.at, o.m.id, 'ear-' + how, o.c.me.id)); return {};
+    }));
+  });
   /** Back to the customer, without the other person. */
   app.post(K + '/back', async r => await alone(r, o => said(async () => { const h = o.x.help, f = await toRoom(o); if (h) await set(o, 'help = null'); if (h?.sid && h.state !== 'gone') await hangup(loginOf(o.t), h.sid); await holdOff(o, f); if (h) await tx(o.c.scope, q => log(q, o.at, o.m.id, 'back', o.c.me.id, h.name)); return {} })));
 }

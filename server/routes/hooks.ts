@@ -17,6 +17,8 @@ import { withPhones } from '../native/ring.ts';
 import { apart, began, custOf, endedElsewhere, LINE_HOOKS, mayTape, passed } from '../line/calls.ts';
 import { heardMachine, machineOf } from '../line/machine.ts';
 import { sourceFor, touched } from '../line/sources.ts';
+import { barred } from '../gaps/calls.ts';
+import { bump, FREES, queueHooks, taken } from '../gaps/queue.ts';
 
 /** What phone companies send when the caller hides the number: the words ANONYMOUS, RESTRICTED, BLOCKED, UNKNOWN and UNAVAILABLE on the keypad. */
 const HIDDEN = new Set(['+266696687', '+7378742833', '+2562533', '+8656696', '+86282452253']);
@@ -52,12 +54,12 @@ const HOOKS: Record<string, (h: Hook) => Promise<string>> = {
     if (m && code === 21610) await h.q.all('update contacts set no_sms = true where id = $1', [m.contact_id]); return '';
   },
   async sms(h) {
-    const from = e164(h.b.From) || h.b.From || '', to = h.b.To || '', sid = h.b.MessageSid || h.b.SmsSid || ''; if (!sid || !from) return twiml(); if (await h.q.one('select 1 from messages where provider_id = $1', [sid])) return twiml();
+    const from = e164(h.b.From) || h.b.From || '', to = h.b.To || '', sid = h.b.MessageSid || h.b.SmsSid || ''; if (!sid || !from) return twiml(); if (await h.q.one('select 1 from messages where provider_id = $1', [sid]) || await barred(h.q, from)) return twiml();
     const files: NewFile[] = (h as any).files || [], lost = (h as any).lost as number, src = await sourceFor(h.q, to), contact = (await personFor(h.q, h.at, { phone: from, dial: h.c.config.dial, source: src?.name || 'Text message' }))!, stored = await receive(h.q, h.at, { contact, channel: 'SMS', body: (h.b.Body || '') + (lost ? `\n[${lost} files could not be fetched]` : ''), ours: to, theirs: from, provider: sid, files });
     if (stored && src) await touched(h.q, h.at, contact, 'text', src); const w = h.b.OptOutType ? ({ STOP: 'stop', START: 'start' } as any)[h.b.OptOutType.toUpperCase()] : await ownStop(h.q, h.b.Body || ''); if (stored && w) await h.q.all(`select set_config('app.how', $1, true)`, ['Text message: ' + String(h.b.Body || w).slice(0, 40)]); if (stored && w) await h.q.all('update contacts set no_sms = $2 where id = $1', [contact, w === 'stop']); else if (stored && !await answerWord(h.q, h.at, { contact, text: h.b.Body || '', ours: to, theirs: from })) await heard(h.q, h.at, { contact, channel: 'SMS', ours: to, theirs: from }); return twiml();
   },
   async voice(h) {
-    const n = await numberOf(h.q, h.b.To || ''); if (!n || !h.b.CallSid) return twiml(el('Reject')); const from = HIDDEN.has(h.b.From || '') ? null : e164(h.b.From), sid = h.b.CallSid;
+    const n = await numberOf(h.q, h.b.To || ''); if (!n || !h.b.CallSid) return twiml(el('Reject')); const from = HIDDEN.has(h.b.From || '') ? null : e164(h.b.From), sid = h.b.CallSid; if (await barred(h.q, from)) return twiml(el('Reject'));
     let m = await h.q.one('select m.*, k.name from messages m join contacts k on k.id = m.contact_id where m.provider_id = $1', [sid]);
     const src = await sourceFor(h.q, n.phone); if (!m) { const contact = (await personFor(h.q, h.at, { phone: from || undefined, dial: h.c.config.dial, source: src?.name || 'Call' }))!; if (src) await touched(h.q, h.at, contact, 'call', src); await receive(h.q, h.at, { contact, channel: 'Call', status: 'Ringing', ours: n.phone, theirs: from, provider: sid }); m = await h.q.one('update messages m set record = $2 from contacts k where k.id = m.contact_id and m.provider_id = $1 returning m.*, k.name', [sid, n.record]) }
     const v = await menuFor(h.q, n.phone); if (v) return enter(h, v, m, n, HELP);
@@ -75,8 +77,8 @@ const HOOKS: Record<string, (h: Hook) => Promise<string>> = {
   },
   /** On a forwarded phone somebody has to press a key, so that the voicemail of a mobile phone does not take the call. */
   async screen(h) { const m = await call(h), n = await numberOf(h.q, m.ours); return twiml(el('Gather', { numDigits: 1, timeout: 10, action: hookUrl(h.c.hook, 'taken', { m: m.id }) }, say(`Call for ${n?.label || 'you'}. Press any key to take it.`, 'en-US')), el('Hangup')) },
-  async taken(h) { const m = await call(h); await h.q.all(`update messages set status = 'In progress' where id = $1 and status = 'Ringing'`, [m.id]); await began(h, m, { cust: custOf(h, m), person: h.b.CallSid, parent: 'cust', talking: true }); return twiml() },
-  async leg(h) { const m = await call(h); if (isId(h.z.u)) await h.q.all(`update messages set status = 'In progress', user_id = (select id from users where id = $2 and exists (select 1 from memberships where user_id = $2)), leg_id = case when is_out then leg_id else $3 end where id = $1 and status in ('Ringing', 'In progress')`, [m.id, h.z.u, h.b.CallSid || null]); await began(h, m, { cust: custOf(h, m), person: h.b.CallSid, parent: 'cust', talking: true }); return '' },
+  async taken(h) { const m = await call(h); await taken(h.q, m.id); await h.q.all(`update messages set status = 'In progress' where id = $1 and status = 'Ringing'`, [m.id]); await began(h, m, { cust: custOf(h, m), person: h.b.CallSid, parent: 'cust', talking: true }); return twiml() },
+  async leg(h) { const m = await call(h); await taken(h.q, m.id); if (isId(h.z.u)) await h.q.all(`update messages set status = 'In progress', user_id = (select id from users where id = $2 and exists (select 1 from memberships where user_id = $2)), leg_id = case when is_out then leg_id else $3 end where id = $1 and status in ('Ringing', 'In progress')`, [m.id, h.z.u, h.b.CallSid || null]); await began(h, m, { cust: custOf(h, m), person: h.b.CallSid, parent: 'cust', talking: true }); return '' },
   async voicemail(h) { const m = await call(h), s = secs(h.b.RecordingDuration); if (h.b.RecordingSid && s > 0) { await h.q.all(ADD, [m.id, h.b.RecordingSid, s, 'voicemail']); await missed(h, m, 'Voicemail') } return twiml(el('Hangup')) },
   async recorded(h) { const m = await call(h); if (h.b.RecordingSid && h.b.RecordingStatus !== 'failed' && h.b.RecordingStatus !== 'absent') await h.q.all(h.z.own ? ADD.replace(`'kind', $4::text`, `'kind', $4::text, 'own', true`) : ADD, [m.id, h.b.RecordingSid, secs(h.b.RecordingDuration), 'call']); return '' },
   /** Twilio reports the end of every call here, also when something above never arrived. */
@@ -107,7 +109,7 @@ const HOOKS: Record<string, (h: Hook) => Promise<string>> = {
   },
   menu: h => pressed(h, HELP), 'menu-rang': h => rang(h, HELP), line: h => lineAnswered(h),
   async transfer(h) { const m = await call(h), n = await numberOf(h.q, m.ours), p = e164(h.z.p); if (!isId(h.z.u) && !p) return twiml(el('Hangup')); await passed(h, m); if (p) return twiml(dial(h, m, n, 2, el('Number', { statusCallback: hookUrl(h.c.hook, 'taken', { m: m.id }), statusCallbackEvent: 'answered' }, plain(p)), { callerId: m.ours })); return twiml(dial(h, m, n, 2, client(h, m, m.name, [h.z.u!]).join(''))) },
-  machine: h => heardMachine(h, call), ...Object.fromEntries(Object.entries(LINE_HOOKS).map(([k, f]) => [k, (h: Hook) => f(h, call)])),
+  machine: h => heardMachine(h, call), ...queueHooks(() => HELP), ...Object.fromEntries(Object.entries(LINE_HOOKS).map(([k, f]) => [k, (h: Hook) => f(h, call)])),
 };
 const closed = (h: Hook, m: any) => h.q.all(`update messages set status = 'Answered' where id = $1 and status = 'In progress'`, [m.id]);
 const HELP: Help = { ringing, client, dial, missed, call, numberOf };
@@ -117,7 +119,7 @@ const forward = (h: Hook, m: any, n: any) => dial(h, m, n, 2, el('Number', { url
 /** The same answers for another phone company, whose request was checked and put into the words of Twilio in server/carriers. */
 export async function answerFor(c: Channel, what: string, b: Record<string, string>, z: Record<string, string>, extra: object = {}): Promise<string> {
   const at = { agency: c.agency_id, account: c.account_id }, ai = Object.hasOwn(AI_HOOKS, what) ? AI_HOOKS[what] : null, f = Object.hasOwn(HOOKS, what) ? HOOKS[what] : null; if (ai) return await ai({ c, at, b, z }); if (!f) return fail(404, 'Not found');
-  return await tx({ scope: 'account', ...at }, q => f({ c, at, b, z, q, ...extra })) || '';
+  const x = await tx({ scope: 'account', ...at }, q => f({ c, at, b, z, q, ...extra })) || ''; if (FREES.has(what)) bump(c, at); return x;
 }
 
 export default async function (app: FastifyInstance) {
@@ -127,7 +129,7 @@ export default async function (app: FastifyInstance) {
     const b = (r.body && typeof r.body === 'object' ? r.body : {}) as Record<string, string>, token = secret(c).token; if (!signed(token, String(r.headers['x-twilio-signature'] || ''), r.raw.url || '', b)) return fail(403, 'This request was not signed by Twilio');
     const at = { agency: c.agency_id, account: c.account_id }, extra: any = {}; if (ai) return p.type('text/xml; charset=utf-8').send(await withPhones(at, await ai({ c, at, b, z: r.query as any })));
     if (what === 'sms' && Number(b.NumMedia) > 0) { const l = await Promise.allSettled(Array.from({ length: Math.min(10, Number(b.NumMedia)) }, async (_, i) => { const type = b['MediaContentType' + i] || 'application/octet-stream'; return { name: `file-${i + 1}.${type.split('/')[1]?.replace(/[^\w]+.*/, '') || 'bin'}`, type, data: await media({ sid: c.config.sid, token }, b['MediaUrl' + i] || '', 10e6) } })); extra.files = l.filter(x => x.status === 'fulfilled').map(x => (x as any).value); extra.lost = l.length - extra.files.length }
-    const x = await withPhones(at, await tx({ scope: 'account', ...at }, q => f!({ c, at, b, z: r.query as any, q, ...extra }))); return p.type(x ? 'text/xml; charset=utf-8' : 'text/plain').send(x);
+    const x = await withPhones(at, await tx({ scope: 'account', ...at }, q => f!({ c, at, b, z: r.query as any, q, ...extra }))); if (FREES.has(what)) bump(c, at); return p.type(x ? 'text/xml; charset=utf-8' : 'text/plain').send(x);
   });
   /** Pictures that go out in a text message. Twilio fetches them here with a link that stops working after two days. */
   app.get('/hooks/file/:token', async (r, p) => { const t = unsign((r.params as any).token); if (t?.k !== 'file') return fail(404, 'Not found'); const f = await tx({ scope: 'account', agency: t.g, account: t.c }, q => q.one('select type, data from files where id = $1', [t.f])); if (!f) return fail(404, 'Not found'); // Whoever sent the file also named its kind. A page or a script of theirs must never run at our own address.

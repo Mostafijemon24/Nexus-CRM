@@ -13,7 +13,7 @@ document.addEventListener('change',e=>{const b=e.target.closest?.('#rppf');if(b&
 Object.assign(ACT,{
 rpnew:()=>modal('New report',form([['name','Name','text',''],['start','Start with','select','month','',[['month','A monthly report'],['ads','An advertising report'],['blank','Nothing, I build it myself']]]],'rn'),{ok:'Make it',onOk:async v=>{const r=await api('POST',A('/report/own'),v);close();go('rp-report/'+r.id)}}),
 rpopen:i=>go('rp-report/'+i),
-rpmenu:i=>pop(EL,[['Open','rpopen:'+i,'eye'],...(isAdmin()?[['Schedule','rpplan:'+i,'clock'],['Share','rpshare:'+i,'share-2'],...(rpRow(i).mails.length?[['Send now','rpsend:'+i,'send']]:[])]:[]),['Make a copy','rpcopy:'+i,'copy'],['Delete','rpdel:'+i,'trash-2']]),
+rpmenu:i=>pop(EL,[['Open','rpopen:'+i,'eye'],...(isAdmin()?[['Schedule','rpplan:'+i,'clock'],['Share','rpshare:'+i,'share-2'],...(rpRow(i).mails.length?[['Send now','rpsend:'+i,'send']]:[])]:[]),...(isAdmin()?[['Show on the dashboard','gpdash:'+i,'layout-dashboard']]:[]),['Make a copy','rpcopy:'+i,'copy'],['Delete','rpdel:'+i,'trash-2']]),
 rpname:i=>modal('Rename',form([['name','Name','text',rpRow(i).name]],'rn'),{onOk:async v=>{await api('PUT',A('/report/own/'+i),v);saved()}}),
 rpcopy:async i=>{const r=rpRow(i),x=await api('POST',A('/report/own'),{name:r.name+' 2',doc:r.doc,days:r.days});go('rp-report/'+x.id)},
 rpdel:i=>confirmBox('Delete this report?','Links to it stop working, and it is not sent any more.','Delete',async()=>{await api('DELETE',A('/report/own/'+i));saved('Deleted')}),

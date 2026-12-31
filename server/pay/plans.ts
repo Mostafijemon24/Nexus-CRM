@@ -1,4 +1,5 @@
 // What an agency sells to its clients and the platform to its agencies: plans, the money in a wallet, and what happens when somebody does not pay.
+import { agencySkin } from '../gaps/look.ts';
 import { urlFor } from '../config.ts';
 import { tx, type Q } from '../db.ts';
 import { agencyHost, audit, fail, type Agency } from '../http.ts';
@@ -89,7 +90,7 @@ export async function open(q: Q, s: any): Promise<Buyer> {
 export async function ready(id: string) {
   const x = await tx(SYS, async q => { const s = await q.one('select s.*, p.snapshot_id from sign_ups s left join plans p on p.id = s.plan_id where s.id = $1', [id]); if (!s?.made) return null; const g = (await q.one<Agency>('select * from agencies where id = $1', [s.agency_id || s.made]))!; return { s, g, snap: s.agency_id && s.snapshot_id ? await q.one('update snapshots set used = used + 1 where id = $1 returning name, data', [s.snapshot_id]) : null } }); if (!x) return;
   if (x.snap?.data) await load(x.s.agency_id, x.s.made, x.snap.name, x.snap.data, 'System').catch(e => console.error('snapshot:', e.message)); const l = langOf(x.s.data.lang);
-  await mail(x.s.data.email, `${t(l, 'Your account is ready')}: ${x.s.data.business}`, `${t(l, 'Hello')} ${x.s.data.name},\n\n${t(l, 'Your account is ready. Log in with your email and the password you chose:')}\n${urlFor(agencyHost(x.g))}\n\n${x.s.agency_id ? x.g.name : ''}`, x.s.agency_id ? x.g.name : undefined);
+  await mail(x.s.data.email, `${t(l, 'Your account is ready')}: ${x.s.data.business}`, `${t(l, 'Hello')} ${x.s.data.name},\n\n${t(l, 'Your account is ready. Log in with your email and the password you chose:')}\n${urlFor(agencyHost(x.g))}\n\n${x.s.agency_id ? x.g.name : ''}`, x.s.agency_id ? { from: x.g.name, skin: agencySkin(x.g) } : undefined);
 }
 
 /* ---- Money in a wallet ---- */
@@ -120,7 +121,7 @@ export async function lowWallets() {
 /** Writes to the people who decide: the admins of the account, or the owners of the agency. */
 export async function write(b: Buyer, head: string, body: string, to: string) {
   const x = await tx(SYS, async q => ({ g: (await q.one<Agency>('select * from agencies where id = $1', [b.agency]))!, name: await nameOf(q, b), l: await q.all(`select distinct u.email, u.lang from users u join memberships m on m.user_id = u.id where m.agency_id = $1 and case when $2::uuid is null then m.account_id is null and m.role = 'owner' else m.account_id = $2 and m.role = 'admin' end`, [b.agency, b.account]) }));
-  for (const u of x.l) await mail(u.email, `${t(u.lang, head)}: ${x.name}`, `${t(u.lang, body)}\n\n${urlFor(agencyHost(x.g))}/#${to}`, b.account ? { from: x.g.brand?.sender || x.g.name, replyTo: x.g.brand?.support || undefined } : undefined);
+  for (const u of x.l) await mail(u.email, `${t(u.lang, head)}: ${x.name}`, `${t(u.lang, body)}\n\n${urlFor(agencyHost(x.g))}/#${to}`, b.account ? { from: x.g.brand?.sender || x.g.name, replyTo: x.g.brand?.support || undefined, skin: agencySkin(x.g) } : undefined);
 }
 const STEPS: [number, string, string][] = [[0, 'Your payment did not work', 'We could not collect the payment for your plan. Please check your card. We will try again on day 3 and day 7.'], [3, '', ''], [7, 'Your payment is still open', 'We tried your card again and it did not work. Please pay or change the card, so that everything keeps running.'], [10, 'Your account will be paused soon', 'The payment for your plan is still missing. In four days the account is paused. Your data stays safe.'], [14, 'Your account is paused', 'The payment for your plan is missing. Nothing was deleted: everything runs again as soon as it is paid.']];
 export async function dunning() {

@@ -1,3 +1,4 @@
+import { agencySkin } from '../gaps/look.ts';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { gate } from '../agencies/guard.ts';
 import { attempt, bad, good } from '../shield/login.ts';
@@ -53,7 +54,7 @@ export async function mailReset(r: FastifyRequest, to: string) {
     const l = await sendLink(q, { kind: 'reset', email: to, host: hostOf(r), hours: 1, mailed: true }); if (u) return l; await q.all('delete from links where token_hash = $1', [sha(l.split('/').pop()!)]); return null;
   }) : null;
   const brand = s.kind === 'agency' ? s.agency.brand : {};
-  if (link) void mail(to, 'Choose a new password', `Open this link to choose a new password. It works once and for one hour.\n\n${link}\n\nIf you did not ask for this, you can ignore this email.`, s.kind === 'agency' ? { from: brand.sender || s.agency.name, replyTo: brand.support || undefined } : undefined);
+  if (link) void mail(to, 'Choose a new password', `Open this link to choose a new password. It works once and for one hour.\n\n${link}\n\nIf you did not ask for this, you can ignore this email.`, s.kind === 'agency' ? { from: brand.sender || s.agency.name, replyTo: brand.support || undefined, skin: agencySkin({ name: s.agency.name, brand }) } : undefined);
 }
 
 export default async function (app: FastifyInstance) {
