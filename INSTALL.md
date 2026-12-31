@@ -28,6 +28,14 @@ Nothing to do on the server. Each sub-account connects its own Twilio account un
 
 A mail server inside your own network is refused for safety. If you really use one, put `MAIL_PRIVATE=on` in `.env`.
 
+## Pages on a client's own domain
+
+Nothing to do on the server. The client adds the domain in the CRM under Settings, Page domains, and puts the two records shown there at the company where the domain was bought (`CNAME` and `TXT`). After "Check now" the page opens there with its own certificate. A domain without `www` often cannot have a `CNAME`; use `www` and forward the short address to it.
+
+## Emails to many people
+
+Campaigns and automations send through the mailbox of the sub-account. Normal mailboxes allow only a few hundred emails a day; ask the provider for the limit and set the pace below it. For more, enter the SMTP details of a sending service as the mailbox. Set up SPF, DKIM and DMARC for the domain, otherwise the emails end up as spam.
+
 ## Google Drive for backups
 
 1. In [Google Cloud Console](https://console.cloud.google.com), make a project and turn on **Google Drive API**.
@@ -56,6 +64,6 @@ It asks for the recovery key. The present database is kept as `nexus_old`. One a
 
 ## Good to know
 
-- Account backups hold all messages and files. They do not hold the logins of Twilio and the mailbox (connect them again in a restored copy) or call recordings, which stay at Twilio. A restored copy never sends messages that were waiting.
+- Account backups hold all messages and files. They do not hold the logins of Twilio and the mailbox (connect them again in a restored copy) or call recordings, which stay at Twilio. A restored copy never sends messages that were waiting, and its automations are off until you turn them on.
 - Certificates come from Let's Encrypt, which gives at most 50 new ones per domain each week. Do not add more than about 45 new agencies in one week.
 - See what happens: `docker compose ps` and `docker compose logs -f app worker`

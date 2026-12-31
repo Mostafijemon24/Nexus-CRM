@@ -2,7 +2,7 @@
 
 An all-in-one CRM for agencies and their clients. It runs on your own server, under your own name.
 
-**What works today (steps 1 to 3)**
+**What works today (steps 1 to 4)**
 
 - Three levels: platform owner, agencies, sub-accounts. Each agency has its own address, name, colour and logo, and can use its own domain.
 - Logins with roles, invitations, password reset, two-step login and a list of devices.
@@ -16,6 +16,13 @@ An all-in-one CRM for agencies and their clients. It runs on your own server, un
 - One inbox for text messages, email, calls and team notes, one conversation per person. Failed messages are shown with the reason and can be sent again. Messages can be planned, and answers can be saved as snippets.
 - Text messages and calls over each sub-account's own Twilio account: calls in the browser, forwarding, voicemail, recording, transfer, and a text message after a missed call. STOP and START are respected.
 - Email over the account's own mailbox (IMAP and SMTP).
+- A page and email designer: drag blocks and ready sections, 12 page and 12 email templates, phone and desktop view, earlier versions, split test, countdown, password, page numbers.
+- A form builder: more than 30 kinds of fields, questions that depend on answers, calculation, scores, several pages, file upload, signature, booking inside a form, a spreadsheet of answers.
+- Workflows drawn as steps: starts, waits, yes or no, split test, repeat, goal, text messages, emails, tasks, deals, webhooks. The database remembers every step, so a restart of the server neither loses a step nor does it twice.
+- Email automation: a row of emails with the time between them, opened and clicked for each one.
+- Campaigns: one text message or email to many people, at a steady pace, with a second subject to compare. Unsubscribe and STOP are respected.
+- Email forwarding by rules, answers to key words in text messages, and a target for how fast customers get an answer.
+- Forms and a booking button on a website made elsewhere (one line of code, or a WordPress plugin to download), and pages on a client's own domain.
 - Audit log. 11 languages, right to left included. Light and dark. Phone and desktop.
 
 The screen "Build progress" inside the CRM shows what comes next.
