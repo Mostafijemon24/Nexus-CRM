@@ -1,6 +1,6 @@
 // Accounting and shops: QuickBooks, Xero, Shopify, WooCommerce. What was sent, what came, and every order.
 const BKWHO=[['bought','Have ordered'],['repeat','Have ordered more than once'],['recent','Ordered in the last 30 days'],['lapsed','No order for 90 days'],['cart','Left a cart in the last 30 days'],['agreed','Agreed to emails in the shop'],['never','Never ordered']];
-const BKK={customer:'Customer',product:'Product',invoice:'Invoice',payment:'Payment',sale:'Sale',refund:'Refund'},BKW={Stripe:'Stripe',PayPal:'PayPal',Manual:'Cash, transfer and other','Gift card':'Gift cards'};
+const BKK={customer:'Customer',product:'Product',invoice:'Invoice',payment:'Payment',sale:'Sale',refund:'Refund'},BKW={Stripe:'Stripe',PayPal:'PayPal',Square:'Square',Manual:'Cash, transfer and other','Gift card':'Gift cards'};
 const bkM=(n,c)=>n==null?'':`<span class="num nowrap" data-no-tr>${esc(mfmt(n,c||'USD',loc()))}</span>`,bkTab=()=>{const l=isAdmin()?['Accounting','Shops','Orders','Left carts','Products']:['Orders','Left carts','Products'];return l.includes(ST.tab.bk)?ST.tab.bk:l[0]};
 const bkTabs=()=>`<div class="tabs" role="tablist">${(isAdmin()?['Accounting','Shops','Orders','Left carts','Products']:['Orders','Left carts','Products']).map(t=>`<button role="tab" aria-selected="${t===bkTab()}" data-act="bktab:${t}">${t}</button>`).join('')}</div>`;
 const bkQ=()=>ST.q['bk'+bkTab()]??={q:''},BKP={Orders:'orders','Left carts':'carts',Products:'goods'},bkWho=r=>r.contact_id?`<button type="button" class="linkbtn" data-go="contact/${r.contact_id}">${u(r.contact)}</button>`:r.name||r.email?u(r.name||r.email):'<span class="muted">Not known</span>';
@@ -12,7 +12,7 @@ if(D.shops?.some(s=>s.state==='Importing')&&bkTab()==='Shops'||bkTab()==='Accoun
 ACT.bktab=t=>{ST.tab.bk=t;return render(true)};
 const bkFilter=(ph,l)=>{const s=bkQ();return`<div class="toolbar"><input class="in" type="search" id="bkq" data-in="bkq" placeholder="${ph}" aria-label="${ph}" value="${esc(s.q)}">${l.map(([k,t,o])=>`<select class="in" data-ch="bkf" data-k="${k}" aria-label="${esc(t)}"><option value="">${esc(t)}</option>${o.map(x=>Array.isArray(x)?x:[x,x]).map(([a,b,own])=>`<option value="${esc(a)}" ${own?'data-no-tr':''} ${s[k]===a?'selected':''}>${esc(b)}</option>`).join('')}</select>`).join('')}</div>`};
 let bkT;INPUT.bkq=t=>{bkQ().q=t.value;clearTimeout(bkT);bkT=setTimeout(()=>render(true),250)};CHANGE.bkf=t=>{bkQ()[t.dataset.k]=t.value;return render(true)};
-const bkMore=()=>D.L.rows.length<D.L.total?`<div class="tfoot"><span></span>${btn('Show more',{act:'bkmore'})}</div>`:'';
+const bkMore=()=>(D.L.rows.length<D.L.total)?`<div class="tfoot"><span></span>${btn('Show more',{act:'bkmore'})}</div>`:'';
 ACT.bkmore=async()=>{const r=await get(A(bkUrl())+qs({...bkQ(),offset:D.L.rows.length}));D.L.rows.push(...r.rows);D.L.total=r.total;draw(true)};
 const bkNone=(...a)=>Object.values(bkQ()).some(Boolean)?empty('search','Nothing found','Try another word or take a filter away.'):empty(...a);
 

@@ -151,7 +151,7 @@ export async function callRoutes(app: FastifyInstance) {
     if (o.x.help && o.x.help.state !== 'gone') fail(409, 'Somebody else is already in this call'); const w = await whom(o, r.body), f = await toRoom(o), k = Math.random().toString(36).slice(2, 12); await holdOn(o, f); const help: Help = { k, state: 'ringing', ...w }; await tx(o.c.scope, async q => { await q.all('update line_calls set help = $2 where message_id = $1', [o.m.id, help]); await log(q, o.at, o.m.id, 'ask', o.c.me.id, w.name) });
     const to = w.phone || `client:${identity(o.at.account, w.user!)}?${new URLSearchParams({ m: o.m.id, name: o.m.name, contact: o.m.contact_id, ask: o.c.me.name })}`;
     try { const sid = await bring(loginOf(o.t), f, { from: o.m.ours, to, report: hookUrl(o.t.hook, 'helper', { m: o.m.id, k }), seconds: 40 }); await set(o, `help = help || $2 `, [{ sid }]) } catch (e) { await set(o, 'help = null'); throw e }
-    if (w.user) ringPhones(o.at, [w.user], { name: o.m.name, phone: o.m.theirs, call: o.m.id }); return { name: w.name };
+    /* Only the page is called here, so a phone that rings by itself gets the notice too. */ if (w.user) ringPhones(o.at, [w.user], { name: o.m.name, phone: o.m.theirs, call: o.m.id, other: true }); return { name: w.name };
   })));
   const helped = (o: On, ...s: Help['state'][]) => { const h = o.x.help; if (!h?.sid || !s.includes(h.state)) return fail(409, 'The other person is not in this call'); return h as Help & { sid: string } };
   /** All three talk. */

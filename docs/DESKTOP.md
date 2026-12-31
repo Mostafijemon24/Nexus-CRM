@@ -13,7 +13,7 @@ A sign beside the clock with the number of unread messages, notifications, a sma
 3. On github.com make a **private** repository and upload the content of the ZIP file, also the folder `.github`.
 4. **Settings, Secrets and variables, Actions, New repository secret**: name `UPLOAD_KEY`, value the key.
 5. **Actions, Installers, Run workflow**. It builds all three systems. You need no computer of your own.
-6. The page Desktop app then shows a Download button for each system. Your clients find it under **My login** and **Mobile app**, and at your address with `/desktop` at the end.
+6. The page Desktop app then shows a Download button for each system. Your clients find it under **My profile, Login and security** and **Mobile app**, and at your address with `/desktop` at the end.
 
 Without GitHub: build it on your own computers as `README.md` in the ZIP says, and upload the files on the same page.
 
@@ -35,4 +35,4 @@ Prices are from December 2026. On Windows the warning can stay for some time eve
 
 ## What was tried
 
-The Linux program was built and started, it took calls from a pretend page, and version 1.0.0 updated itself to 1.0.1 from the CRM. The Windows and Mac installers, the GitHub recipe and signing were not tried. Test your first version on one computer of each kind.
+The Linux program was built and started, it took calls from a pretend page, and version 1.0.0 updated itself to 1.0.1 from the CRM. The Windows installer was built on Linux (116 MB, without a signature), but nobody has installed it on a Windows computer yet. The GitHub recipe was checked for mistakes with actionlint, but not run. The Mac installer and signing were not tried. Test your first version on one computer of each kind.
