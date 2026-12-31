@@ -71,6 +71,18 @@ Campaigns and automations send through the mailbox of the sub-account. Normal ma
 4. Put the ID and the secret in `.env` as `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, then run `docker compose up -d`.
 5. In the CRM: Backups, Where it is kept, Google Drive, Connect.
 
+Files above 8 MB, such as videos, stand beside the database. When a place is connected they are encrypted and copied there once each, and fetched again when an account is restored. Without a connected place they exist only on the server.
+
+## Other services: social posts, ads, reviews, calendars
+
+The sign-in at Google, Microsoft, Meta, LinkedIn, TikTok, X, Pinterest, Threads and Slack needs keys of your own program there. Enter them once for everybody as platform owner under Outside services, or as an agency under Integrations. The page shows where to make each one. Redirect address for all of them: `https://crm.yourcompany.com/oauth/back`
+
+Most of these companies review your program before people outside your own team can connect. That takes days or weeks, so apply early. Until then only the test users you name there can connect.
+
+## Media storage
+
+`MEDIA_QUOTA_MB` in `.env` is the room for each account (2048 without an entry), `MEDIA_FILE_MB` the largest single file (200). Look at the free disk space before you raise them, then run `docker compose up -d`.
+
 ## Update
 
 Replace the files with the new version, keep `.env`, and run:

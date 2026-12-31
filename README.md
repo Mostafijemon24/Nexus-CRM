@@ -2,7 +2,7 @@
 
 An all-in-one CRM for agencies and their clients. It runs on your own server, under your own name.
 
-**What works today (steps 1 to 6)**
+**What works today (steps 1 to 7)**
 
 - Three levels: platform owner, agencies, sub-accounts. Each agency has its own address, name, colour and logo, and can use its own domain.
 - Logins with roles, invitations, password reset, two-step login and a list of devices.
@@ -36,6 +36,15 @@ An all-in-one CRM for agencies and their clients. It runs on your own server, un
 - Wallets: an agency pays for messages, calls and AI, and charges its clients with its own margin. Every use is one line in a ledger that nobody can change, and each day the total is compared with the bill of Twilio.
 - White label: name, colour, logo, login page, sender of emails, menu, own links, own CSS.
 - Licences for copies on other servers.
+- Websites with a menu, a blog, a map for search engines and own redirects; funnels with an extra offer, split tests, surveys, quizzes, QR codes, countdown timers, brand boards and a media library. An existing WordPress website is connected with an application password.
+- An online store with stock, delivery and digital goods; a restaurant with a menu, orders, table bookings and a screen for the kitchen; events with tickets that are scanned at the door; webinars.
+- Courses with lessons that open one after another, quizzes, tasks and certificates; communities, a portal for customers, points, levels and rewards.
+- Social posts for Facebook, Instagram, Google, LinkedIn, TikTok, YouTube, Pinterest, Threads, Bluesky and X; ads at Google and Meta; reviews and answers to them; video testimonials; partners with commissions; a check of the website for search engines and AI assistants.
+- A help desk with tickets, targets for answers, a help centre and satisfaction surveys; projects, jobs at the customer's place, timesheets.
+- Services, rooms and rentals with deposits, calendars in both directions with Google and Microsoft, goals, commissions, sales sequences, quotes that need approval.
+- Companies, own record types, duplicates, bulk actions with undo, lead scores, visitors of the website, team chat.
+- A power dialer, call scripts, call menus ("press 1 for ..."), and summaries and scores of recorded calls. Managed agents that do a job in the background, a studio for agents, tests for agents, and MCP in both directions.
+- Reports about where leads come from, own reports, 41 ready-made automations, an API with its own reference, webhooks, installable apps, and news for the team.
 - Audit log. 11 languages, right to left included. Light and dark. Phone and desktop.
 
 The screen "Build progress" inside the CRM shows what comes next.
@@ -51,11 +60,12 @@ Node.js 22 (TypeScript runs without a build step), Fastify, PostgreSQL 17 with r
 | `db/` | database changes, applied once each in order |
 | `server/` | the API, the worker for backups, messages and mailboxes, one file per area in `routes/` |
 | `server/pay/` | invoices, documents, plans, wallets, licences; `stripe.ts` and `paypal.ts` are the only places that talk to them |
+| `server/people/`, `selling/`, `talk/`, `sites/`, `shop/`, `members/`, `grow/`, `care/`, `report/`, `agencies/` | one folder for each part of the product. `mods/` tells the program what each of them adds: tables for the backup, steps of automations, notices, background work |
 | `server/ai/` | agents, knowledge, prices and limits; `client.ts` is the only place that talks to the AI service |
 | `web/` | screens, styles, fonts, translations in `js/lang/` |
 | `scripts/` | restore the whole system, open a backup file by hand |
 | `test/` | automatic tests: `npm ci && npm test` (needs a PostgreSQL in `TEST_ADMIN_URL`) |
 
-Rules that keep client data apart: the web server uses the role `nexus_app`, which can never skip row level security, and every query runs inside `tx()` with the present agency and account. A new table with client data needs a policy in `db/` and an entry in `PARTS` in `server/backup/engine.ts`, otherwise it is not in the account backups.
+Rules that keep client data apart: the web server uses the role `nexus_app`, which can never skip row level security, and every query runs inside `tx()` with the present agency and account. A new table with client data needs a policy in `db/` and an entry in `PARTS` in `server/backup/engine.ts` or under `parts` in its file in `server/mods/`, otherwise it is not in the account backups.
 
 `node tools/strings.mjs web/js/lang/bn.js` lists text that has no translation yet.
