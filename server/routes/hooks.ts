@@ -1,5 +1,6 @@
 // What Twilio tells us and asks us. These addresses are open to the internet, so nothing is believed before its signature is checked.
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { far } from '../agencies/guard.ts';
 import { unsign } from '../crypto.ts';
 import { tx, type Q } from '../db.ts';
 import { fail, isId } from '../http.ts';
@@ -10,7 +11,7 @@ import { ahead, because } from '../meta/touch.ts';
 import { enter, menuFor, pressed, rang, type Help } from '../talk/menus.ts';
 import { lineAnswered, lineJoined } from '../talk/lines.ts';
 import { noCall, ownStop, queue, personFor, receive, secret, touch, type At, type Channel, type NewFile } from '../talk.ts';
-import { e164, el, hookUrl, identity, media, plain, say, signed, twiml, whoIs, wordsFor } from '../twilio.ts';
+import { e164, el, hookUrl, identity, media, plain, say, signed, taped, twiml, whoIs, wordsFor } from '../twilio.ts';
 import { ringPhones } from '../mobile/push.ts';
 import { withPhones } from '../native/ring.ts';
 import { apart, began, custOf, endedElsewhere, LINE_HOOKS, mayTape, passed } from '../line/calls.ts';
@@ -61,8 +62,8 @@ const HOOKS: Record<string, (h: Hook) => Promise<string>> = {
     const src = await sourceFor(h.q, n.phone); if (!m) { const contact = (await personFor(h.q, h.at, { phone: from || undefined, dial: h.c.config.dial, source: src?.name || 'Call' }))!; if (src) await touched(h.q, h.at, contact, 'call', src); await receive(h.q, h.at, { contact, channel: 'Call', status: 'Ringing', ours: n.phone, theirs: from, provider: sid }); m = await h.q.one('update messages m set record = $2 from contacts k where k.id = m.contact_id and m.provider_id = $1 returning m.*, k.name', [sid, n.record]) }
     const v = await menuFor(h.q, n.phone); if (v) return enter(h, v, m, n, HELP);
     const a = await voiceFor(h.q, h.at, n.id, 'first'); if (a) return take(h, a, m);
-    const users = await ringing(h.q, n, m.contact_id), first = n.record && n.notice ? say(n.notice, n.lang) : ''; if (src?.forward) return twiml(first, dial(h, m, n, 2, el('Number', { statusCallback: hookUrl(h.c.hook, 'taken', { m: m.id }), statusCallbackEvent: 'answered' }, plain(src.forward)), { callerId: n.phone }));
-    if (users.length) { ringPhones(h.at, users, { name: m.name, phone: from, call: m.id }); return twiml(first, dial(h, m, n, 1, client(h, m, m.name, users).join(''))) } if (n.forward) return twiml(first, forward(h, m, n)); return nobody(h, m, n);
+    const users = await ringing(h.q, n, m.contact_id), first = n.record && n.notice ? say(n.notice, n.lang) : ''; if (src?.forward && !await far(h.q, h.at.agency, src.forward, 'calls')) return twiml(first, dial(h, m, n, 2, el('Number', { statusCallback: hookUrl(h.c.hook, 'taken', { m: m.id }), statusCallbackEvent: 'answered' }, plain(src.forward)), { callerId: n.phone }));
+    if (users.length) { ringPhones(h.at, users, { name: m.name, phone: from, call: m.id }); return twiml(first, dial(h, m, n, 1, client(h, m, m.name, users).join(''))) } if (n.forward && !await far(h.q, h.at.agency, n.forward, 'calls')) return twiml(first, forward(h, m, n)); return nobody(h, m, n);
   },
   /** After ringing: the call was taken, or the next thing is tried. */
   async dialed(h) {
@@ -70,7 +71,7 @@ const HOOKS: Record<string, (h: Hook) => Promise<string>> = {
     if (h.b.DialCallStatus === 'completed') { await h.q.all(`update messages set status = 'Answered', seconds = coalesce(seconds, 0) + $2 where id = $1 and status in ('Ringing', 'In progress')`, [m.id, secs(h.b.DialCallDuration)]); return twiml(el('Hangup')) }
     if (h.b.CallStatus === 'completed' || h.b.CallStatus === 'canceled') { if (!m.is_out && m.status === 'Ringing') await missed(h, m, 'Missed'); if (m.is_out && m.ln) await closed(h, m); return twiml() } // the caller has hung up
     if (step === 3) { const t = await h.q.one('select g.live from ai_talks t join ai_agents g on g.id = t.agent_id where t.message_id = $1', [m.id]), to = e164(t?.live?.act?.phone, h.c.config.dial); if (to) return twiml(dial(h, m, n, 2, el('Number', { url: hookUrl(h.c.hook, 'screen', { m: m.id }) }, plain(to)), { callerId: m.ours })) }
-    if (step === 1 && n?.forward) return twiml(forward(h, m, n)); if (m.is_out) { if (m.ln) await closed(h, m); return twiml(el('Hangup')) } return nobody(h, m, n);
+    if (step === 1 && n?.forward && !await far(h.q, h.at.agency, n.forward, 'calls')) return twiml(forward(h, m, n)); if (m.is_out) { if (m.ln) await closed(h, m); return twiml(el('Hangup')) } return nobody(h, m, n);
   },
   /** On a forwarded phone somebody has to press a key, so that the voicemail of a mobile phone does not take the call. */
   async screen(h) { const m = await call(h), n = await numberOf(h.q, m.ours); return twiml(el('Gather', { numDigits: 1, timeout: 10, action: hookUrl(h.c.hook, 'taken', { m: m.id }) }, say(`Call for ${n?.label || 'you'}. Press any key to take it.`, 'en-US')), el('Hangup')) },
@@ -85,7 +86,7 @@ const HOOKS: Record<string, (h: Hook) => Promise<string>> = {
   },
   /** The AI agent puts the caller through: the browsers ring, then the other phone, then the voicemail. */
   async 'ai-pass'(h) {
-    const m = await call(h), t = await h.q.one('select g.live from ai_talks t join ai_agents g on g.id = t.agent_id where t.message_id = $1', [m.id]), n = await numberOf(h.q, m.ours), to = e164(t?.live?.act?.phone, h.c.config.dial), users = t?.live?.act?.to?.length ? await ringing(h.q, { ring: t.live.act.to }, m.contact_id) : to ? [] : await ringing(h.q, n || { ring: [] }, m.contact_id);
+    const m = await call(h), t = await h.q.one('select g.live from ai_talks t join ai_agents g on g.id = t.agent_id where t.message_id = $1', [m.id]), n = await numberOf(h.q, m.ours), out = e164(t?.live?.act?.phone, h.c.config.dial), to = out && !await far(h.q, h.at.agency, out, 'calls') ? out : null, users = t?.live?.act?.to?.length ? await ringing(h.q, { ring: t.live.act.to }, m.contact_id) : to ? [] : await ringing(h.q, n || { ring: [] }, m.contact_id);
     await h.q.all(`update messages set status = 'In progress' where id = $1`, [m.id]); if (users.length) return twiml(dial(h, m, n, to ? 3 : 2, client(h, m, m.name, users).join(''))); return to ? twiml(dial(h, m, n, 2, el('Number', { url: hookUrl(h.c.hook, 'screen', { m: m.id }) }, plain(to)), { callerId: m.ours })) : voicemail(h, m, n);
   },
   'ai-out': h => outgoing(h),
@@ -96,9 +97,9 @@ const HOOKS: Record<string, (h: Hook) => Promise<string>> = {
     const m = await h.q.one(`update messages m set provider_id = $3 from contacts k where k.id = m.contact_id and m.id = $1 and m.user_id = $2 and m.channel = 'Call' and m.is_out and m.status = 'Ringing' and (m.provider_id is null or m.provider_id = $3) and m.at > now() - interval '3 minutes' returning m.*, k.name`, [i, w.user, h.b.CallSid || '']); if (!m) return twiml(el('Reject')); const n = await numberOf(h.q, m.ours);
     const no = await noCall(h.q, h.at.account, h.c); if (no) { await h.q.all(`update messages set status = 'Failed', error = $2 where id = $1`, [m.id, no]); return twiml(el('Reject')) }
     await began(h, m, { person: h.b.CallSid, parent: 'person' });
-    return twiml(dial(h, m, { ring_seconds: 45 }, 1, el('Number', { ...await machineOf(h, m), statusCallback: hookUrl(h.c.hook, 'other', { m: m.id }), statusCallbackEvent: 'answered', ...(m.record && n?.notice ? { url: hookUrl(h.c.hook, 'notice', { m: m.id }) } : {}) }, plain(m.theirs)), { callerId: m.ours, action: hookUrl(h.c.hook, 'done', { m: m.id }) }));
+    return twiml(dial(h, m, { ring_seconds: 45 }, 1, el('Number', { ...await machineOf(h, m), statusCallback: hookUrl(h.c.hook, 'other', { m: m.id }), statusCallbackEvent: 'answered', ...(m.record ? { url: hookUrl(h.c.hook, 'notice', { m: m.id }) } : {}) }, plain(m.theirs)), { callerId: m.ours, action: hookUrl(h.c.hook, 'done', { m: m.id }) }));
   },
-  async notice(h) { const m = await call(h), n = await numberOf(h.q, m.ours); return twiml(n?.notice ? say(n.notice, n.lang) : '') },
+  async notice(h) { const m = await call(h), n = await numberOf(h.q, m.ours); return twiml(say(n?.notice || taped(n?.lang), n?.lang || 'en-US')) },
   async other(h) { const m = await call(h); await h.q.all(`update messages set status = 'In progress', leg_id = $2 where id = $1 and status = 'Ringing'`, [m.id, h.b.CallSid || null]); await began(h, m, { cust: h.b.CallSid, talking: true }); return '' },
   async done(h) {
     const m = await call(h), else_ = await apart(h, m); if (else_) return else_; const s = h.b.DialCallStatus, to = s === 'completed' ? 'Answered' : s === 'busy' ? 'Busy' : s === 'failed' ? 'Failed' : 'No answer';

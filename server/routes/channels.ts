@@ -1,6 +1,7 @@
 // Settings of an account: its own Twilio login, its phone numbers and its mailbox. Secrets go in and never come out again.
 import { randomBytes, randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
+import { far } from '../agencies/guard.ts';
 import { baseHost, urlFor } from '../config.ts';
 import { seal } from '../crypto.ts';
 import { tx, type Q } from '../db.ts';
@@ -77,6 +78,7 @@ export default async function (app: FastifyInstance) {
     await tx(c.scope, async q => {
       const t = await anyPhone(q, i), raw = maybe(b.forward, 'forward', 40), forward = raw ? e164(raw, t.config.dial) || fail(400, 'Enter a full phone number with its country code', 'forward') : null, ring = (await q.all('select distinct user_id from memberships where user_id = any($1::uuid[])', [(Array.isArray(b.ring) ? b.ring : []).filter(isId)])).map(x => x.user_id);
       if (forward && await q.one('select 1 from numbers where phone = $1', [forward])) fail(400, 'This number is one of your own here. The call would come back to it.', 'forward');
+      const away = forward && await far(q, c.agency.id, forward, 'calls'); if (away) fail(400, away, 'forward');
       if (b.is_main) await q.all('update numbers set is_main = false where id <> $1', [i]);
       if (!(await q.one('update numbers set label = $2, ring = $3, ring_seconds = $4, forward = $5, record = $6, notice = $7, greeting = $8, missed_text = $9, lang = $10, is_main = is_main or $11 where id = $1 returning id', [i, label, ring, s, forward, record, notice, maybe(b.greeting, 'greeting', 500), maybe(b.missed_text, 'missed_text', 600), lang, !!b.is_main]))) fail(404, 'Not found'); await audit(q, r, c.me, 'Changed a phone number', label, at(c));
     }); return {};

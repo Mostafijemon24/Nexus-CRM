@@ -2,7 +2,7 @@
 import { gate } from '../agencies/guard.ts';
 import { refOf } from '../agencies/partners.ts';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { baseHost, urlFor } from '../config.ts';
+import { baseHost, config, urlFor } from '../config.ts';
 import { checkPassword, hashPassword, sign as seal, unsign } from '../crypto.ts';
 import { tx, type Q, type Scope } from '../db.ts';
 import { draw, esc } from '../draw.ts';
@@ -10,10 +10,10 @@ import { agencyHost, email, Fail, fail, isId, limit, maybe, site, text, zone } f
 import { homeOf, type At } from '../fill.ts';
 import { deliver } from '../flows.ts';
 import { notice } from '../pages.ts';
-import { personFor } from '../talk.ts';
+import { personFor, SURE } from '../talk.ts';
 import { LANGS, t } from '../words.ts';
 import { desks, placeOf, readDone, secretOf, settle, start, SYS, type Desk } from '../pay/desk.ts';
-import { acc, accountNews, cardPage, cart, changeSub, conf, given, invoice, isSub, makeOrder, openOf, payOrder, quote, type Item } from '../pay/money.ts';
+import { acc, accountNews, cardPage, cart, changeSub, conf, dropped, given, invoice, isSub, makeOrder, openOf, payOrder, quote, type Item } from '../pay/money.ts';
 import { againText, invoicePage, joinPage, linkPage, lookOf, orderPage, paperPage, portalDoor, portalPage, say, sumRows, sumsHtml } from '../pay/pages.ts';
 import { note, sign, signersOf } from '../pay/papers.ts';
 import { open, planNews, ready, room } from '../pay/plans.ts';
@@ -61,7 +61,8 @@ export default async function (app: FastifyInstance) {
   app.post('/api/public/sign/:code', { bodyLimit: 400 * 1024 }, async r => { const x = await by(r, 'signers', (r.params as any).code); await limit('sign:' + r.ip, 30, 10); const n = await sign(x.at, x.key, r.body, r.ip, String(r.headers['user-agent'] || '')); return n.next ? { url: n.next } : { again: true } });
 
   /* Payment links */
-  const linkOf = async (q: Q, i: string) => { const k = await q.one(`select l.*, (select count(*)::int from orders o where o.link_id = l.id and o.status in ('Paid', 'Refunded')) as paid from pay_links l where id = $1 and deleted_at is null and is_on`, [i]); return k && (k.max_uses === null || k.paid < k.max_uses) ? k : null };
+  // take: somebody orders now. A link that works a certain number of times also counts who is paying right now, one after the other.
+  const linkOf = async (q: Q, i: string, take = false) => { if (take) await q.one('select 1 from pay_links where id = $1 and max_uses is not null for update', [i]); const k = await q.one(`select l.*, (select count(*)::int from orders o where o.link_id = l.id and (o.status in ('Paid', 'Refunded') or ($2 and o.status = 'Open'))) as paid from pay_links l where id = $1 and deleted_at is null and is_on`, [i, take]); return k && (k.max_uses === null || k.paid < k.max_uses) ? k : null };
   /** What was chosen on the page. Only products of this link count, and prices come from here. */
   const chosen = async (q: Q, k: any, b: any): Promise<Item[]> => {
     if (k.own_amount) { const n = draw.mread(b?.amount, k.currency); if (!n || n < k.least) return fail(400, k.least ? `Enter at least ${draw.mfmt(k.least, k.currency)}` : 'Enter an amount', 'amount'); return [{ name: k.name, qty: 1, price: n, taxed: false }] }
@@ -73,11 +74,13 @@ export default async function (app: FastifyInstance) {
     const k = await linkOf(q, x.id), L = await lookOf(q, x.at), d = await desks(q); if (!k) return notice(L.lang, 'This offer has ended', 'It is no longer possible to pay here.'); const P = await q.all('select * from products where id = any($1::uuid[]) and is_on and deleted_at is null', [k.items.map((i: any) => i.product)]), z = P.length < new Set(k.items.map((i: any) => i.product)).size && k.items.some((i: any) => !i.choose && !P.some(p => p.id === i.product)); if (z) return notice(L.lang, 'This offer has ended', 'It is no longer possible to pay here.');
     const f = k.items[0]?.choose ? k.items[0] : null, s = k.own_amount ? null : await chosen(q, k, f ? { ['p:' + f.product]: 'on' } : {}).then(i => quote(q, { items: i, currency: k.currency })).catch(() => null); return linkPage({ ...L, test: test(d) }, k, P, d, s ? { rows: lines(L.lang, k, s), again: againText(L.lang, k.currency, s.again), due: s.due } : { rows: [], again: [], due: 0 }) }) }));
   app.post('/api/public/pay/:slug/quote', async r => { const x = await by(r, 'pay_links', (r.params as any).slug); await limit('quote:' + r.ip, 200, 10); return await tx(x.scope, async q => { const k = await linkOf(q, x.id) || fail(404, 'Not found'), h = await homeOf(q, x.at), { s } = await priced(q, k, r.body, await chosen(q, k, r.body)); return { sums: sumsHtml(lines(h.lang, k, s)), then: againText(h.lang, k.currency, s.again) } }) });
-  app.post('/api/public/pay/:slug', async r => {
-    const x = await by(r, 'pay_links', (r.params as any).slug), b = r.body as any; await limit('pay:' + r.ip, 30, 10); const mail = email(b?.email), name = text(b.name, 'your name', 160, 1, 'name'); const o = await tx(x.scope, async q => {
-      const k = await linkOf(q, x.id) || fail(404, 'Not found'), h = await homeOf(q, x.at), phone = k.ask_phone ? text(b.phone, 'your phone number', 40, 6, 'phone') : null, address = k.ask_address ? text(b.address, 'your address', 500, 5, 'address') : null, items = await chosen(q, k, b), { tip } = await priced(q, k, b, items);
+  app.post('/api/public/pay/:slug', async (r, p) => {
+    const x = await by(r, 'pay_links', (r.params as any).slug), b = r.body as any; await limit('pay:' + r.ip, 30, 10); const mail = email(b?.email), name = text(b.name, 'your name', 160, 1, 'name'), mine = 'nx-pay-' + x.id.slice(0, 8), was = unsign((r.headers.cookie || '').split(/;\s*/).find(c => c.startsWith(mine + '='))?.slice(mine.length + 1) || '');
+    if (was?.k === 'paying' && was.l === x.id && isId(was.o)) await dropped(x, async () => was.o as string); // the same browser begins again
+    const o = await tx(x.scope, async q => {
+      const k = await linkOf(q, x.id, true) || fail(404, 'Not found'), h = await homeOf(q, x.at), phone = k.ask_phone ? text(b.phone, 'your phone number', 40, 6, 'phone') : null, address = k.ask_address ? text(b.address, 'your address', 500, 5, 'address') : null, items = await chosen(q, k, b), { tip } = await priced(q, k, b, items);
       const contact = (await personFor(q, x.at, { email: mail, name, source: k.name.slice(0, 80) }))!; await q.all(`update contacts set phone = coalesce(phone, $2), name = case when name = email then $3 else name end where id = $1`, [contact, phone, name]); const m = await makeOrder(q, x.at, { items, currency: k.currency, contact, code: k.codes && !k.own_amount ? b.code : null, gift: k.codes && !k.own_amount ? b.gift : null, tip, link: k.id, source: k.name, address }); await came(q, x.at, r, { contact, order: m.order.id }); return { k, h, m, c: await conf(q) };
-    });
+    }); p.header('set-cookie', `${mine}=${seal({ k: 'paying', l: x.id, o: o.m.order.id }, 7200_000)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=7200${config.https ? '; Secure' : ''}`);
     return { url: await payOrder(x.at, o.h, o.m.order, o.m.s, { provider: b.provider, email: mail, lang: o.h.lang, cancel: `${o.h.base}/pay/${o.k.slug}`, autoTax: o.c.auto_tax }) };
   });
   app.get('/order/:code', (r, p) => show(p, async () => { const x = await by(r, 'orders', (r.params as any).code); return await tx(x.scope, async q => {
@@ -98,7 +101,7 @@ export default async function (app: FastifyInstance) {
   }));
   app.post('/api/public/my/:token', async r => {
     const a = (r.params as any).token, s = await where(r); if (!isId(a) || (s.kind === 'pages' && s.account !== a)) return fail(404, 'Not found'); const at = { agency: s.agency.id, account: a }, to = email((r.body as any)?.email); await active(at); await limit('my:' + r.ip, 10, 60); await limit(`my:${a}:${to}`, 4, 60);
-    return await tx(acc(at), async q => { const h = await homeOf(q, at), k = await q.one(`select id, name from contacts k where lower(email) = $1 and deleted_at is null order by (select count(*) from payments where contact_id = k.id) desc limit 1`, [to]), w = say(h.lang); if (k) await deliver(q, at, 'mail', `my:${k.id}:${Date.now()}`, { to, from: h.name, reply: h.profile.email || undefined, subject: `${w('Your page')}: ${h.name}`, text: [w('This link opens your invoices, orders and subscriptions. It works for one day.'), '', `${h.base}/my/${seal({ k: 'my', g: at.agency, c: at.account, m: k.id }, 86400_000)}`, '', h.name].join('\n') }); return { msg: w('If we know this address, the link is on its way to you.') } });
+    return await tx(acc(at), async q => { const h = await homeOf(q, at), k = await q.one(`select id, name from contacts k where lower(email) = $1 and deleted_at is null and ${SURE} order by (select count(*) from payments where contact_id = k.id) desc limit 1`, [to]), w = say(h.lang); if (k) await deliver(q, at, 'mail', `my:${k.id}:${Date.now()}`, { to, from: h.name, reply: h.profile.email || undefined, subject: `${w('Your page')}: ${h.name}`, text: [w('This link opens your invoices, orders and subscriptions. It works for one day.'), '', `${h.base}/my/${seal({ k: 'my', g: at.agency, c: at.account, m: k.id }, 86400_000)}`, '', h.name].join('\n') }); return { msg: w('If we know this address, the link is on its way to you.') } });
   });
   app.post('/api/public/my/:token/:do/:id', async r => { const z = r.params as any; await limit('my-do:' + r.ip, 30, 10); if (!['card', 'cancel', 'keep'].includes(z.do) || !isId(z.id)) return fail(404, 'Not found'); const x = await inside(r, async (q, x) => { if (!await q.one('select 1 from subscriptions where id = $1 and contact_id = $2', [z.id, x.contact.id])) fail(404, 'Not found'); return { at: x.at, base: (await homeOf(q, x.at)).base } }); if (z.do === 'card') return { url: await cardPage(x.at, z.id, `${x.base}/my/${z.token}`) }; await changeSub(x.at, z.id, z.do); return { again: true } });
 

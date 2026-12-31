@@ -2,6 +2,7 @@
 import { createHmac } from 'node:crypto';
 import { config, baseHost, urlFor } from './config.ts';
 import { same } from './crypto.ts';
+import { t } from './words.ts';
 
 const HOST = config.twilioApi || 'https://api.twilio.com';
 export type Login = { sid: string; token: string; /** another phone company, see server/carriers/base.ts */ co?: Other };
@@ -42,6 +43,8 @@ export function signed(token: string, header: string, path: string, body: Record
 
 const xesc = (s: string) => s.replace(/[<>&"']/g, c => `&#${c.charCodeAt(0)};`).replace(/[\0-\x08\x0b\x0c\x0e-\x1f]/g, '');
 export const el = (tag: string, a: Record<string, string | number | boolean | undefined> = {}, inside = '') => `<${tag}${Object.entries(a).filter(([, v]) => v !== undefined).map(([k, v]) => ` ${k}="${xesc(String(v))}"`).join('')}>${inside}</${tag}>`;
+/** What people hear before a recording when nobody has written a sentence for it. Nobody is recorded without being told. */
+export const taped = (lang?: string | null) => t(({ cmn: 'zh', arb: 'ar' } as Record<string, string>)[String(lang).split('-')[0]!] || String(lang || 'en').split('-')[0]!, 'This call is recorded so that we can help you better.');
 export const say = (text: string, lang: string) => el('Say', { language: lang }, xesc(text)), plain = xesc;
 export const twiml = (...x: string[]) => `<?xml version="1.0" encoding="UTF-8"?><Response>${x.join('')}</Response>`;
 

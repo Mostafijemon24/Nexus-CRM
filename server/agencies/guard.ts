@@ -6,7 +6,7 @@ import { mail } from '../mail.ts';
 import { notify } from '../notify.ts';
 
 const SYS = { scope: 'system' } as const;
-export type Limits = { sms_hour?: number; sms_day?: number; mail_hour?: number; mail_day?: number; wa_hour?: number; wa_day?: number; logins?: number; signups?: number; bounce?: number; optout?: number; ai_day?: number; auto?: boolean; words?: string[] };
+export type Limits = { sms_hour?: number; sms_day?: number; mail_hour?: number; mail_day?: number; wa_hour?: number; wa_day?: number; logins?: number; signups?: number; bounce?: number; optout?: number; ai_day?: number; calls_hour?: number; calls_day?: number; auto?: boolean; words?: string[] };
 export const limitsOf = async (q: Q): Promise<Limits> => (await q.one(`select value from settings where key = 'limits'`))?.value || {};
 export const opt = async (q: Q, agency: string, key: string): Promise<any> => (await q.one('select value from agency_opts where agency_id = $1 and key = $2', [agency, key]))?.value || {};
 /** Emails a day while a new domain gets known: first day, second day and so on. After that there is no limit. */
@@ -27,9 +27,25 @@ export async function held(q: Q, bulk: boolean): Promise<string[]> {
   return no;
 }
 /** Why this one message may not go out, or null. Works in the scope of the account. */
-export async function refuse(q: Q, m: { agency_id: string; channel: string; theirs: string }): Promise<string | null> {
+export async function refuse(q: Q, m: { agency_id: string; channel: string; theirs: string; auto?: string | null; user_id?: string | null; campaign_id?: string | null }): Promise<string | null> {
   if ((await q.one('select is_blocked($1, $2) as x', [m.channel === 'Email' ? 'Email' : 'Phone', m.theirs || '']))?.x) return 'This address is blocked on this server';
-  if (m.channel !== 'SMS') return null; const c: string[] = (await opt(q, m.agency_id, 'phone')).countries || []; return c.length && !c.some(x => m.theirs.startsWith('+' + x)) ? 'Your agency has not allowed texts to this country' : null;
+  // What nobody wrote can be started by a stranger, for example with a form. So one number does not get it without end.
+  const alone = !!m.auto && !m.user_id && !m.campaign_id; if (alone && ['SMS', 'WhatsApp'].includes(m.channel) && (await q.one(`select count(*)::int as n from messages where account_id = app_account() and theirs = $1 and is_out and auto is not null and campaign_id is null and at > now() - interval '1 hour' and status in ('Sending', 'Sent', 'Delivered') and not exists (select 1 from messages i where i.account_id = app_account() and i.theirs = $1 and not i.is_out and i.at > now() - interval '1 hour')`, [m.theirs]))!.n > MOST) return 'This number got too many automatic messages in one hour';
+  return m.channel === 'SMS' ? await far(q, m.agency_id, m.theirs, 'texts', alone) : null;
+}
+/** So many automatic messages an hour go to one number. */
+const MOST = 20;
+/** Country codes with one, two and three digits, and what begins with +1 but is a country of its own with other prices. From the number plan in Google's libphonenumber. Territories of the United States count as +1. */
+const TWO = new Set('20,27,30,31,32,33,34,36,39,40,41,43,44,45,46,47,48,49,51,52,53,54,55,56,57,58,60,61,62,63,64,65,66,81,82,84,86,90,91,92,93,94,95,98'.split(',')), ISLES = new Set('242,246,264,268,284,345,441,473,649,658,664,721,758,767,784,809,829,849,868,869,876'.split(','));
+/** Satellites, premium and shared-cost numbers belong to no country. They cost the most, so they have to be named. */
+const DEAR = /^(1900|808|87[08]|88[1238]|979)/;
+export const landOf = (to: string) => { const d = to.replace(/\D/g, ''); return DEAR.exec(d)?.[0] || (d[0] === '1' ? ISLES.has(d.slice(1, 4)) ? d.slice(0, 4) : '1' : d[0] === '7' ? '7' : TWO.has(d.slice(0, 2)) ? d.slice(0, 2) : d.slice(0, 3)) };
+/** Why nobody may be written to or called in this country, or null. alone: a machine does it. Without a list of the agency it only reaches the countries of the account's own numbers, and people who have written or called from there themselves. */
+export async function far(q: Q, agency: string, to: string, what: 'texts' | 'calls', alone = false): Promise<string | null> {
+  const land = landOf(to), d = to.replace(/\D/g, ''), list: string[] = (await opt(q, agency, 'phone')).countries || [], no = `Your agency has not allowed ${what} to this country`;
+  if (list.length) return list.some(x => land === x || (x.length > land.length || !['1', '7'].includes(x)) && d.startsWith(x)) ? null : no; if (DEAR.test(d)) return no; if (!alone) return null;
+  const own = await q.all(`select phone from numbers union all select config->>'dial' from channels where config->>'dial' is not null`), at = own.map(x => landOf(String(x.phone))).filter(Boolean); if (!at.length || at.includes(land)) return null;
+  return await q.one('select 1 from messages where account_id = app_account() and theirs = $1 and not is_out limit 1', [to]) ? null : no;
 }
 /** Calls stop too when an account is paused. */
 export const stopped = async (q: Q, account: string): Promise<string | null> => { const s = await q.one('select reason from send_stops s join accounts a on a.agency_id = s.agency_id where a.id = $1 and ended_at is null and (s.account_id is null or s.account_id = a.id) limit 1', [account]); return s ? `Messages and calls are paused: ${s.reason}` : null };

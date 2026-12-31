@@ -52,7 +52,11 @@ export async function start(p: Place, o: Start) {
   const list = await tx(scopeOf(p), desks), ways = waysFor(list, o.currency, !!o.sub), kind = o.provider && ways.includes(o.provider as any) ? o.provider : ways[0], d = list.find(x => x.kind === kind); if (!d) return fail(409, 'Paying online is not set up yet. Please ask us how to pay.');
   if (!o.sub && o.amount <= 0) fail(400, 'There is nothing to pay');
   const id = randomUUID(), done = `${o.base}/done/${sign({ k: 'try', t: id, g: p.agency || null, c: p.account || null }, 40 * 86400_000)}`, cancel = o.cancel || o.back, C = o.currency, c = C.toLowerCase();
-  await tx(scopeOf(p), q => q.all('insert into pay_tries (id, agency_id, account_id, what, ref, provider, amount, tip, currency, data) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)', [id, p.agency || null, p.account || null, o.what, o.ref || null, d.kind, o.amount, o.tip || 0, C, { ...o.data, back: o.back }]));
+  await tx(scopeOf(p), async q => {
+    // The order may have been cancelled a moment ago, because the customer began again. The lock makes closeTries wait for this page.
+    if (o.what === 'order' && !await q.one(`select 1 from orders where id = $1 and status = 'Open' for share`, [o.ref])) fail(409, 'This order was cancelled');
+    await q.all('insert into pay_tries (id, agency_id, account_id, what, ref, provider, amount, tip, currency, data) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)', [id, p.agency || null, p.account || null, o.what, o.ref || null, d.kind, o.amount, o.tip || 0, C, { ...o.data, back: o.back }]);
+  });
   const keepId = (pid: string) => tx(scopeOf(p), q => q.all('update pay_tries set provider_id = $2 where id = $1', [id, pid]));
   try {
     if (d.kind === 'PayPal') {
@@ -106,6 +110,7 @@ export async function settle(p: Place, id: string): Promise<{ done: boolean; bac
   } else {
     const l = paypalOf(d); let o = await paypal(l, 'GET', '/v2/checkout/orders/' + t.provider_id).catch(e => { if (e.status === 404) { bad = 'The payment page was closed'; return null } throw e });
     // The customer has agreed. Only now the money is taken.
+    if (o?.status === 'APPROVED' && !await tx(scopeOf(p), q => q.one(`update pay_tries set data = data || '{"taking": true}' where id = $1 and not data ? 'closed' returning id`, [t.id]))) return end(false);
     if (o?.status === 'APPROVED') o = await paypal(l, 'POST', `/v2/checkout/orders/${t.provider_id}/capture`, {}, t.id + ':take').catch(e => { if (e.status === 422) { bad = e.message; return null } throw e });
     const c = o?.purchase_units?.[0]?.payments?.captures?.[0]; if (o?.status === 'COMPLETED' && c?.status === 'COMPLETED') paid = { provider: 'PayPal', id: c.id, method: 'PayPal', amount: fromPayPal(c.amount), tax: 0, live: l.live, customer: null, card: null, sub: null }; else if (c && ['DECLINED', 'FAILED'].includes(c.status)) bad = 'PayPal declined this payment'; else if (o?.status === 'VOIDED') bad = 'The payment page was closed';
   }
@@ -116,6 +121,19 @@ export async function settle(p: Place, id: string): Promise<{ done: boolean; bac
   });
   if (won && paid) await AFTER[t.what]?.(t).catch(e => console.error('after a payment:', e.message)); return end(won);
 }
+/** Closes the payment pages that are still open for something, so that nobody can pay there any more. False: one of them could not be closed for certain, or a payment is on its way. */
+export async function closeTries(p: Place, what: string, ref: string): Promise<boolean> {
+  let all = true; for (const t of await tx(scopeOf(p), q => q.all<Try>(`select * from pay_tries where what = $1 and ref = $2 and status = 'Open'`, [what, ref]))) if (!await closeTry(p, t).catch(e => (console.error('payment page:', e.message), false))) all = false; return all;
+}
+async function closeTry(p: Place, t: Try): Promise<boolean> {
+  const shut = (more = '') => tx(scopeOf(p), async q => !!await q.one(`update pay_tries set status = 'Failed', done_at = now(), data = data || '{"closed": true, "error": "The payment page was closed"}' where id = $1 and status = 'Open' ${more} returning id`, [t.id])), d = await deskOf(p, t.provider);
+  if (!d) return shut(); if (!t.provider_id) return Date.now() - +t.created_at > 5 * 60_000 && await shut('and provider_id is null');
+  // PayPal takes money only when this server asks for it, so it is enough never to ask. Unless that happens right now.
+  if (d.kind === 'PayPal') return await shut(`and not data ? 'taking'`) || (await settle(p, t.id), await isOver(p, t.id));
+  if (d.kind === 'Stripe' && t.provider_id.startsWith('cs_')) try { await stripe(secretOf(d).key, 'POST', `/checkout/sessions/${t.provider_id}/expire`); return await shut() } catch (e) { if (!(e instanceof PayError) || e.unsure || e.status === 429 || e.code === 'key' || e.code === 'rights') throw e }
+  await settle(p, t.id); return await isOver(p, t.id); // it was paid or closed in the meantime
+}
+const isOver = async (p: Place, id: string) => (await tx(scopeOf(p), q => q.one('select status from pay_tries where id = $1', [id])))?.status !== 'Open';
 const cap = (s: string) => s ? s[0]!.toUpperCase() + s.slice(1).replace(/_/g, ' ') : s;
 export const readDone = (s: string): { t: string; g: string | null; c: string | null } | null => { try { const x = unsign(s); return x?.k === 'try' ? x : null } catch { return null } };
 /** Asks for payments nobody reported: the window was closed too early, or the provider cannot reach this server. After three days it is over. */

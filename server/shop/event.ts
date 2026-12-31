@@ -6,13 +6,13 @@ import { ics } from '../calendar.ts';
 import { draw } from '../draw.ts';
 import { homeOf, locale, type At } from '../fill.ts';
 import { fail, limit, email, maybe, text } from '../http.ts';
-import { acc, currencyOf, makeOrder, quote, tell } from '../pay/money.ts';
+import { dropped, acc, currencyOf, makeOrder, quote, tell } from '../pay/money.ts';
 import { saves, sumRows, sumsHtml } from '../pay/pages.ts';
 import { desks, SYS, waysFor } from '../pay/desk.ts';
 import { langOf, moment, t } from '../words.ts';
 import { confirm, each, hello } from './news.ts';
 import { contactFor, doc, esc, find, form, homeUrl, html, input, lines, lookFor, open, paras, say, show, trap, ways, whoIn } from './page.ts';
-import { drop, pay } from './store.ts';
+import { pay } from './store.ts';
 import { qrSvg } from './qr.ts';
 import { paper } from '../bits/pdf.ts';
 
@@ -40,7 +40,7 @@ ${ok.length ? `<div class="bar">${saves(w)}<a href="${url}/tickets/${code}/event
 export default async function event(app: FastifyInstance) {
   app.get('/event/:slug', (r, p) => open(r, p, async () => {
     const x = await find(r, 'sh_events', String((r.params as any).slug), `state <> 'Draft'`), left = String((r.query as any).left || '');
-    if (/^[0-9a-f]{32}$/.test(left)) { await tx(x.scope, async q => { const o = await q.one(`select id from orders where code = $1 and part = 'event' and status = 'Open'`, [left]); if (o) await drop(q, o.id) }); return p.redirect('/event/' + x.row.slug) }
+    if (/^[0-9a-f]{32}$/.test(left)) { await dropped(x, async q => (await q.one(`select o.id from orders o join sh_tickets k on k.order_id = o.id where o.code = $1 and k.event_id = $2 and o.status = 'Open' limit 1`, [left, x.id]))?.id); return p.redirect('/event/' + x.row.slug) }
     return html(p, await tx(x.scope, async q => {
       const e = x.row, l = await lookFor(q, x.at, e.look), h = l.h, w = say(l.lang), base = await homeUrl(q, h), c = currencyOf(h), seats = (await seatsOf(q, e.id)).filter(s => s.is_on), parts = await q.all('select kind, name, about, level, booth, logo, url from sh_partners where event_id = $1 and shown order by kind desc, position, name', [e.id]), dl = await desks(q), W = waysFor(dl, c), url = '/event/' + e.slug, on = seats.filter(s => !shut(e, s)), paid = on.some(s => s.price > 0), over = +e.ends_at < Date.now(), full = e.state === 'On sale' && !over && seats.length > 0 && seats.every(s => shut(e, s) === 'Sold out' || !!(s.closes_at && +s.closes_at < Date.now())); l.test = paid && dl.length > 0 && dl.every(d => !d.config.live);
       const f = (d: Date, o: object) => new Intl.DateTimeFormat(locale(l.lang), { timeZone: h.timezone, ...o }).format(d), same = f(e.starts_at, { dateStyle: 'short' }) === f(e.ends_at, { dateStyle: 'short' }), where = [e.place, e.address].filter(Boolean).join(', ');

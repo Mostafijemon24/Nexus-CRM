@@ -6,7 +6,7 @@ import { tx, type Q } from '../db.ts';
 import { draw, esc } from '../draw.ts';
 import { homeOf, type At, type Home } from '../fill.ts';
 import { email, Fail, fail, isId, limit, maybe, text } from '../http.ts';
-import { acc, cart, makeOrder, payOrder, show } from '../pay/money.ts';
+import { acc, cart, dropped, makeOrder, payOrder, show } from '../pay/money.ts';
 import { active, placeOf } from '../routes/public.ts';
 import { clean, personFor } from '../talk.ts';
 import { langOf, t } from '../words.ts';
@@ -37,6 +37,7 @@ export async function orders(app: FastifyInstance) {
     const x = await tx({ scope: 'agency', agency: s.agency.id }, q => q.one(`select id, account_id, name, live from designs where id = $1 and is_on and deleted_at is null and live is not null and ($2::uuid is null or account_id = $2)`, [z.id, s.kind === 'pages' ? s.account : null])); if (!x) return fail(404, 'Not found'); const at = { agency: s.agency.id, account: x.account_id as string }, no = Number(z.step) || 0, block = orderOf(x.live, no).find(y => y.id === z.block); if (!block) return fail(404, 'Not found'); await active(at);
     const offer = isOffer(block), buyer = unsign(cookies(r)['nx-b-' + x.id] || ''), next = String(b?.next || ''), back = /^\/[a-z0-9/-]*$/i.test(next) && !next.startsWith('//') && next ? `${config.https ? 'https' : 'http'}://${r.headers.host}${next}` : undefined, here = String(b?.page || ''); if (offer && !(buyer?.d === x.id)) return fail(409, 'Please order the first product before this one');
     const who = offer ? null : { name: text(b?.name, 'your name', 160, 1, 'name'), email: email(b?.email), phone: maybe(b?.phone, 'phone', 40) };
+    if (buyer?.d === x.id) await dropped({ at, scope: acc(at) }, async q => (await q.one(`select o.id from web_sales w join orders o on o.id = w.order_id where w.design_id = $1 and w.step = $2 and o.contact_id = $3 and o.status = 'Open' order by o.created_at desc limit 1`, [x.id, no, buyer.c]))?.id); // begins again: what was set aside is free first
     const m = await tx(acc(at), async q => {
       const h = await homeOf(q, at), lang = langOf(x.live.meta?.lang || h.lang), c = offer ? buyer.c as string : (await personFor(q, at, { email: who!.email, phone: who!.phone || undefined, name: clean(who!.name, 160), source: x.name.slice(0, 80) }))!; if (offer && !await q.one('select 1 from contacts where id = $1 and deleted_at is null', [c])) return fail(409, 'Please order the first product before this one');
       const want = (Array.isArray(block.pr) ? block.pr : []).slice(0, 10).map((y: any) => ({ product: String(y[0]), qty: Math.max(1, Math.floor(Number(y[1])) || 1) })), cur = (await q.one('select currency from products where id = any($1::uuid[]) and is_on and deleted_at is null limit 1', [want.map((y: any) => y.product).filter(isId)]))?.currency; if (!cur) return fail(409, 'This is not for sale any more'); const items = await cart(q, want, cur), o = await makeOrder(q, at, { items, currency: cur, contact: c, source: x.name });
