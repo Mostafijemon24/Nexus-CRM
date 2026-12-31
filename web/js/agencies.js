@@ -1,7 +1,7 @@
 // Agency level: launchpad, winning clients, template library, apps for clients, training, the installable app, company, trial features, keys.
 const AG='/api/agency/',agNum=n=>`<span class="num" data-no-tr>${esc(new Intl.NumberFormat(loc()).format(n||0))}</span>`,agSel=(l,none)=>[...(none?[['',none]]:[]),...l.map(a=>[a.id,a.name,1])],agOpen=(url,t)=>`<a class="btn s" href="${esc(url)}" target="_blank" rel="noopener">${ic('external-link')}${esc(t)}</a>`;
 const agMonth=d=>`<span data-no-tr>${esc(new Intl.DateTimeFormat(loc(),{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(d)))}</span>`;
-Object.assign(ROUTES,{'ag-prospect':{lv:'agency',g:'Prospecting',l:'Business',i:'radar',par:'a-prospecting'},'a-mobile':{lv:'agency',g:'Desktop app',l:'Mobile app',i:'smartphone',par:'a-desktop'},'ag-partner':{lv:'agency',g:'Partner programme',l:'Partner',i:'handshake',par:'a-partners'},'ag-lessons':{lv:'sub',g:'Get started',l:'Lessons',i:'graduation-cap'}});
+Object.assign(ROUTES,{'ag-prospect':{lv:'agency',g:'Prospecting',l:'Business',i:'radar',par:'a-prospecting'},'ag-partner':{lv:'agency',g:'Partner programme',l:'Partner',i:'handshake',par:'a-partners'},'ag-lessons':{lv:'sub',g:'Get started',l:'Lessons',i:'graduation-cap'}});
 NAV.sub.find(g=>g[0]==='Get started')[2].push(['ag-lessons','Lessons']);
 
 /* Launchpad */
