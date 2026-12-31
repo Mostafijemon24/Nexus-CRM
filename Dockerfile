@@ -14,6 +14,7 @@ COPY db ./db
 COPY server ./server
 COPY scripts ./scripts
 COPY web ./web
+COPY mobile ./mobile
 COPY CHANGELOG.md ./
 RUN mkdir -p /data && chown node:node /data
 ENV NODE_ENV=production DATA_DIR=/data

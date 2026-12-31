@@ -44,8 +44,8 @@ const scr=(id,o)=>SCREENS[id]=o;
 
 /* Server */
 class ApiError extends Error{constructor(m,status,field){super(m);this.status=status;this.field=field}}
-const api=async(method,url,body)=>{let r;try{r=await fetch(url,{method,headers:{'x-nexus':'1',...(body===undefined?{}:{'content-type':'application/json'})},body:body===undefined?undefined:JSON.stringify(body)})}catch{throw new ApiError('No connection to the server. Check your internet and try again.',0)}
-let j={};try{j=await r.json()}catch{}if(r.ok)return j;if(r.status===401&&ST.boot?.me&&(j.error==='Please log in'||!j.error)){location.reload();await new Promise(()=>{})}throw new ApiError(j.error||'Something went wrong on the server. Try again.',r.status,j.field)};
+const api=async(method,url,body)=>{let r;try{r=await fetch(url,{method,headers:{'x-nexus':'1',...(body===undefined?{}:{'content-type':'application/json'})},body:body===undefined?undefined:JSON.stringify(body)})}catch{const k=await mboLost(method,url);if(k)return k;throw new ApiError(method==='GET'&&store.get('mbou')?'There is no internet, and this phone has not opened this page before. It loads when you are online again.':'No connection to the server. Check your internet and try again.',0)}
+let j={};try{j=await r.json()}catch{}if(r.ok){mboGot(method==='GET'?url:'',j);return j}if(r.status===401&&ST.boot?.me&&(j.error==='Please log in'||!j.error)){location.reload();await new Promise(()=>{})}throw new ApiError(j.error||'Something went wrong on the server. Try again.',r.status,j.field)};
 const get=u=>api('GET',u),A=(p='')=>`/api/accounts/${ST.acc.id}${p}`;
 const qs=o=>{const s=new URLSearchParams(Object.entries(o).filter(([,v])=>v!==''&&v!=null&&v!==false)).toString();return s?'?'+s:''};
 
@@ -57,7 +57,7 @@ const bytes=n=>n==null?'':n<1e3?n+' B':n<1e6?(n/1e3).toFixed(0)+' KB':n<1e9?(n/1
 const zones=()=>{const l=Intl.supportedValuesOf?.('timeZone')||[];return l.includes('UTC')?l:['UTC',...l]};
 const empty=(i,t,p,b='')=>`<div class="empty">${ic(i)}<h3>${esc(t)}</h3><p>${esc(p)}</p>${b?`<div style="margin-top:14px">${b}</div>`:''}</div>`;
 const tbl=(cols,rows,none)=>rows.length?`<div class="tbl"><table><thead><tr>${cols.map(c=>`<th class="${c[1]||''}">${esc(c[0])}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`:none;
-const copyBox=(v,l)=>`<div class="codebox"><input class="in" readonly value="${esc(v)}" aria-label="${esc(l)}">${btn('Copy',{i:'copy',act:'copy'})}</div>`;
+const copyBox=(v,l)=>`<div class="codebox"><input class="in" readonly value="${esc(v)}" aria-label="${esc(l)}">${btn('Copy',{i:'copy',act:'copy'})}${mboShare(v)}</div>`;
 ACT.copy=()=>{const i=EL.parentElement.querySelector('input');i.select();(navigator.clipboard?.writeText(i.value)??Promise.reject()).then(()=>toast('Copied'),()=>{document.execCommand('copy');toast('Copied')})};
 const linkBox=(title,r,to)=>modal(title,`<p>${r.sent?'We have sent this link by email. You can also send it yourself.':'Send this link to the person yourself. It works once.'}</p><p>${u(to)}</p>${copyBox(r.link,'Link')}${r.sent===false&&!ST.boot.mail?note('Email is not set up on this server yet, so links are not sent by themselves.'):''}`,{foot:`<div class="mf">${btn('Done',{v:'pri',act:'closer'})}</div>`});
 ACT.closer=()=>{close();render()};
@@ -92,14 +92,14 @@ let D={},seq=0;
 function draw(keep){const a=document.activeElement,k=keep&&a?.id&&a.type==='search'?[a.id,a.value,a.selectionStart]:null;paint(keep);const e=k&&document.getElementById(k[0]);if(e){e.value=k[1];e.focus({preventScroll:true});e.setSelectionRange(k[2],k[2])}}
 function paint(keep){const app=$('#app'),s=SCREENS[ST.route],old=$('#view'),y=keep&&old?old.scrollTop:0,ys=keep?$$('.fb>*,.bld>*').map(e=>[e.scrollTop,e.scrollLeft]):[],ny=$('.nav')?.scrollTop||0,body=ST.err?empty('triangle-alert','This page could not be opened',ST.err.message,ST.err.status===402&&can(ST.boot.pay&&ST.boot.pay!=='ok'?'a-billing':'set-billing')?btn('Open billing',{go:ST.boot.pay&&ST.boot.pay!=='ok'?'a-billing':'set-billing',v:'pri'}):btn('Try again',{act:'again',v:'pri'})):s.render();
 document.title=(ROUTES[ST.route]?.l?tr(ROUTES[ST.route].l)+' | ':'')+ST.brand.name;
-app.className=s.full?'full':'';app.innerHTML=s.full?`<main id="view">${body}</main>`:`<aside class="side" id="side">${sideHTML()}</aside><div class="main"><header class="topbar">${topHTML()}</header>${payBar()}${subHTML()}<main class="view ${s.flush&&!ST.err?'flush':''}" id="view" tabindex="-1">${body}</main></div>`;
+app.className=s.full?'full':'';app.innerHTML=s.full?`<main id="view">${body}</main>`:`<aside class="side" id="side">${sideHTML()}</aside><div class="main"><header class="topbar">${topHTML()}</header>${mboBan()}${payBar()}${subHTML()}<main class="view ${s.flush&&!ST.err?'flush':''}" id="view" tabindex="-1">${body}</main>${mboTabs()}</div>`;
 applyBrand();if($('.nav'))$('.nav').scrollTop=ny;if(keep){$('#view').scrollTop=y;$$('.fb>*,.bld>*').forEach((e,i)=>{if(ys[i])[e.scrollTop,e.scrollLeft]=ys[i]})}$('.subnav [aria-current]')?.scrollIntoView({block:'nearest',inline:'nearest'});if(ST.level==='sub'&&ST.acc&&!ST.pub){badge();phoneSync().catch(()=>{})}if(!ST.err)s.after?.();drawCharts()}
 /** Loads again and draws. keep: stay at the same place and show the old content until the new one is there. */
 async function render(keep){const s=SCREENS[ST.route],n=++seq;clearTimeout(ST.timer);if(s.load){if(!keep&&!s.full){D={};const v=$('#view');if(v&&$('#side')){v.innerHTML='<div class="sk"><i></i><i></i><i></i></div>';$('#side').innerHTML=sideHTML()}}try{const d=await s.load();if(n!==seq)return;D=d||{};ST.err=null}catch(e){if(n!==seq)return;if(!(e instanceof ApiError))console.error(e);ST.err=e}}else ST.err=null;draw(keep)}
 ACT.again=()=>render();ACT.tab=(k,...v)=>{ST.tab[k]=v.join(':');draw(true)};
-const go=r=>{if(location.hash==='#'+r)return enter(r);location.hash=r};
+const go=r=>{if(location.hash==='#'+r)return enter(r);mboNav('#'+r)};
 const enter=h=>{const[r0,...a]=h.split('/');let r=r0;if(!ST.boot.me&&!/^(login|signup|forgot|invite|reset|setup)$/.test(r))r=ST.boot.setup?'setup':'login';if(!ST.boot.me&&ST.boot.setup)r='setup';if(ST.boot.me&&!/^(invite|reset)$/.test(r)&&!can(r))r=home();popClose();if($('#layer').innerHTML)close();if(ST.route!==r){ST.sel=new Set();ST.job=null}ST.route=r;ST.arg=a.join('/');const x=ROUTES[r];if(x&&!x.any)ST.level=x.lv;else if(ST.boot.me)ST.level=ST.boot.platform?'platform':ST.acc?'sub':'agency';$('#side')?.classList.remove('open');render()};
-addEventListener('hashchange',()=>ST.pub||enter(location.hash.slice(1)));
+addEventListener('hashchange',()=>ST.pub||mboHush()||enter(location.hash.slice(1)));
 const useAcc=i=>{ST.acc=ST.boot.accounts.find(a=>a.id===i)||null;if(ST.acc){store.set('acc',i);try{sessionStorage.setItem('nexus.acc',i)}catch{}}ST.q={};ST.sel=new Set();ST.tab={};ST.unread=0;ST.lq=null;Object.assign(IB,{q:'',tab:'all',ch:'',draft:{},last:undefined,stamp:null});setTimeout(()=>pulse().catch(()=>{}),300)};
 
 /* Clicks, keys, typing */
@@ -120,7 +120,7 @@ Object.assign(ACT,{suball:()=>subAll(EL),close,cmd:()=>{layer(`<div class="scrim
 switcher:()=>pop(EL,`${ST.boot.accounts.length>8?`<input class="in" type="search" data-in="acc" placeholder="Search" aria-label="Search" style="margin-bottom:6px">`:''}${ST.boot.accounts.length?`<div class="muted sm" style="padding:4px 10px">Sub-accounts</div>`:''}<div id="accl">${ST.boot.accounts.map(x=>`<button class="mi ${ST.level==='sub'&&ST.acc?.id===x.id?'on':''}" data-act="acc:${x.id}" data-n="${esc(x.name.toLowerCase())}">${av(x.name)}${u(x.name)}</button>`).join('')}</div>${agAdmin()?`<div class="muted sm" style="padding:10px 10px 4px">Other levels</div><button class="mi" data-go="a-dashboard">${ic('building-2')}<span>Agency</span></button>`:''}${ST.boot.platform?`<button class="mi" data-go="p-home">${ic('shield-check')}<span>Platform owner</span></button>`:''}`),
 acc:i=>{useAcc(i);go('dashboard')},
 me:()=>pop(EL,[[{html:u(ST.boot.me.name)},'go:me','user'],['My login','go:me','key-round'],['Language','lang','languages'],['Light or dark','theme','sun'],['Log out','logout','log-out']].slice(1)),
-logout:async()=>{await api('POST','/api/auth/logout',{});location.hash='';location.reload()},
+logout:async y=>{const n=mboLeft();if(n&&y!=='yes')return confirmBox('Log out now?',n===1?'One change on this device was not sent yet. It is lost when you log out.':n+' changes on this device were not sent yet. They are lost when you log out.','Log out',()=>ACT.logout('yes'));await mboBye();await api('POST','/api/auth/logout',{});location.hash='';location.reload()},
 theme:()=>{const d=document.documentElement,dark=(d.dataset.theme||(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light'))==='dark';d.dataset.theme=dark?'light':'dark';store.set('theme',d.dataset.theme);drawCharts()},
 pin:id=>{const p=ST.pins,i=p.indexOf(id);i<0?p.push(id):p.splice(i,1);store.set('pins',p);draw(true)}});
 INPUT.acc=t=>$$('#accl [data-n]').forEach(b=>b.hidden=!b.dataset.n.includes(t.value.toLowerCase()));
