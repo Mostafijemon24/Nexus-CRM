@@ -40,3 +40,27 @@ create table gp_contracts (
   foreign key (account_id, agency_id) references accounts (id, agency_id) on delete cascade, foreign key (contact_id, account_id) references contacts (id, account_id) on delete set null (contact_id), foreign key (document_id, account_id) references documents (id, account_id) on delete set null (document_id), unique (id, account_id));
 create index on gp_contracts (contact_id); create index on gp_contracts (ends_on) where status = 'Active';
 select tenant('gp_assets', true), tenant('gp_suppliers'), tenant('gp_orders'), tenant('gp_contracts', true);
+
+/* Finding a time together. slots: ISO times. A vote names the times that suit somebody. */
+create table gp_polls (
+  id uuid primary key default gen_random_uuid(), agency_id uuid not null, account_id uuid not null, user_id uuid references users on delete set null, title text not null, about text, place text, minutes int not null default 30 check (minutes between 5 and 1440), slots jsonb not null default '[]', lang text not null default 'en', chosen timestamptz, appointment_id uuid, created_at timestamptz not null default now(),
+  foreign key (account_id, agency_id) references accounts (id, agency_id) on delete cascade, foreign key (appointment_id, account_id) references appointments (id, account_id) on delete set null (appointment_id), unique (id, account_id));
+create table gp_votes (
+  id uuid primary key default gen_random_uuid(), agency_id uuid not null, account_id uuid not null, poll_id uuid not null, name text not null, email text not null, picks jsonb not null default '[]', note text, at timestamptz not null default now(),
+  foreign key (account_id, agency_id) references accounts (id, agency_id) on delete cascade, foreign key (poll_id, account_id) references gp_polls (id, account_id) on delete cascade);
+create unique index on gp_votes (poll_id, lower(email));
+/* A link that books once. */
+create table gp_once (
+  id uuid primary key default gen_random_uuid(), agency_id uuid not null, account_id uuid not null, calendar_id uuid not null, contact_id uuid, user_id uuid references users on delete set null, until date, used_at timestamptz, appointment_id uuid, created_at timestamptz not null default now(),
+  foreign key (account_id, agency_id) references accounts (id, agency_id) on delete cascade, foreign key (calendar_id, account_id) references calendars (id, account_id) on delete cascade, foreign key (contact_id, account_id) references contacts (id, account_id) on delete cascade, foreign key (appointment_id, account_id) references appointments (id, account_id) on delete set null (appointment_id));
+create index on gp_once (contact_id);
+/* A page for one customer: files, links, texts, and the steps of both sides. items: [{ id, t, title, text, url }]. steps: [{ id, title, who, on, done }]. */
+create table gp_rooms (
+  id uuid primary key default gen_random_uuid(), agency_id uuid not null, account_id uuid not null, contact_id uuid, user_id uuid references users on delete set null, name text not null, about text, items jsonb not null default '[]', steps jsonb not null default '[]', is_on boolean not null default true, created_at timestamptz not null default now(),
+  foreign key (account_id, agency_id) references accounts (id, agency_id) on delete cascade, foreign key (contact_id, account_id) references contacts (id, account_id) on delete cascade, unique (id, account_id));
+create index on gp_rooms (contact_id);
+create table gp_looks (
+  id uuid primary key default gen_random_uuid(), agency_id uuid not null, account_id uuid not null, room_id uuid not null, item text, at timestamptz not null default now(),
+  foreign key (account_id, agency_id) references accounts (id, agency_id) on delete cascade, foreign key (room_id, account_id) references gp_rooms (id, account_id) on delete cascade);
+create index on gp_looks (room_id, at desc);
+select tenant('gp_polls'), tenant('gp_votes'), tenant('gp_once'), tenant('gp_rooms'), tenant('gp_looks');

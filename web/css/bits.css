@@ -8,3 +8,5 @@
 .gplate{color:var(--bad);font-weight:600}
 .gpline{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,2fr) 90px 110px 40px;gap:8px;align-items:center}.gpline:has([hidden]){grid-template-columns:minmax(0,1fr) 90px 110px 40px}.gphead{grid-template-columns:minmax(0,1fr) 90px 110px 40px;margin-bottom:6px}
 @media(max-width:640px){.gpline,.gpline:has([hidden]){grid-template-columns:minmax(0,1fr) 72px 92px 40px}.gpline>select,.gpline>input:not(.num){grid-column:1/-1}.gphead{display:none}}
+.gpstep{display:grid;grid-template-columns:22px minmax(0,1fr) 150px 160px 40px;gap:8px;align-items:center}.gpit{padding:12px 14px;gap:8px}
+@media(max-width:640px){.gpstep{grid-template-columns:22px minmax(0,1fr) 40px}.gpstep>select{grid-column:2;grid-row:2}.gpstep>input[type=date]{grid-column:2;grid-row:3}.gpstep>button{grid-column:3;grid-row:1}}

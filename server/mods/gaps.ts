@@ -2,19 +2,20 @@
 import { register } from '../registry.ts';
 import { tx } from '../db.ts';
 import { callMore } from '../gaps/calls.ts';
+import { meetCards, meetRoutes } from '../gaps/meet.ts';
 import { workCards, workRound, workRoutes } from '../gaps/work.ts';
 
 register({
-  parts: { Settings: ['gp_settings', 'gp_blocked'], 'Equipment, purchases and contracts': ['gp_assets', 'gp_suppliers', 'gp_orders', 'gp_contracts'] },
-  links: { gp_assets: { contact_id: { to: 'contacts', need: true } }, gp_orders: { supplier_id: { to: 'gp_suppliers' } }, gp_contracts: { contact_id: { to: 'contacts' }, document_id: { to: 'documents' } } },
+  parts: { Settings: ['gp_settings', 'gp_blocked'], 'Equipment, purchases and contracts': ['gp_assets', 'gp_suppliers', 'gp_orders', 'gp_contracts'], 'Time polls, single links and customer pages': ['gp_polls', 'gp_votes', 'gp_once', 'gp_rooms', 'gp_looks'] },
+  links: { gp_assets: { contact_id: { to: 'contacts', need: true } }, gp_orders: { supplier_id: { to: 'gp_suppliers' } }, gp_contracts: { contact_id: { to: 'contacts' }, document_id: { to: 'documents' } }, gp_polls: { appointment_id: { to: 'appointments' } }, gp_votes: { poll_id: { to: 'gp_polls', need: true } }, gp_once: { calendar_id: { to: 'calendars', need: true }, contact_id: { to: 'contacts', need: true }, appointment_id: { to: 'appointments' } }, gp_rooms: { contact_id: { to: 'contacts', need: true } }, gp_looks: { room_id: { to: 'gp_rooms', need: true } } },
   inside: ['lines'],
-  cards: workCards,
+  open: ['poll', 'once', 'with'], cards: { ...workCards, ...meetCards },
   starts: ['asset_due', 'contract_ends'],
   fits: { asset_due: (n, d) => !n.why || n.why === d.why, contract_ends: (n, d) => !n.how || (n.how === 'renews') === !!d.renews },
   about: { asset_due: 'asset', contract_ends: 'contract' },
   // A line of callers means nothing the next day; its numbers are kept for the day only.
   skip: ['gp_waiting'],
-  paths: [[/^(calls-live|call-extras|blocked-numbers)(\W|$)/, 'phone'], [/^equipment(\W|$)/, 'care'], [/^(purchases|suppliers|contracts)(\W|$)/, 'money']],
-  notices: { call_back: 'Somebody wants to be called back', asset_due: 'Equipment is due for service', contract_ends: 'A contract ends soon' },
+  paths: [[/^(calls-live|call-extras|blocked-numbers)(\W|$)/, 'phone'], [/^(time-polls|once-links)(\W|$)/, 'calendar'], [/^equipment(\W|$)/, 'care'], [/^(purchases|suppliers|contracts)(\W|$)/, 'money']],
+  notices: { call_back: 'Somebody wants to be called back', asset_due: 'Equipment is due for service', contract_ends: 'A contract ends soon', time_poll: 'Answers to your time polls', page_seen: 'Customers open their page' },
   hourly: { 'gaps-work': workRound, 'line-over': () => tx({ scope: 'system' }, async q => { await q.all(`delete from gp_waiting where since < now() - interval '35 days'`) }) },
-}, async app => { for (const f of [callMore, workRoutes]) await f(app) });
+}, async app => { for (const f of [callMore, workRoutes, meetRoutes]) await f(app) });
