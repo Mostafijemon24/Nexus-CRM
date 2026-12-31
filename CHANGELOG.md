@@ -22,6 +22,11 @@ New functions
 - Brand: tab icon, dark logo, own names in the menu, emails in the look of the agency, news for all accounts.
 - Calendar: a time for several people, links that work once, waiting list, front desk with a page to check in.
 - Contracts, suppliers and purchases, instalments, equipment of customers, timeline of projects, calculated fields, a board for contacts.
+- Support access: a person of the agency can work in the login of a client for up to an hour, with a reason, a clear bar, a log for both sides, and with keys, money and logins closed.
+- Groups inside a video meeting. Tours, hints and checklists on the website of a client. A browser extension with your name and icon.
+- Google Sheets in automations and for forms, exchange rates in reports, barcodes and labels, cards for Apple Wallet and Google Wallet, link pages for social profiles, a click map, Lottie animations.
+- With your own keys: letters and postcards, facts about companies, a warning about spam callers, buying a domain, news about your brand.
+- A copy that was changed outside is not restored.
 
 **Before you update from 0.9:** read "Updating" in INSTALL.md. Automatic texts and calls to other countries than those of your own numbers stop until you name the countries under "Rules for texts and calls". If you use Cloudflare or another service in front of the server, enter it under Security, or all visitors look like one.
 
