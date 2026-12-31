@@ -7,6 +7,7 @@ jobs:
     runs-on: macos-latest
     env:
       APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      APPLE_TAP_TO_PAY: ${{ vars.APPLE_TAP_TO_PAY }}
       KEY_ID: ${{ secrets.APP_STORE_KEY_ID }}
       ISSUER: ${{ secrets.APP_STORE_ISSUER_ID }}
     steps:

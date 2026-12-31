@@ -12,6 +12,7 @@ import { AFTER, DONE, FAILED, desks, intentOf, invoiceOf, paypalOf, secretOf, SY
 import { fromStripe, PayError, stripe, toStripe } from './stripe.ts';
 import { amountOf, paypal } from './paypal.ts';
 import { gate } from '../selling/gate.ts';
+import { pick } from '../line/pools.ts';
 
 export type Item = { product?: string | null; name: string; about?: string | null; qty: number; price: number; taxed: boolean; every?: number; unit?: string | null; trial?: number; /** The cost of sending: a coupon does not make it cheaper. */ ship?: true };
 export type Doc = { items: Item[]; discount?: { k: 'percent' | 'amount'; v: number } | null; taxes: { name: string; rate: number; included: boolean }[]; notes?: string | null; terms?: string | null };
@@ -46,7 +47,7 @@ export async function tell(q: Q, at: At, contact: string, way: By, o: Opt & { ke
   const z = await ahead(q, at, contact, way, o); if ('done' in z) return z.why ?? null; const by = z.by, extra = because(way, o.why || z.why);
   const k = await q.one('select email, phone, no_sms, no_email from contacts where id = $1 and deleted_at is null', [contact]); if (!k) return 'This contact was deleted';
   if (by === 'SMS') {
-    const c = await channel(q, 'twilio'), n = await q.one('select phone from numbers where sms order by is_main desc, created_at limit 1'); if (!c || !n) return 'Text messages are not connected'; const to = e164(k.phone, c.config.dial); if (!to) return 'This contact has no phone number'; if (k.no_sms) return 'This person has opted out of text messages';
+    const c = await channel(q, 'twilio'), n = c && await pick(q, at, { kind: 'sms', use: 'automations', to: e164(k.phone, c.config.dial), contact, free: true }); if (!c || !n) return 'Text messages are not connected'; const to = e164(k.phone, c.config.dial); if (!to) return 'This contact has no phone number'; if (k.no_sms) return 'This person has opted out of text messages';
     await queue(q, at, { contact, channel: 'SMS', body: (o.sms || o.text).slice(0, 1600), ours: n.phone, theirs: to, user: o.user, auto: o.auto, extra }); return null;
   }
   if (!k.email) return z.why ? `${z.why}. This contact has no email address either` : 'This contact has no email address'; if (o.news && k.no_email) return 'This person does not want email'; const c = await channel(q, 'email');
@@ -200,7 +201,7 @@ export async function refund(at: At, id: string, o: { amount?: number | null; re
   });
   try {
     let pid: string | null = null;
-    if (x.d?.kind === 'Stripe') { const key = secretOf(x.d).key, pi = await intentOf(key, x.p.provider_id); if (!pi) throw new PayError('Stripe does not know this payment', 404); pid = (await stripe(key, 'POST', '/refunds', { payment_intent: pi, amount: toStripe(x.n, x.p.currency), metadata: { refund: x.r } }, x.r)).id }
+    if (x.d?.kind === 'Stripe') { const key = secretOf(x.d).key, pi = await intentOf(key, x.p.provider_id); if (!pi) throw new PayError('Stripe does not know this payment', 404); if (/^Interac\b/.test(x.p.method || '')) throw new PayError('Money from an Interac card can go back only while the card is held to the reader. Open the payment under Transactions and choose Give back on the reader.', 409); pid = (await stripe(key, 'POST', '/refunds', { payment_intent: pi, amount: toStripe(x.n, x.p.currency), metadata: { refund: x.r } }, x.r)).id }
     if (x.d?.kind === 'PayPal') { const r = await paypal(paypalOf(x.d), 'POST', `/v2/payments/captures/${x.p.provider_id}/refund`, { amount: amountOf(x.n, x.p.currency) }, x.r); if (['FAILED', 'CANCELLED'].includes(r.status)) throw new PayError('PayPal could not give the money back', 422); pid = r.id }
     await tx(acc(at), async q => { await q.all(`update refunds set status = 'Done', provider_id = $2 where id = $1`, [x.r, pid]); if (x.p.provider === 'Gift card') await q.all(`update gift_cards set balance = least(value, balance + $2) where id = (select gift_id from orders where id = $1)`, [x.p.order_id, x.n]) });
   } catch (e: any) {

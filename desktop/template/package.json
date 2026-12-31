@@ -1,0 +1,21 @@
+{
+  "name": "{{PACKAGE}}",
+  "productName": "{{APP_NAME}}",
+  "description": "{{APP_NAME}}",
+  "desktopName": "{{PACKAGE}}.desktop",
+  "version": "1.0.0",
+  "private": true,
+  "type": "commonjs",
+  "main": "src/main.js",
+  "author": { "name": "{{COMPANY}}", "email": "{{SUPPORT}}" },
+  "homepage": "{{URL}}",
+  "scripts": {
+    "start": "electron .",
+    "windows": "electron-builder --config electron-builder.config.js --win --publish never",
+    "mac": "electron-builder --config electron-builder.config.js --mac --publish never",
+    "linux": "electron-builder --config electron-builder.config.js --linux --publish never",
+    "send": "node scripts/send.mjs"
+  },
+  "dependencies": { "electron-updater": "6.8.11" },
+  "devDependencies": { "electron": "45.8.3", "electron-builder": "26.18.0" }
+}

@@ -9,7 +9,7 @@ import { queue, say, type At } from '../talk.ts';
 import { answer, context, inHours, situation, tellPeople, type Line } from './agent.ts';
 import { AiError } from './client.ts';
 
-const SYS = { scope: 'system' } as const, NONE = '00000000-0000-0000-0000-000000000000', KEY = { SMS: 'sms', Email: 'email', Chat: 'chat', WhatsApp: 'wa', Facebook: 'fb', Instagram: 'ig' } as const;
+const SYS = { scope: 'system' } as const, NONE = '00000000-0000-0000-0000-000000000000', KEY = { SMS: 'sms', Email: 'email', Chat: 'chat', WhatsApp: 'wa', Facebook: 'fb', Instagram: 'ig', TikTok: 'tk' } as const;
 type Ch = keyof typeof KEY;
 export const agentOn = (q: Q, ch: Ch) => q.one(`select id, name, live from ai_agents where kind = 'chat' and is_on and deleted_at is null and (live->'on'->>$1)::boolean order by created_at limit 1`, [KEY[ch]]);
 

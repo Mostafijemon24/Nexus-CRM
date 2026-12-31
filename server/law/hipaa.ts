@@ -15,14 +15,14 @@ export const PROVIDERS: Record<string, { name: string; gets: string }> = {
   hosting: { name: 'Hosting', gets: 'The server with the whole database. Encrypted data counts too.' }, storage: { name: 'Backup storage', gets: 'Copies of the database, encrypted.' }, twilio: { name: 'Twilio', gets: 'Phone numbers, texts, calls and recordings.' }, mail: { name: 'Mailbox', gets: 'Emails to and from patients.' }, sysmail: { name: 'Mail server of the program', gets: 'Booking emails and news for the team.' },
   ai: { name: 'Anthropic (AI)', gets: 'Conversations, calls and what the AI reads.' }, google: { name: 'Google', gets: 'Calendars and what other Google services get.' }, microsoft: { name: 'Microsoft', gets: 'Calendars.' }, meta: { name: 'Meta', gets: 'WhatsApp, Facebook and Instagram messages.' }, slack: { name: 'Slack', gets: 'News for the team.' }, webhook: { name: 'Webhooks and other programs', gets: 'What automations and the API send to other programs.' },
 };
-const MAP: [RegExp, string][] = [[/^(google|gr_(business|googleads|search|places|youtube)|gemini)/, 'google'], [/^outlook/, 'microsoft'], [/^(meta|gr_(facebook|metaads|threads)|whatsapp|facebook|instagram)/, 'meta'], [/^twilio/, 'twilio'], [/^agency-mail/, 'sysmail'], [/^email$/, 'mail']];
+const MAP: [RegExp, string][] = [[/^(google|gr_(business|googleads|adstoken|search|places|youtube)|ax_gdata|gemini)/, 'google'], [/^outlook/, 'microsoft'], [/^(meta|gr_(facebook|metaads|threads)|whatsapp|facebook|instagram)/, 'meta'], [/^twilio/, 'twilio'], [/^agency-mail/, 'sysmail'], [/^email$/, 'mail']];
 export const providerOf = (kind: string) => MAP.find(([r]) => r.test(kind))?.[1] || kind;
 export const nameOf = (p: string) => PROVIDERS[p]?.name || SERVICES[p]?.name || p;
 /** Why this company may not get data of the account, or null. always: also when the account chose only to be warned. */
 export async function barred(q: Q, account: string, provider: string, always = false): Promise<string | null> {
   const h = await hipaaOf(q, account); if (!h || (h.baa !== 'block' && !always)) return null; return (await q.one('select lw_agreed($1, $2) as ok', [account, provider]))!.ok ? null : `No signed agreement with ${nameOf(provider)} is written down, so it gets no data`;
 }
-const CHANNEL: Record<string, string> = { SMS: 'twilio', Call: 'twilio', Email: 'mail', WhatsApp: 'meta', Facebook: 'meta', Instagram: 'meta' };
+const CHANNEL: Record<string, string> = { SMS: 'twilio', Call: 'twilio', Email: 'mail', WhatsApp: 'meta', Facebook: 'meta', Instagram: 'meta', TikTok: 'ax_tiktok' };
 /** For a message to a customer that is about to leave. cover: this is sent in place of what was written, and the text itself waits behind the login. */
 export async function healthGate(q: Q, m: any): Promise<{ stop?: string; cover?: { subject: string; body: string } }> {
   const h = await hipaaOf(q, m.account_id); if (!h) return {}; const p = CHANNEL[m.channel], no = p && await barred(q, m.account_id, p); if (no) return { stop: no }; if (!h.cover || m.campaign_id) return {};

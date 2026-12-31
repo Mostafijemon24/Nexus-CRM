@@ -48,7 +48,7 @@ async function made(c: Ctx, body: string): Promise<{ extra?: Extra; files?: any[
   if (n.kind === 'link') { const url = merge(n.url, v).trim(); return links.test(url) ? { extra: { link: { title: merge(n.label || 'Open', v), url } } } : { why: 'The link was empty for this person' } }
   if (n.kind === 'file') { const f = isId(n.asset) ? await q.one('select name, type, data from assets where id = $1', [n.asset]) : null; return f ? { files: [f] } : { why: 'The picture is gone' } } return body ? {} : { why: 'The message was empty' };
 }
-async function send(c: Ctx, net: Net) {
+export async function send(c: Ctx, net: Net) {
   const { q, at, r, n } = c, name = NAMES[net], base = { contact: r.contact_id, auto: 'Automation', flow_id: r.workflow_id, step: n.id, run_id: r.id };
   const byTemplate = async (how: string) => { const x = isId(n.template) ? await queueTemplate(q, at, { ...base, template: n.template, values: n.vals || {}, data: r.data, prefer: n.number || null }) : { why: 'Choose a template first' }; return 'why' in x ? said('Skipped', x.why) : said('Done', how, {}, x.id) };
   if (net === 'WhatsApp' && n.mode === 'template') return byTemplate('WhatsApp template sent');

@@ -12,6 +12,7 @@ import { setStatus } from './calendar.ts';
 import { gate } from './selling/gate.ts';
 import { BOUGHT, SHOP_IS } from './books/who.ts';
 import { ABOUT, FITS, register, STARTS, STEPS } from './registry.ts';
+import { pick } from './line/pools.ts';
 
 export type Node = { id: string; t: string; name?: string; yes?: Node[]; no?: Node[]; [k: string]: any };
 export type Doc = { trig: Node[]; nodes: Node[]; set: any; mails?: any[] };
@@ -171,8 +172,8 @@ async function aiJob({ q, at, r, n }: Ctx, kind: string, data: object): Promise<
 const DO: Record<string, (c: Ctx) => Promise<Result>> = {
   async sms({ q, at, r, n, v }) {
     const c = await channel(q, 'twilio'), k = (await q.one('select phone, no_sms from contacts where id = $1', [r.contact_id]))!; if (!c) return skip('Text messages are not connected'); if (k.no_sms) return skip('This person has opted out of text messages'); const to = e164(k.phone, c.config.dial); if (!to) return skip('This contact has no full phone number');
-    const last = await q.one(`select ours from messages where contact_id = $1 and channel = 'SMS' order by at desc limit 1`, [r.contact_id]), nums = await q.all('select id, phone from numbers where sms order by is_main desc, created_at'), from = nums.find(x => x.id === n.number) || nums.find(x => x.phone === last?.ours) || nums[0]; if (!from) return skip('There is no number for text messages');
-    const body = merge(n.text, await v()).trim().slice(0, 1600); if (!body) return skip('The message was empty'); return ok('Text message sent to ' + to, {}, await queue(q, at, { contact: r.contact_id, channel: 'SMS', body, ours: from.phone, theirs: to, auto: 'Automation', flow_id: r.workflow_id, step: n.id, run_id: r.id }));
+    const from = await pick(q, at, { kind: 'sms', use: 'automations', to, contact: r.contact_id, asked: n.number, usual: true }); if (!from) return skip('There is no number for text messages');
+    const body = merge(n.text, await v()).trim().slice(0, 1600); if (!body) return skip('The message was empty'); return ok('Text message sent to ' + to, {}, await queue(q, at, { contact: r.contact_id, channel: 'SMS', body, ours: from.phone, theirs: to, when: from.when, auto: 'Automation', flow_id: r.workflow_id, step: n.id, run_id: r.id }));
   },
   async email({ q, at, r, n, v }) {
     const c = await channel(q, 'email'), k = (await q.one('select email, no_email from contacts where id = $1', [r.contact_id]))!; if (!c) return skip('Email is not connected'); if (k.no_email) return skip('This person does not want email'); if (!k.email) return skip('This contact has no email address');
@@ -264,7 +265,7 @@ export const deliver = (q: Q, at: At, kind: 'mail' | 'webhook', key: string | nu
 
 /** A test that only looks: the step is done, what it would have sent is read, and then everything of this step is taken back. */
 async function dry(c: Ctx, work: (c: Ctx) => Promise<Result>): Promise<Result> {
-  const { q, r, n } = c, out = () => q.all(`select id::text, channel, coalesce((select p.phone from net_people p where p.contact_id = messages.contact_id and p.channel = messages.channel and p.theirs = messages.theirs limit 1), case when channel in ('Facebook', 'Instagram') then (select name from contacts k where k.id = messages.contact_id) end, theirs) as theirs, subject, body, extra from messages where contact_id = $1 and is_out and status in ('Waiting', 'Scheduled')`, [r.contact_id]); if (n.t === 'ai_call') return ok('Would let the AI agent call'); if (n.t === 'manual') return ok('Would put this down for a person to do'); if (n.t === 'comment_reply') return ok('Would answer the comment: ' + merge(n.text, await c.v()));
+  const { q, r, n } = c, out = () => q.all(`select id::text, channel, coalesce((select p.phone from net_people p where p.contact_id = messages.contact_id and p.channel = messages.channel and p.theirs = messages.theirs limit 1), case when channel in ('Facebook', 'Instagram', 'TikTok') then (select name from contacts k where k.id = messages.contact_id) end, theirs) as theirs, subject, body, extra from messages where contact_id = $1 and is_out and status in ('Waiting', 'Scheduled')`, [r.contact_id]); if (n.t === 'ai_call') return ok('Would let the AI agent call'); if (n.t === 'manual') return ok('Would put this down for a person to do'); if (n.t === 'comment_reply') return ok('Would answer the comment: ' + merge(n.text, await c.v()));
   const old = new Set((await out()).map(x => x.id)); await q.all('savepoint dry'); const x = await work(c), l = (await out()).filter(m => !old.has(m.id)), far = await q.all(`select payload->>'to' as to, payload->>'url' as url, payload->>'text' as text from deliveries where run_id = $1`, [r.id]), meta = await q.all(`select 1 from meta_jobs where run_id = $1`, [r.id]); if (!l.length && !far.length && !meta.length) { await q.all('release savepoint dry'); return x }
   await q.all('rollback to savepoint dry'); const buttons = (e: any) => (e?.buttons || e?.list?.rows || (e?.link ? [e.link] : [])).map((b: any) => `[${b.title}]`).join(' ');
   const text = [...l.map(m => `Would send on ${m.channel} to ${m.theirs}: ${[m.subject, m.extra?.template ? `(${m.extra.template.name})` : '', m.body, buttons(m.extra)].filter(Boolean).join(' ')}`), ...far.map(d => d.url ? `Would call ${d.url}` : `Would write to ${d.to}: ${d.text || ''}`), ...meta.map(() => 'Would block or unblock this person')].join('\n'); return { ...ok(text), ...(x.next !== undefined ? { next: x.next } : {}) };

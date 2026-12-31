@@ -11,6 +11,7 @@ import { asHtml, outside, sendMail, type MailLogin } from './mailbox.ts';
 import { channel, queue, secret } from './talk.ts';
 import { e164 } from './twilio.ts';
 import { waFill, waPart, waReach } from './meta/flows-campaign.ts';
+import { pick } from './line/pools.ts';
 
 const SYS = { scope: 'system' } as const;
 /** So many at a time, so many seconds apart. */
@@ -26,20 +27,21 @@ async function part(at: At, id: string) {
     if (a.from && a.to) { const o = (await q.one('select open_until(now(), 0, $1::jsonb, $2) as t, now() as now', [JSON.stringify(Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map(d => [d, [[a.from, a.to]]]))), h.timezone]))!; if (+o.t > +o.now) { await q.all('update campaigns set next_at = $2 where id = $1', [id, o.t]); return 0 } }
     if (c.status === 'Scheduled') { await fill(q, at, c); await q.all(`update campaigns set status = 'Sending', started_at = coalesce(started_at, now()), error = null where id = $1`, [id]) }
     if (c.channel === 'WhatsApp') return await waPart(q, at, c, pace(c.per_hour));
-    const ch = await channel(q, c.channel === 'SMS' ? 'twilio' : 'email'), nums = c.channel === 'SMS' ? await q.all('select id, phone from numbers where sms order by is_main desc, created_at') : [], from = nums.find(n => n.id === c.number_id) || nums[0]; if (!ch || (c.channel === 'SMS' && !from)) { await stop(c.channel === 'SMS' ? 'Text messages are not connected' : 'Email is not connected'); return 0 }
+    const ch = await channel(q, c.channel === 'SMS' ? 'twilio' : 'email'), nums = c.channel === 'SMS' ? await q.all('select id, phone from numbers where sms order by is_main desc, created_at') : [], from = nums[0]; if (!ch || (c.channel === 'SMS' && !from)) { await stop(c.channel === 'SMS' ? 'Text messages are not connected' : 'Email is not connected'); return 0 }
     // Many failures in a row mean that something is wrong with the connection, not with the people.
     const bad = (await q.one(`select count(*)::int n, count(*) filter (where status = 'Failed')::int f from (select status from messages where campaign_id = $1 and status not in ('Waiting', 'Sending') order by at desc limit 20) x`, [id]))!; if (bad.n >= 20 && bad.f >= 16 && !a.anyway) { await stop('Most of the last messages were not delivered. Look at them before you go on.'); return 0 }
-    const p = pace(c.per_hour), people = await q.all(`select p.id, p.contact_id, p.n, k.email, k.phone, k.no_sms, k.no_email, k.deleted_at from campaign_people p join contacts k on k.id = p.contact_id where p.campaign_id = $1 and p.status = 'Waiting' order by p.n limit $2 for update of p`, [id, p.n]), made = new Map<string, Awaited<ReturnType<typeof mailOf>>>();
+    const p = pace(c.per_hour), people = await q.all(`select p.id, p.contact_id, p.n, k.email, k.phone, k.no_sms, k.no_email, k.deleted_at from campaign_people p join contacts k on k.id = p.contact_id where p.campaign_id = $1 and p.status = 'Waiting' order by p.n limit $2 for update of p`, [id, p.n]), made = new Map<string, Awaited<ReturnType<typeof mailOf>>>(); let full: Date | null = null;
     for (const k of people) {
       const to = c.channel === 'SMS' ? e164(k.phone, ch.config.dial) : (k.email || '').toLowerCase(), why = k.deleted_at ? 'This contact was deleted' : (c.channel === 'SMS' ? k.no_sms : k.no_email) ? 'They do not want messages' : !to ? 'No address' : null;
       if (why) { await q.all(`update campaign_people set status = 'Skipped', reason = $2 where id = $1`, [k.id, why]); continue }
+      const num = c.channel === 'SMS' ? await pick(q, at, { kind: 'sms', use: 'campaigns', to, contact: k.contact_id, asked: c.number_id }) : null; if (num?.when) { full = num.when; break } // every number is used up for today
       const v = await values(q, at, k.contact_id, {}, h), variant = c.subject_b ? (k.n % 2 ? 'A' : 'B') : null, raw = variant === 'B' ? c.subject_b : c.subject, base = { contact: k.contact_id, auto: 'Campaign', campaign_id: id, bulk: true, quiet: true, variant };
-      if (c.channel === 'SMS') await queue(q, at, { ...base, channel: 'SMS', body: merge(c.body, v).slice(0, 1600), ours: from!.phone, theirs: to! });
+      if (c.channel === 'SMS') await queue(q, at, { ...base, channel: 'SMS', body: merge(c.body, v).slice(0, 1600), ours: num!.phone, theirs: to! });
       else { const subject = merge(raw || '', v).replace(/[\r\n]+/g, ' ').slice(0, 300) || h.name; let m = c.design?.steps ? made.get('d') : null; if (c.design?.steps && !m) made.set('d', m = await mailOf(q, at, c.design, c.subject || '', h)); await queue(q, at, { ...base, channel: 'Email', subject, body: m ? merge(m.text, v) : merge(c.body, v), ours: ch.config.address, theirs: to!, mail_id: m?.id, vars: m?.vars(v) }) }
       await q.all(`update campaign_people set status = 'Sent' where id = $1`, [k.id]);
     }
     const left = !!(await q.one(`select 1 from campaign_people where campaign_id = $1 and status = 'Waiting' limit 1`, [id]));
-    await q.all(`update campaigns set next_at = now() + $2 * interval '1 second', status = case when $3 then status else 'Done' end, done_at = case when $3 then null else now() end where id = $1`, [id, p.gap, left]); return people.length;
+    await q.all(`update campaigns set next_at = coalesce($4, now() + $2 * interval '1 second'), status = case when $3 then status else 'Done' end, done_at = case when $3 then null else now() end where id = $1`, [id, p.gap, left, full]); return people.length;
   });
 }
 export async function campaigns() {

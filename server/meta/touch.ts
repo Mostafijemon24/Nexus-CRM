@@ -72,9 +72,9 @@ export async function agreed(q: Q, at: At, contact: string, person: string | nul
   const proof = (await setOf(q)).rules.proof; await q.all(`insert into rp_consents (agency_id, account_id, contact_id, person, what, given, how, words, page, ip) values ($1, $2, $3, $4, 'WhatsApp', true, 'Ticked on the booking page', $5, $6, $7)`, [at.agency, at.account, contact, person || '', words, String(page || '').split('?')[0]!.slice(0, 500), proof ? ip : null]);
 }
 /** Whether one of these channels can be used in this account at all. */
-export const netsOn = async (q: Q): Promise<Net[]> => { const w = await channel(q, 'whatsapp'), m = await channel(q, 'meta'), p = (m?.config.pages || []).filter((x: any) => x.on); return NETS.filter(n => n === 'WhatsApp' ? w : n === 'Facebook' ? p.length : p.some((x: any) => x.ig)) };
+export const netsOn = async (q: Q): Promise<Net[]> => { const w = await channel(q, 'whatsapp'), m = await channel(q, 'meta'), tk = await channel(q, 'tiktok'), p = (m?.config.pages || []).filter((x: any) => x.on); return NETS.filter(n => n === 'WhatsApp' ? w : n === 'TikTok' ? tk : n === 'Facebook' ? p.length : p.some((x: any) => x.ig)) };
 /** The channels as a list to choose from: what is connected, and what is not. */
-export const waysOf = async (q: Q) => { const on = await netsOn(q); return { sms: !!await channel(q, 'twilio') && !!await q.one('select 1 from numbers where sms limit 1'), email: !!await channel(q, 'email'), wa: on.includes('WhatsApp'), fb: on.includes('Facebook'), ig: on.includes('Instagram') } };
+export const waysOf = async (q: Q) => { const on = await netsOn(q); return { sms: !!await channel(q, 'twilio') && !!await q.one('select 1 from numbers where sms limit 1'), email: !!await channel(q, 'email'), wa: on.includes('WhatsApp'), fb: on.includes('Facebook'), ig: on.includes('Instagram'), tk: on.includes('TikTok') } };
 
 export type Link = { net: Net; name: string; url: string };
 /** The addresses that open a chat with this business: what is connected, with a text that is already written where the network allows it. */
@@ -85,7 +85,7 @@ export async function linksOf(q: Q, words = ''): Promise<Link[]> {
   if (ig) l.push({ net: 'Instagram', name: 'Instagram', url: `https://ig.me/m/${encodeURIComponent(ig.ig_name!)}` }); return l;
 }
 /** What a website shows in its chat bubble. */
-export const bubble = async (q: Q, c: any): Promise<Link[]> => { const on: Record<Net, boolean> = { WhatsApp: !!c?.links?.wa, Facebook: !!c?.links?.fb, Instagram: !!c?.links?.ig }; return Object.values(on).some(Boolean) ? (await linksOf(q, String(c.links.text || ''))).filter(x => on[x.net]) : [] };
+export const bubble = async (q: Q, c: any): Promise<Link[]> => { const on: Record<Net, boolean> = { WhatsApp: !!c?.links?.wa, Facebook: !!c?.links?.fb, Instagram: !!c?.links?.ig, TikTok: false }; return Object.values(on).some(Boolean) ? (await linksOf(q, String(c.links.text || ''))).filter(x => on[x.net]) : [] };
 
 /** Meta says some seconds later that a message did not arrive. Then the other way is used, once. */
 export async function touchRound() {

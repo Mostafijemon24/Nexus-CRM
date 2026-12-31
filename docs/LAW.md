@@ -6,7 +6,7 @@ Checked on 31 December 2026. This is no legal advice. The program helps you to f
 
 1. Ask a lawyer whether you need a **registration as a telephone solicitor in Texas** (Secretary of State, form 3401, $200 for each place of business, $10,000 security, renewed each year). Since 1 September 2025 texts count too (SB 140). In November 2025 the state agreed in a settlement that texts to people who consented need no registration. An opinion of the attorney general that confirms it was reported by one company only. We could not check it.
 2. Get access to the **national do-not-call list** yourself at telemarketing.donotcall.gov and load it again at least every 31 days.
-3. In the client: **Settings, Compliance, Calls and texts**. Write down registrations, load lists, then turn the rules on. They are off at first.
+3. In the client: **Settings, Compliance, Calls and texts**. Write down registrations, load lists, then turn the rules on. A new client with a time zone in the USA starts with them on. In older clients they are off until you turn them on.
 4. The platform owner keeps the state rules up to date under **Abuse and limits, Calling rules**. Rules with the mark "Ask a lawyer" come from descriptions, not from the text of the law.
 
 The program finds the state by the address, or else by the area code. People who moved keep their old number, so an address is safer.

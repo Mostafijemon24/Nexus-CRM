@@ -46,7 +46,7 @@ An all-in-one CRM for agencies and their clients. It runs on your own server, un
 - A power dialer, call scripts, call menus ("press 1 for ..."), and summaries and scores of recorded calls. Managed agents that do a job in the background, a studio for agents, tests for agents, and MCP in both directions.
 - Reports about where leads come from, own reports, ready-made automations, an API with its own reference, webhooks, installable apps, and news for the team.
 - WhatsApp through Meta's official platform, Messenger and Instagram in the same inbox, with AI agents, campaigns and automations; WhatsApp templates and forms; calls over WhatsApp in the browser; comments and their private answers; lead forms in ads that become contacts. Each business connects its own accounts, and Meta approves them: see [docs/META.md](docs/META.md).
-- The app on the phone: it is installed from the browser, opens without internet, and sends notifications. For the App Store and Google Play every agency gets a project with its own name and icon: see [docs/MOBILE.md](docs/MOBILE.md).
+- The app on the phone: it is installed from the browser, opens without internet, and sends notifications. For the App Store and Google Play every agency gets a project with its own name and icon: see [docs/MOBILE.md](docs/MOBILE.md). For computers there is a real program too: see [docs/DESKTOP.md](docs/DESKTOP.md).
 - Audit log. 11 languages, right to left included. Light and dark. Phone and desktop.
 
 What needs an account or an approval from somebody else (Meta, Apple, Google, Twilio, Stripe) works only after you have it. The guides say how.

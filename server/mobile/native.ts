@@ -8,21 +8,21 @@ import { fail } from '../http.ts';
 import { OutError, out, why } from '../out.ts';
 import { jwt, type Sent } from './webpush.ts';
 
-export type Note = { title: string; body: string; go: string; tag?: string | null; ttl: number; urgent: boolean; badge?: number };
-export type Fcm = { project: string; email: string; key: string }; export type Apns = { team: string; keyId: string; key: string };
+export type Note = { title: string; body: string; go: string; tag?: string | null; ttl: number; urgent: boolean; badge?: number; /** the app on Android rings by itself */ ring?: { name: string; number: string } };
+export type Fcm = { project: string; email: string; key: string; /** all of it, for Twilio */ file?: string }; export type Apns = { team: string; keyId: string; key: string };
 export const about = (agency: string, kind: string) => `push:${agency}:${kind}`;
 
 /** Reads the file that Firebase gives. */
 export function readFcm(v: unknown): Fcm {
   let j: any; try { j = JSON.parse(String(v || '')) } catch { return fail(400, 'This is not the JSON file of a service account', 'file') }
   if (j?.type !== 'service_account' || !/^[a-z][a-z0-9-]{4,40}$/.test(j.project_id) || !/^[^\s@]{1,100}@[a-z0-9-]+\.iam\.gserviceaccount\.com$/.test(j.client_email)) return fail(400, 'This is not the JSON file of a service account', 'file');
-  try { if (createPrivateKey(j.private_key).asymmetricKeyType !== 'rsa') throw 0 } catch { return fail(400, 'The key in this file cannot be read', 'file') } return { project: j.project_id, email: j.client_email, key: j.private_key };
+  try { if (createPrivateKey(j.private_key).asymmetricKeyType !== 'rsa') throw 0 } catch { return fail(400, 'The key in this file cannot be read', 'file') } return { project: j.project_id, email: j.client_email, key: j.private_key, file: JSON.stringify(j) };
 }
 export function readApns(b: any): Apns {
   const team = String(b?.team || '').trim().toUpperCase(), keyId = String(b?.key_id || '').trim().toUpperCase(), key = String(b?.key || '').trim(); if (!/^[A-Z0-9]{10}$/.test(team)) fail(400, 'The team ID has 10 letters and numbers', 'team'); if (!/^[A-Z0-9]{10}$/.test(keyId)) fail(400, 'The key ID has 10 letters and numbers', 'key_id');
   try { const k = createPrivateKey(key); if (k.asymmetricKeyType !== 'ec' || k.asymmetricKeyDetails?.namedCurve !== 'prime256v1') throw 0 } catch { return fail(400, 'This is not the .p8 file of a push key', 'key') } return { team, keyId, key };
 }
-export async function keysOf(agency: string, kind: 'fcm' | 'apns'): Promise<any | null> { const r = await tx({ scope: 'system' }, q => q.one('select secret_enc from mb_keys where agency_id = $1 and kind = $2', [agency, kind])); if (!r) return null; try { return JSON.parse(open(r.secret_enc, about(agency, kind))) } catch { return null } }
+export async function keysOf(agency: string, kind: 'fcm' | 'apns' | 'voip'): Promise<any | null> { const r = await tx({ scope: 'system' }, q => q.one('select secret_enc from mb_keys where agency_id = $1 and kind = $2', [agency, kind])); if (!r) return null; try { return JSON.parse(open(r.secret_enc, about(agency, kind))) } catch { return null } }
 
 /* Passes are kept until shortly before they end. */
 const passes = new Map<string, { v: string; until: number }>(), idOf = (s: string) => sha(s).toString('hex');
@@ -35,7 +35,7 @@ export async function fcmPass(k: Fcm): Promise<string> {
 export function apnsPass(k: Apns): string { const i = 'a' + idOf(k.key + k.keyId + k.team), p = passes.get(i); if (p && p.until > Date.now()) return p.v; const v = jwt({ alg: 'ES256', kid: k.keyId }, { iss: k.team, iat: Math.floor(Date.now() / 1000) }, createPrivateKey(k.key) as KeyObject); passes.set(i, { v, until: Date.now() + 45 * 60_000 }); return v }
 
 export async function sendFcm(k: Fcm, token: string, n: Note, dry = false): Promise<Sent & { status?: number; code?: string }> {
-  let r; try { r = await out(`https://fcm.googleapis.com/v1/projects/${k.project}/messages:send`, { ms: 15_000, headers: { authorization: 'Bearer ' + await fcmPass(k) }, json: { ...(dry ? { validate_only: true } : {}), message: { token, notification: { title: n.title, body: n.body }, data: { go: n.go, tag: n.tag || '' }, android: { priority: n.urgent ? 'HIGH' : 'NORMAL', ttl: n.ttl + 's', notification: { channel_id: n.urgent ? 'calls' : 'news', ...(n.tag ? { tag: n.tag } : {}) } } } } }) } catch (e) { return { ok: false, again: !(e as OutError).status || (e as OutError).status >= 500, why: (e as Error).message, status: (e as OutError).status } }
+  let r; try { r = await out(`https://fcm.googleapis.com/v1/projects/${k.project}/messages:send`, { ms: 15_000, headers: { authorization: 'Bearer ' + await fcmPass(k) }, json: { ...(dry ? { validate_only: true } : {}), message: n.ring ? { token, data: { nexus: 'ring', name: n.ring.name, number: n.ring.number, go: n.go, tag: n.tag || '', at: String(Date.now()) }, android: { priority: 'HIGH', ttl: n.ttl + 's' } } : { token, notification: { title: n.title, body: n.body }, data: { go: n.go, tag: n.tag || '' }, android: { priority: n.urgent ? 'HIGH' : 'NORMAL', ttl: n.ttl + 's', notification: { channel_id: n.urgent ? 'calls' : 'news', ...(n.tag ? { tag: n.tag } : {}) } } } } }) } catch (e) { return { ok: false, again: !(e as OutError).status || (e as OutError).status >= 500, why: (e as Error).message, status: (e as OutError).status } }
   if (r.ok) return { ok: true, status: r.status }; const code = r.json?.error?.details?.find((x: any) => x.errorCode)?.errorCode || r.json?.error?.status; if (r.status === 401) passes.delete('g' + idOf(k.key));
   return { ok: false, gone: code === 'UNREGISTERED' || r.status === 404 && code !== 'NOT_FOUND' || code === 'SENDER_ID_MISMATCH', again: r.status === 429 || r.status >= 500, why: why(r, 'Firebase refused this'), status: r.status, code };
 }
