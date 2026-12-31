@@ -5,6 +5,8 @@ import { open, sign } from './crypto.ts';
 import { api, hookUrl, spellings, TwilioError, type Login } from './twilio.ts';
 import { sendMail, type MailLogin } from './mailbox.ts';
 import { urlFor, baseHost } from './config.ts';
+import { homeOf, mergeHtml, outLink, track } from './fill.ts';
+import { t } from './words.ts';
 
 export type At = { agency: string; account: string };
 export type Channel = { id: string; agency_id: string; account_id: string; kind: 'twilio' | 'email'; config: any; secret_enc: string; hook: string; state: any; error: string | null; checked_at: Date | null; created_at: Date };
@@ -18,6 +20,10 @@ export const clean = (s: unknown, max: number) => String(s ?? '').replace(/\0/g,
 /** What the list of conversations shows. A new message from outside opens it again. */
 export const touch = (q: Q, at: At, contact: string, o: { channel: string; text: string; out: boolean; unread?: boolean }) => q.all(`insert into conversations (agency_id, account_id, contact_id, channel, last_text, last_out, unread) values ($1, $2, $3, $4, $5, $6, $7)
   on conflict (contact_id) do update set channel = excluded.channel, last_text = excluded.last_text, last_out = excluded.last_out, last_at = now(), unread = conversations.unread + excluded.unread, closed = conversations.closed and not excluded.unread > 0`, [at.agency, at.account, contact, o.channel, clean(o.text, 200).replace(/\s+/g, ' ').trim(), o.out, o.unread ? 1 : 0]);
+/** Somebody waits for an answer from now on, when the account has a target for that. */
+const waiting = (q: Q, contact: string) => q.all(`update conversations v set waiting_since = now(), answer_by = open_until(now(), t.minutes, t.hours, a.timezone), late_told = false from targets t join accounts a on a.id = t.account_id where v.contact_id = $1 and t.account_id = v.account_id and t.is_on and v.waiting_since is null`, [contact]);
+/** A person of the team has answered. The time is counted in opening hours. */
+const answered = (q: Q, contact: string, message: string) => q.all(`with v as (select v.contact_id, v.waiting_since, v.answer_by, t.hours, a.timezone from conversations v join targets t on t.account_id = v.account_id join accounts a on a.id = v.account_id where v.contact_id = $1 and v.waiting_since is not null for update of v), u as (update conversations c set waiting_since = null, answer_by = null, late_told = false from v where c.contact_id = v.contact_id) update messages m set answer_sec = open_seconds(v.waiting_since, now(), v.hours, v.timezone), answer_late = now() > v.answer_by from v where m.id = $2`, [contact, message]);
 
 /** Finds the contact with this number or address, or makes one. Two messages at the same moment do not make two contacts. */
 export async function personFor(q: Q, at: At, o: { phone?: string; email?: string; name?: string; dial?: string; source: string; make?: boolean }) {
@@ -32,14 +38,14 @@ export async function personFor(q: Q, at: At, o: { phone?: string; email?: strin
 export async function receive(q: Q, at: At, m: Incoming) {
   const r = await q.one(`insert into messages (agency_id, account_id, contact_id, channel, is_out, status, subject, body, ours, theirs, provider_id, reply_to, user_id) values ($1, $2, $3, $4, false, $5, $6, $7, $8, $9, $10, $11, $12) on conflict (account_id, provider_id) where provider_id is not null do nothing returning id`, [at.agency, at.account, m.contact, m.channel, m.status || 'Received', m.subject ? clean(m.subject, 500) : null, clean(m.body, 100000), m.ours || null, m.theirs || null, m.provider.slice(0, 900), m.reply || null, m.user || null]);
   if (!r) return null; await addFiles(q, at, r.id, m.files || []);
-  await touch(q, at, m.contact, { channel: m.channel, text: m.channel === 'Call' ? 'Incoming call' : m.subject && !m.body?.trim() ? m.subject : m.body?.trim() || (m.files?.length ? m.files[0]!.name : ''), out: false, unread: m.channel !== 'Call' });
+  await touch(q, at, m.contact, { channel: m.channel, text: m.channel === 'Call' ? 'Incoming call' : m.subject && !m.body?.trim() ? m.subject : m.body?.trim() || (m.files?.length ? m.files[0]!.name : ''), out: false, unread: m.channel !== 'Call' }); if (m.channel !== 'Call') await waiting(q, m.contact);
   return r.id as string;
 }
 export const addFiles = async (q: Q, at: At, message: string, files: NewFile[]) => { for (const f of files) await q.all('insert into files (agency_id, account_id, message_id, name, type, size, data) values ($1, $2, $3, $4, $5, $6, $7)', [at.agency, at.account, message, clean(f.name, 150).replace(/[/\\\r\n"]/g, '_') || 'file', clean(f.type, 100), f.data.length, f.data]) };
 
-export async function queue(q: Q, at: At, m: { contact: string; channel: 'SMS' | 'Email'; body: string; subject?: string | null; ours: string; theirs: string; user?: string | null; auto?: string | null; when?: Date | null; reply?: string | null; files?: NewFile[] }) {
-  const id = (await q.one('insert into messages (agency_id, account_id, contact_id, channel, is_out, status, subject, body, ours, theirs, user_id, auto, send_at, reply_to) values ($1, $2, $3, $4, true, $5, $6, $7, $8, $9, $10, $11, coalesce($12, now()), $13) returning id', [at.agency, at.account, m.contact, m.channel, m.when ? 'Scheduled' : 'Waiting', m.subject || null, m.body, m.ours, m.theirs, m.user || null, m.auto || null, m.when || null, m.reply || null]))!.id as string;
-  await addFiles(q, at, id, m.files || []); if (!m.when) await touch(q, at, m.contact, { channel: m.channel, text: m.body || m.files?.[0]?.name || '', out: true }); return id;
+export async function queue(q: Q, at: At, m: { contact: string; channel: 'SMS' | 'Email'; body: string; subject?: string | null; ours: string; theirs: string; user?: string | null; auto?: string | null; when?: Date | null; reply?: string | null; files?: NewFile[]; mail_id?: string | null; vars?: object | null; bulk?: boolean; flow_id?: string | null; step?: string | null; run_id?: string | null; campaign_id?: string | null; variant?: string | null; quiet?: boolean }) {
+  const id = (await q.one('insert into messages (agency_id, account_id, contact_id, channel, is_out, status, subject, body, ours, theirs, user_id, auto, send_at, reply_to, mail_id, vars, bulk, flow_id, step, run_id, campaign_id, variant) values ($1, $2, $3, $4, true, $5, $6, $7, $8, $9, $10, $11, coalesce($12, now()), $13, $14, $15, $16, $17, $18, $19, $20, $21) returning id', [at.agency, at.account, m.contact, m.channel, m.when ? 'Scheduled' : 'Waiting', m.subject || null, m.body, m.ours, m.theirs, m.user || null, m.auto || null, m.when || null, m.reply || null, m.mail_id || null, m.vars || null, !!m.bulk, m.flow_id || null, m.step || null, m.run_id || null, m.campaign_id || null, m.variant || null]))!.id as string;
+  await addFiles(q, at, id, m.files || []); if (!m.when && !m.quiet) await touch(q, at, m.contact, { channel: m.channel, text: m.body || m.files?.[0]?.name || '', out: true }); if (!m.when && m.user) await answered(q, m.contact, id); return id;
 }
 export const fileLink = (at: At, id: string) => `${urlFor(baseHost)}/hooks/file/${sign({ k: 'file', g: at.agency, c: at.account, f: id }, 2 * 86400_000)}`;
 
@@ -48,13 +54,13 @@ const WAIT = [1, 5, 15, 60], UNSURE = 'The connection broke while this was being
 class Stop extends Error {}
 async function sendOne(m: any) {
   const at = { agency: m.agency_id, account: m.account_id }, acc = { scope: 'account', ...at } as const;
-  const x = await tx(acc, async q => ({ c: await channel(q, m.channel === 'SMS' ? 'twilio' : 'email'), k: await q.one('select no_sms, no_email, deleted_at from contacts where id = $1', [m.contact_id]), files: await q.all('select id, name, type, data from files where message_id = $1 order by created_at, id', [m.id]) }));
+  const x = await tx(acc, async q => ({ c: await channel(q, m.channel === 'SMS' ? 'twilio' : 'email'), k: await q.one('select no_sms, no_email, deleted_at from contacts where id = $1', [m.contact_id]), files: await q.all('select id, name, type, data from files where message_id = $1 order by created_at, id', [m.id]), home: m.bulk ? await homeOf(q, at) : null, html: m.mail_id ? (await q.one('select html from mail_bodies where id = $1', [m.mail_id]))?.html as string : null }));
   let out: { provider: string; segments?: number } | null = null, error: string | null = null, code: string | null = null, again = false;
   try {
     if (!x.c) throw new Stop(m.channel === 'SMS' ? 'Text messages are not connected any more' : 'Email is not connected any more');
     if (!x.k || x.k.deleted_at) throw new Stop('This contact was deleted'); if (m.channel === 'SMS' ? x.k.no_sms : x.k.no_email) throw new Stop(m.channel === 'SMS' ? 'This person has opted out of text messages' : 'This person does not want email');
     if (m.channel === 'SMS') { const l: Login = { sid: x.c.config.sid, token: secret(x.c).token }, r = await api(l, 'POST', '/Messages.json', { To: m.theirs, From: m.ours, StatusCallback: hookUrl(x.c.hook, 'status', { m: m.id }), ...(m.body ? { Body: m.body } : {}), ...(x.files.length ? { MediaUrl: x.files.map(f => fileLink(at, f.id)) } : {}) }); out = { provider: r.sid, segments: Number(r.num_segments) || 1 } }
-    else out = { provider: await sendMail({ ...x.c.config, password: secret(x.c).password } as MailLogin, { id: m.id, to: m.theirs, subject: m.subject || '', text: m.body, reply: m.reply_to, files: x.files }) };
+    else out = { provider: await sendMail({ ...x.c.config, password: secret(x.c).password } as MailLogin, { id: m.id, to: m.theirs, subject: m.subject || '', text: m.body, reply: m.reply_to, files: x.files, ...(x.home ? designed(m, x.home, x.html) : {}) }) };
   } catch (e: any) {
     error = e.unsure ? UNSURE : String(e.message || 'Unknown problem').slice(0, 300); again = !!e.again && m.tries <= WAIT.length; if (e instanceof TwilioError && e.code) code = String(e.code);
     if (!(e instanceof Stop) && !(e instanceof TwilioError) && !e.known) console.error('message not sent:', e.message);
@@ -63,14 +69,19 @@ async function sendOne(m: any) {
     if (out) await q.all(`update messages set status = case when status = 'Sending' then 'Sent' else status end, provider_id = $2, segments = $3, error = null, error_code = null where id = $1`, [m.id, out.provider, out.segments || null]);
     else await q.all(`update messages set status = $2, error = $3, error_code = $4, send_at = now() + $5 * interval '1 minute' where id = $1 and status = 'Sending'`, [m.id, again ? 'Waiting' : 'Failed', error, code, again ? WAIT[m.tries - 1] : 0]);
     if (code === '21610') await q.all('update contacts set no_sms = true where id = $1', [m.contact_id]);
-    if (out && m.was === 'Scheduled') await touch(q, at, m.contact_id, { channel: m.channel, text: m.body, out: true });
+    if (out && m.was === 'Scheduled') { await touch(q, at, m.contact_id, { channel: m.channel, text: m.body, out: true }); if (m.user_id) await answered(q, m.contact_id, m.id) }
   });
 }
-export async function sendWaiting() {
+/** Emails that were not written by hand to this one person: they carry the design and a link to stop them. */
+function designed(m: any, h: { base: string; lang: string }, html: string | null) {
+  const link = outLink(h.base, m), word = t(h.lang, 'Unsubscribe'); return { html: html ? track(mergeHtml(html, { ...m.vars, unsubscribe_link: link }), h.base, m) : undefined, stop: { link, word } };
+}
+/** bulk: campaigns and automations have their own queue, so that thousands of emails never hold up an answer that somebody wrote. */
+export async function sendWaiting(bulk = false) {
   const jobs = await tx(SYS, async q => {
     // The server stopped in the middle of these. Nobody knows whether they went out, so a person decides.
     await q.all(`update messages set status = 'Failed', error = $1 where status = 'Sending' and at < now() - interval '10 minutes'`, [UNSURE]);
-    return await q.all(`with j as (select id, status from messages where status in ('Scheduled', 'Waiting') and send_at <= now() order by send_at, id limit 40 for update skip locked) update messages m set status = 'Sending', tries = tries + 1, at = now() from j where m.id = j.id returning m.*, j.status as was`);
+    return await q.all(`with j as (select id, status from messages where status in ('Scheduled', 'Waiting') and send_at <= now() and bulk = $1 order by send_at, id limit 40 for update skip locked) update messages m set status = 'Sending', tries = tries + 1, at = now() from j where m.id = j.id returning m.*, j.status as was`, [bulk]);
   });
   const by = new Map<string, any[]>(); for (const j of jobs.sort((a, b) => +a.send_at - +b.send_at)) by.set(j.account_id, [...by.get(j.account_id) || [], j]);
   await Promise.all([...by.values()].map(async l => { for (const m of l) await sendOne(m).catch(e => console.error('message:', e.message)) })); return jobs.length;

@@ -8,7 +8,7 @@ export class Fail extends Error { status: number; field?: string; constructor(st
 export const fail = (status: number, message: string, field?: string): never => { throw new Fail(status, message, field) };
 
 export type Agency = { id: string; name: string; slug: string; custom_domain: string | null; domain_ok: boolean; brand: any; status: string };
-export type Site = { kind: 'platform' } | { kind: 'agency'; agency: Agency };
+export type Site = { kind: 'platform' } | { kind: 'agency'; agency: Agency } | { kind: 'pages'; agency: Agency; account: string; home: string | null };
 export type Me = { id: string; email: string; name: string; is_platform: boolean; lang: string; session: string; step: string };
 export type AccountAccess = { agency: Agency; account: { id: string; name: string; timezone: string; profile: any }; admin: boolean; onlyMine: boolean; me: Me };
 
@@ -20,7 +20,9 @@ export async function findSite(host: string): Promise<Site | null> {
   if (host === baseHost) return { kind: 'platform' };
   const slug = host.endsWith('.' + baseHost) ? host.slice(0, -baseHost.length - 1) : null;
   const agency = await tx({ scope: 'auth' }, q => slug ? q.one<Agency>(`select ${AG} from agencies where slug = $1`, [slug]) : q.one<Agency>(`select ${AG} from agencies where custom_domain = $1 and domain_ok`, [host]));
-  return agency ? { kind: 'agency', agency } : null;
+  if (agency || slug) return agency ? { kind: 'agency', agency } : null;
+  // A web address of a client. It shows their pages and nothing of the CRM.
+  return await tx({ scope: 'auth' }, async q => { const d = await q.one('select agency_id, account_id, home_id from page_domains where host = $1 and ok', [host]), a = d && await q.one<Agency>(`select ${AG} from agencies where id = $1`, [d.agency_id]); return a ? { kind: 'pages' as const, agency: a, account: d.account_id as string, home: d.home_id as string | null } : null });
 }
 export const agencyHost = (a: Pick<Agency, 'slug' | 'custom_domain' | 'domain_ok'>) => a.custom_domain && a.domain_ok ? a.custom_domain : `${a.slug}.${baseHost}`;
 export const site = async (r: FastifyRequest) => ((r as any).site ??= await findSite(hostOf(r))) as Site || fail(404, 'There is nothing at this address');

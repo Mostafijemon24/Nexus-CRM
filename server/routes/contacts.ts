@@ -78,6 +78,7 @@ export default async function (app: FastifyInstance) {
       if (b.do === 'delete') { const k = await run('update contacts c set deleted_at = now()'); await log('Deleted contacts', k); return k }
       if (b.do === 'restore') { const k = await run('update contacts c set deleted_at = null'); await log('Restored contacts', k); return k }
       if (b.do === 'tag') return await run('update contacts c set tags = array(select distinct unnest(tags || $3::text[])), updated_at = now()', [tags(b.tags)]);
+      if (b.do === 'untag') return await run('update contacts c set tags = array(select x from unnest(tags) x where x <> all($3::text[])), updated_at = now()', [tags(b.tags)]);
       if (b.do === 'purge') { if (!c.admin) fail(403, 'Only an admin of this account can do this'); const k = (await q.all('delete from contacts where id = any($1) and deleted_at is not null returning id', [ids])).length; await log('Deleted contacts for good', k); return k }
       return fail(400, 'Unknown action');
     }); return { n };
@@ -101,6 +102,8 @@ export default async function (app: FastifyInstance) {
         const cu: any = {}; for (const f of fs) { const v = map.includes('c.' + f.key) ? cast(f, g('c.' + f.key)) : null; if (v !== null && v !== undefined) cu[f.key] = v }
         good.push({ name, email: mail || null, phone: phone || null, digits: digits.length > 6 ? digits : null, company: g('company').slice(0, 160) || null, source: g('source').slice(0, 80) || 'Import', tags: [...new Set([...tags(g('tags')), ...extra])], custom: cu });
       });
+      // A list that is brought in is not news: nobody wants 5,000 welcome messages by accident. It can be asked for.
+      if (!b.news) await q.all(`select set_config('app.quiet', 'on', true)`);
       const from = `from jsonb_to_recordset($1::jsonb) as n(name text, email text, phone text, digits text, company text, source text, tags text[], custom jsonb)`, hit = `exists (select 1 from contacts c where c.account_id = app_account() and lower(c.email) = n.email) or exists (select 1 from contacts c where c.account_id = app_account() and regexp_replace(c.phone, '\\D', '', 'g') = n.digits)`;
       let added = 0, updated = 0;
       for (let i = 0; i < good.length; i += 2000) {

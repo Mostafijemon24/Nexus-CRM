@@ -53,7 +53,7 @@ const saved=(t='Saved')=>{close();render(true);toast(t)};
 /* Shell */
 const MARK=()=>ST.brand.logo?`<img src="${esc(ST.brand.logo)}" alt="" style="width:100%;height:100%;object-fit:contain">`:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 18.5V6l12 12V5.5"/><circle cx="6" cy="18.5" r="1.6" fill="currentColor"/><circle cx="18" cy="5.5" r="1.6" fill="currentColor"/></svg>';
 const brandRow=()=>`<div class="brandrow"><span class="mark" ${ST.brand.logo?'style="background:none"':''}>${MARK()}</span><span class="trunc" data-bn data-no-tr>${esc(ST.brand.name)}</span></div>`;
-const lum=h=>{const c=[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255).map(v=>v<=.03928?v/12.92:((v+.055)/1.055)**2.4);return .2126*c[0]+.7152*c[1]+.0722*c[2]};
+
 const applyBrand=()=>{const b=ST.brand,r=document.documentElement.style,w=1.05/(lum(b.color)+.05);r.setProperty('--brand',b.color);r.setProperty('--brand-ink',w>=4.5?'#fff':'#0b1210');$$('[data-bn]').forEach(e=>e.textContent=b.name);const m=$('#brc');if(m)m.textContent=w>=4.5?'White text is easy to read on this colour.':'This colour is light, so buttons use dark text.'};
 const isAdmin=()=>ST.acc?.role==='admin',agAdmin=()=>/owner|admin/.test(ST.boot.agencyRole||''),menu=lv=>NAV[lv].filter(g=>!Array.isArray(g)||g[3]!=='admin'||isAdmin());
 const navGroup=r=>{const x=ROUTES[r];return NAV[x?.lv]?.find(g=>Array.isArray(g)&&g[0]===x.g)};

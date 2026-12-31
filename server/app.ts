@@ -1,10 +1,10 @@
 import Fastify from 'fastify';
 import files from '@fastify/static';
 import { fileURLToPath } from 'node:url';
-import { config } from './config.ts';
+import { baseHost, config } from './config.ts';
 import { tx } from './db.ts';
 import { sha, same } from './crypto.ts';
-import { Fail, findSite, site } from './http.ts';
+import { Fail, findSite, hostOf, site } from './http.ts';
 import auth from './routes/auth.ts';
 import people from './routes/people.ts';
 import tenants from './routes/tenants.ts';
@@ -17,6 +17,10 @@ import channels from './routes/channels.ts';
 import inbox from './routes/inbox.ts';
 import calls from './routes/calls.ts';
 import hooks from './routes/hooks.ts';
+import designs from './routes/designs.ts';
+import flows from './routes/flows.ts';
+import sends from './routes/sends.ts';
+import open, { clientSite, OPEN } from './routes/public.ts';
 
 const WEB = fileURLToPath(new URL('../web/', import.meta.url));
 const CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://eventgw.twilio.com wss://voice-js.roaming.twilio.com https://media.twiliocdn.com https://sdk.twilio.com; media-src 'self' mediastream: blob: https://media.twiliocdn.com https://sdk.twilio.com; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
@@ -29,6 +33,8 @@ export async function build() {
     if (config.https) p.header('strict-transport-security', 'max-age=31536000');
     // Clients put the booking page inside their own website. Nothing else of the CRM may be shown inside another site.
     if (/^\/book\/[^/]+$/.test(r.url.split('?')[0]!)) p.header('content-security-policy', CSP.replace("frame-ancestors 'none'", 'frame-ancestors *')).removeHeader('x-frame-options');
+    // A client's own web address shows that client's pages. The CRM itself is not reachable there.
+    const host = hostOf(r); if (host !== baseHost && !host.endsWith('.' + baseHost) && !/^\/(internal|hooks|healthz)/.test(r.url)) { const s = (r as any).site = await findSite(host); if (s?.kind === 'pages' && !OPEN.test(r.url.split('?')[0]!)) return await clientSite(r, p, s) }
     if (!r.url.startsWith('/api/')) return; p.header('cache-control', 'no-store');
     // Other subdomains count as the "same site" for cookies, so every change must come from exactly this address.
     if (r.method !== 'GET' && r.method !== 'HEAD') { let from = ''; try { from = new URL(String(r.headers.origin)).host } catch {} if (from !== String(r.headers.host).toLowerCase() || r.headers['x-nexus'] !== '1') throw new Fail(403, 'This request was blocked') }
@@ -44,7 +50,7 @@ export async function build() {
   app.get('/healthz', async () => { await tx({ scope: 'auth' }, q => q.one('select 1')); return { ok: true } });
   // Caddy asks here before it gets a certificate for an address, so nobody can make it request certificates for random names.
   app.get('/internal/domain', async (r, p) => { const q = r.query as any; if (!config.internalKey || !same(sha(String(q.key || '')), sha(config.internalKey))) return p.status(403).send(); return p.status(await findSite(String(q.domain || '').toLowerCase()) ? 200 : 404).send() });
-  for (const x of [auth, people, tenants, contacts, deals, tasks, calendar, backup, channels, inbox, calls, hooks]) await app.register(x);
+  for (const x of [auth, people, tenants, contacts, deals, tasks, calendar, backup, channels, inbox, calls, hooks, designs, flows, sends, open]) await app.register(x);
   await app.register(files, { root: WEB, cacheControl: false, setHeaders: (res, path) => { res.header('cache-control', path.includes('/fonts/') ? 'public, max-age=31536000, immutable' : 'no-cache') } });
   for (const u of ['/book/:slug', '/booking/:token']) app.get(u, async (r, p) => { await site(r); return p.sendFile('index.html') });
   return app;

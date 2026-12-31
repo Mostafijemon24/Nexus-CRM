@@ -3,6 +3,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { unsign } from '../crypto.ts';
 import { tx, type Q } from '../db.ts';
 import { fail, isId } from '../http.ts';
+import { answerWord } from '../rules.ts';
 import { queue, personFor, receive, secret, stopWord, touch, type At, type Channel, type NewFile } from '../talk.ts';
 import { e164, el, hookUrl, identity, media, plain, say, signed, twiml, whoIs, wordsFor } from '../twilio.ts';
 
@@ -38,7 +39,7 @@ const HOOKS: Record<string, (h: Hook) => Promise<string>> = {
   async sms(h) {
     const from = e164(h.b.From) || h.b.From || '', to = h.b.To || '', sid = h.b.MessageSid || h.b.SmsSid || ''; if (!sid || !from) return twiml(); if (await h.q.one('select 1 from messages where provider_id = $1', [sid])) return twiml();
     const files: NewFile[] = (h as any).files || [], lost = (h as any).lost as number, contact = (await personFor(h.q, h.at, { phone: from, dial: h.c.config.dial, source: 'Text message' }))!, stored = await receive(h.q, h.at, { contact, channel: 'SMS', body: (h.b.Body || '') + (lost ? `\n[${lost} files could not be fetched]` : ''), ours: to, theirs: from, provider: sid, files });
-    const w = h.b.OptOutType ? ({ STOP: 'stop', START: 'start' } as any)[h.b.OptOutType.toUpperCase()] : stopWord(h.b.Body || ''); if (stored && w) await h.q.all('update contacts set no_sms = $2 where id = $1', [contact, w === 'stop']); return twiml();
+    const w = h.b.OptOutType ? ({ STOP: 'stop', START: 'start' } as any)[h.b.OptOutType.toUpperCase()] : stopWord(h.b.Body || ''); if (stored && w) await h.q.all('update contacts set no_sms = $2 where id = $1', [contact, w === 'stop']); else if (stored) await answerWord(h.q, h.at, { contact, text: h.b.Body || '', ours: to, theirs: from }); return twiml();
   },
   async voice(h) {
     const n = await numberOf(h.q, h.b.To || ''); if (!n || !h.b.CallSid) return twiml(el('Reject')); const from = HIDDEN.has(h.b.From || '') ? null : e164(h.b.From), sid = h.b.CallSid;

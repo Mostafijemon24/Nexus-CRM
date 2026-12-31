@@ -20,15 +20,19 @@ export type Who = { level: Level; agency: string | null; account: string | null 
 type Row = { id: string; level: Level; agency_id: string | null; account_id: string | null; name: string; key_enc: string; kind: string; stored: { place: string; label: string; ref?: string; error?: string }[]; created_at: Date };
 
 /** What each part of a sub-account's copy holds. Every new tenant table must be added here; a test fails when one is forgotten. */
-export const PARTS: Record<string, string[]> = { 'Settings': ['custom_fields'], 'Contacts and notes': ['contacts', 'notes'], 'Deals and tasks': ['pipelines', 'stages', 'deals', 'tasks'], 'Calendars and bookings': ['calendars', 'appointments', 'appointment_people'], 'Conversations': ['conversations', 'messages', 'files', 'snippets'] };
+export const PARTS: Record<string, string[]> = { 'Settings': ['custom_fields'], 'Contacts and notes': ['contacts', 'notes'], 'Deals and tasks': ['pipelines', 'stages', 'deals', 'tasks'], 'Calendars and bookings': ['calendars', 'appointments', 'appointment_people'], 'Pages and forms': ['assets', 'designs', 'forms', 'form_entries', 'entry_files', 'hits', 'page_domains', 'sites', 'versions'], 'Automations': ['workflows', 'workflow_runs', 'campaigns', 'campaign_people', 'mail_rules', 'keywords', 'targets', 'mail_bodies'], 'Conversations': ['conversations', 'messages', 'files', 'snippets', 'clicks'], 'What automations did': ['run_logs'] };
 export const TABLES = Object.values(PARTS).flat();
 /** Which row each column points to. need: without that row this one is left out; otherwise only the link is left empty. */
 const LINKS: Record<string, Record<string, { to: string; need?: true }>> = {
   notes: { contact_id: { to: 'contacts', need: true } }, stages: { pipeline_id: { to: 'pipelines', need: true } },
   deals: { pipeline_id: { to: 'pipelines', need: true }, stage_id: { to: 'stages', need: true }, contact_id: { to: 'contacts' } }, tasks: { contact_id: { to: 'contacts' }, deal_id: { to: 'deals' } },
   appointments: { calendar_id: { to: 'calendars', need: true }, contact_id: { to: 'contacts' } }, appointment_people: { appointment_id: { to: 'appointments', need: true } },
-  conversations: { contact_id: { to: 'contacts', need: true } }, messages: { contact_id: { to: 'contacts', need: true } }, files: { message_id: { to: 'messages', need: true } } };
-const PEOPLE = ['owner_id', 'user_id', 'assignee_id', 'created_by', 'done_by'], OTHER_IDS = ['session', 'next_id'];
+  form_entries: { form_id: { to: 'forms' }, design_id: { to: 'designs' }, contact_id: { to: 'contacts' } }, entry_files: { entry_id: { to: 'form_entries', need: true } }, page_domains: { home_id: { to: 'designs' } }, designs: { split_id: { to: 'designs' } },
+  workflow_runs: { workflow_id: { to: 'workflows', need: true }, contact_id: { to: 'contacts', need: true } }, campaign_people: { campaign_id: { to: 'campaigns', need: true }, contact_id: { to: 'contacts', need: true } }, keywords: { flow_id: { to: 'workflows' } }, clicks: { message_id: { to: 'messages', need: true } }, run_logs: { run_id: { to: 'workflow_runs', need: true }, message_id: { to: 'messages' } },
+  conversations: { contact_id: { to: 'contacts', need: true } }, messages: { contact_id: { to: 'contacts', need: true }, mail_id: { to: 'mail_bodies' } }, files: { message_id: { to: 'messages', need: true } } };
+const PEOPLE = ['owner_id', 'user_id', 'assignee_id', 'created_by', 'done_by'], OTHER_IDS = ['session', 'next_id', 'ref', 'flow_id', 'run_id', 'campaign_id', 'about'];
+/** Things that are named inside designs and automations. A copy gets new numbers, so they are changed there too. */
+const NAMED = new Set(['calendars', 'pipelines', 'stages', 'assets', 'designs', 'forms', 'workflows']), INSIDE = ['draft', 'live', 'data', 'design', 'config', 'target', 'html'], BIG = new Set(['files', 'assets', 'entry_files']), UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
 const LATER = ['stages', 'pipelines']; // removed last: until then deals from the copy may still stand in them
 
 const DIR = resolve(config.dataDir, 'backups'); mkdirSync(DIR, { recursive: true, mode: 0o700 });
@@ -69,7 +73,7 @@ export async function queue(q: Q, w: Who, kind: string) {
 
 async function* accountRows(q: Q, cols: Record<string, string[]>, counts: Record<string, number>) {
   yield JSON.stringify({ t: 'account', r: await q.one('select name, profile, timezone from accounts where id = app_account()') }) + '\n';
-  for (const t of TABLES) { let last = '00000000-0000-0000-0000-000000000000'; counts[t] = 0; for (;;) { const rows = await q.all(`select row_to_json(x)::text as j, x.id from (select ${cols[t]!.map(c => `"${c}"`).join(', ')} from ${t} where id > $1 order by id limit ${t === 'files' ? 10 : 2000}) x`, [last]); if (!rows.length) break; counts[t]! += rows.length; last = rows.at(-1)!.id; yield rows.map(r => `{"t":"${t}","r":${r.j}}`).join('\n') + '\n' } }
+  for (const t of TABLES) { let last = '00000000-0000-0000-0000-000000000000'; counts[t] = 0; for (;;) { const rows = await q.all(`select row_to_json(x)::text as j, x.id from (select ${cols[t]!.map(c => `"${c}"`).join(', ')} from ${t} where id > $1 order by id limit ${BIG.has(t) ? 10 : /^(designs|forms|versions|mail_bodies|campaigns|workflows)$/.test(t) ? 100 : 2000}) x`, [last]); if (!rows.length) break; counts[t]! += rows.length; last = rows.at(-1)!.id; yield rows.map(r => `{"t":"${t}","r":${r.j}}`).join('\n') + '\n' } }
 }
 async function* agencyRows(q: Q, counts: Record<string, number>) {
   yield JSON.stringify({ t: 'agency', r: await q.one('select name, slug, custom_domain, brand from agencies where id = app_agency()') }) + '\n';
@@ -155,29 +159,36 @@ async function restoreAccount(b: Row, plain: string, saved: Record<string, strin
   if (mode === 'copy') { target = randomUUID(); part = null }
   const tables = part ? PARTS[part] || [] : TABLES, counts: Record<string, number> = {}, remap = (x: string | null) => x && mode === 'copy' ? newId(x, target) : x;
   const scope: Scope = { scope: 'account', agency: b.agency_id!, account: target };
+  const named = new Set<string>(); if (mode === 'copy') for await (const l of lines(plain)) { const x = JSON.parse(l); if (NAMED.has(x.t)) named.add(x.r.id) }
   await tx(scope, async q => {
+    await q.all(`select set_config('app.quiet', 'on', true)`); // what comes back from a copy is not news: no automation starts because of it
     if (mode === 'copy') { await q.all(`select set_config('app.scope', 'agency', true)`); await q.all('insert into accounts (id, agency_id, name, timezone, profile) values ($1, $2, $3, $4, $5)', [target, b.agency_id, gone ? first.r.name : `${first.r.name} (copy ${b.created_at.toISOString().slice(0, 10)})`.slice(0, 80), first.r.timezone, first.r.profile]); await q.all(`select set_config('app.scope', 'account', true)`) }
     else await q.all('select 1 from accounts where id = $1 for update', [target]);
     if (mode === 'replace') {
       // Only what is not in the copy is removed. The rest is written over in place, so other parts keep their links to it.
       await q.all('create temp table saved_ids (t text, id uuid) on commit drop'); let ids: { t: string; id: string }[] = []; const put = async () => { if (ids.length) await q.all('insert into saved_ids select * from jsonb_to_recordset($1::jsonb) as x(t text, id uuid)', [JSON.stringify(ids)]); ids = [] };
       for await (const l of lines(plain)) { const { t, r } = JSON.parse(l); if (!tables.includes(t)) continue; ids.push({ t, id: r.id }); if (ids.length >= 5000) await put() } await put(); await q.all('create index on saved_ids (t, id)'); await q.all('analyze saved_ids');
-      for (const t of [...tables].reverse().filter(t => !LATER.includes(t))) await q.all(t === 'appointment_people' ? `delete from ${t}` : `delete from ${t} x where not exists (select 1 from saved_ids s where s.t = $1 and s.id = x.id)`, t === 'appointment_people' ? [] : [t]);
+      for (const t of [...tables].reverse().filter(t => !LATER.includes(t) && t !== 'versions')) await q.all(t === 'appointment_people' ? `delete from ${t}` : `delete from ${t} x where not exists (select 1 from saved_ids s where s.t = $1 and s.id = x.id)`, t === 'appointment_people' ? [] : [t]);
       if (tables.includes('custom_fields')) await q.all('update accounts set name = $2, timezone = $3, profile = $4 where id = $1', [target, first.r.name, first.r.timezone, first.r.profile])
     }
-    const team = new Set((await q.all('select user_id from memberships')).map(x => x.user_id)), now = await columns(q), taken = async (slug: string, id: string) => { await q.all(`select set_config('app.scope', 'agency', true)`); const x = await q.one('select 1 from calendars where slug = $1 and id <> $2', [slug, id]); await q.all(`select set_config('app.scope', 'account', true)`); return !!x }; let table = '', batch: any[] = [];
+    const team = new Set((await q.all('select user_id from memberships')).map(x => x.user_id)), now = await columns(q), taken = async (table: string, col: string, v: string, id: string) => { await q.all(`select set_config('app.scope', $1, true)`, [col === 'slug' ? 'agency' : 'auth']); const x = await q.one(`select 1 from ${table} where ${col} = $1 and id <> $2${col === 'host' ? ' and ok' : ''}`, [v, id]); await q.all(`select set_config('app.scope', 'account', true)`); return !!x }; let table = '', batch: any[] = [];
     const flush = async () => {
       if (!batch.length) return; const cols = now[table]!.filter(c => saved[table]?.includes(c)), list = cols.map(c => `"${c}"`).join(', '), links = LINKS[table] || {}, there = (c: string) => `exists (select 1 from ${links[c]!.to} y where y.id = r.${c})`, data = JSON.stringify(batch);
-      const from = cols.map(c => links[c] && !links[c].need ? `case when ${there(c)} then r.${c} end` : `r."${c}"`).join(', '), whole = [...Object.keys(links).filter(c => links[c]!.need).map(c => `(r.${c} is null or ${there(c)})`), ...(table === 'appointment_people' ? ['r.user_id is not null'] : [])].join(' and ') || 'true', clash = mode === 'replace' ? `(id) do update set ${cols.filter(c => c !== 'id').map(c => `"${c}" = excluded."${c}"`).join(', ')}${table === 'messages' ? ` where excluded.status <> 'Cancelled'` : ''}` : 'do nothing';
-      if (table === 'calendars') for (const c of batch) if (await taken(c.slug, c.id)) c.slug = `${String(c.slug).slice(0, 50)}-${randomBytes(3).toString('hex')}`;
+      const from = cols.map(c => links[c] && !links[c].need ? `case when ${there(c)} then r.${c} end` : `r."${c}"`).join(', '), whole = [...Object.keys(links).filter(c => links[c]!.need).map(c => `(r.${c} is null or ${there(c)})`), ...(table === 'appointment_people' ? ['r.user_id is not null'] : [])].join(' and ') || 'true', clash = mode === 'replace' && table !== 'versions' ? `(id) do update set ${cols.filter(c => c !== 'id').map(c => `"${c}" = excluded."${c}"`).join(', ')}${table === 'messages' ? ` where excluded.status <> 'Cancelled'` : ''}` : 'do nothing';
+      if (['calendars', 'designs', 'forms'].includes(table)) for (const c of batch) if (c.slug && await taken(table, 'slug', c.slug, c.id)) c.slug = `${String(c.slug).slice(0, 50)}-${randomBytes(3).toString('hex')}`;
+      if (table === 'workflows') for (const c of batch) if (await taken(table, 'hook', c.hook, c.id)) c.hook = randomBytes(20).toString('hex'); if (table === 'sites') for (const c of batch) if (await taken(table, 'key', c.key, c.id)) c.key = randomBytes(12).toString('hex'); if (table === 'page_domains') for (const c of batch) if (c.ok && await taken(table, 'host', c.host, c.id)) c.ok = false;
       let n = (await q.all(`insert into ${table} (${list}) select ${from} from jsonb_populate_recordset(null::${table}, $1::jsonb) r where ${whole} on conflict ${clash} returning id`, [JSON.stringify(batch)])).length;
-      if ((table === 'contacts' || table === 'calendars') && mode === 'missing') n += (await q.all(`update ${table} c set deleted_at = null from jsonb_populate_recordset(null::${table}, $1::jsonb) r where r.id = c.id and c.deleted_at is not null and r.deleted_at is null returning c.id`, [data])).length;
+      if (['contacts', 'calendars', 'designs', 'forms', 'workflows'].includes(table) && mode === 'missing') n += (await q.all(`update ${table} c set deleted_at = null from jsonb_populate_recordset(null::${table}, $1::jsonb) r where r.id = c.id and c.deleted_at is not null and r.deleted_at is null returning c.id`, [data])).length;
       counts[table] = (counts[table] || 0) + n; batch = [];
     };
     for await (const l of lines(plain)) {
-      const { t, r } = JSON.parse(l); if (!tables.includes(t)) continue; if (t !== table || batch.length >= (t === 'files' ? 5 : 1000)) { await flush(); table = t }
-      r.agency_id = b.agency_id; r.account_id = target; r.id = remap(r.id); for (const k of [...Object.keys(LINKS[t] || {}), ...OTHER_IDS]) if (r[k]) r[k] = remap(r[k]); for (const k of PEOPLE) if (r[k] && !team.has(r[k])) r[k] = null; if (Array.isArray(r.people)) r.people = r.people.filter((x: string) => team.has(x));
+      const { t, r } = JSON.parse(l); if (!tables.includes(t)) continue; if (t !== table || batch.length >= (BIG.has(t) ? 5 : /^(designs|forms|versions|mail_bodies|campaigns|workflows)$/.test(t) ? 50 : 1000)) { await flush(); table = t }
+      r.agency_id = b.agency_id; r.account_id = target; r.id = remap(r.id); for (const k of [...Object.keys(LINKS[t] || {}), ...OTHER_IDS]) if (typeof r[k] === 'string' && r[k].length === 36) r[k] = remap(r[k]); for (const k of PEOPLE) if (r[k] && !team.has(r[k])) r[k] = null; if (Array.isArray(r.people)) r.people = r.people.filter((x: string) => team.has(x));
       if (t === 'messages' && ['Scheduled', 'Waiting', 'Sending'].includes(r.status)) r.status = 'Cancelled'; // a restore never writes to customers
+      // Nothing starts to run or to send by itself: somebody looks at it first and turns it on again.
+      if (t === 'workflows') Object.assign(r, { is_on: false, listens: [], clock: {} }); if (t === 'workflow_runs' && r.status === 'Active') Object.assign(r, { status: 'Stopped', reason: 'Brought back from a copy', step: null, wait: null, ended_at: new Date().toISOString() });
+      if (t === 'campaigns' && ['Scheduled', 'Sending', 'Paused'].includes(r.status)) r.status = 'Cancelled'; if (t === 'campaign_people' && r.status === 'Waiting') Object.assign(r, { status: 'Skipped', reason: 'Brought back from a copy' }); if (t === 'conversations') r.waiting_since = r.answer_by = null; if (Array.isArray(r.tell)) r.tell = r.tell.filter((x: string) => team.has(x));
+      if (named.size) for (const k of INSIDE) if (r[k]) { const s = JSON.stringify(r[k]), z = s.replace(UUID, x => named.has(x) ? remap(x)! : x); if (z !== s) r[k] = JSON.parse(z) }
       batch.push(r);
     }
     await flush(); if (mode === 'replace') for (const t of LATER) if (tables.includes(t)) await q.all(`delete from ${t} x where not exists (select 1 from saved_ids s where s.t = $1 and s.id = x.id)`, [t]);

@@ -1,0 +1,78 @@
+// Campaigns: one message to many people, at a pace that mailboxes and phone companies accept. And everything that goes to other places: the team's own email, forwarded mail, webhooks.
+import { request as https } from 'node:https';
+import { request as http } from 'node:http';
+import { config } from './config.ts';
+import { tx, type Q } from './db.ts';
+import { audience } from './flows.ts';
+import { homeOf, mailOf, merge, values, type At } from './fill.ts';
+import { canMail, mail } from './mail.ts';
+import { asHtml, outside, sendMail, type MailLogin } from './mailbox.ts';
+import { channel, queue, secret } from './talk.ts';
+import { e164 } from './twilio.ts';
+
+const SYS = { scope: 'system' } as const;
+/** So many at a time, so many seconds apart. */
+export const pace = (perHour: number) => { const gap = Math.max(20, Math.ceil(3600 / perHour)); return { gap, n: Math.max(1, Math.round(perHour * gap / 3600)) } };
+/** Writes down who gets it. From here on the list does not change any more. */
+export async function fill(q: Q, at: At, c: any) { const l = await audience(q, c.audience, c.channel); await q.all('insert into campaign_people (agency_id, account_id, campaign_id, contact_id, n) select $1, $2, $3, x, o from unnest($4::uuid[]) with ordinality as u(x, o) on conflict do nothing', [at.agency, at.account, c.id, l]); return l.length }
+async function part(at: At, id: string) {
+  return await tx({ scope: 'account', ...at }, async q => {
+    const c = await q.one(`select * from campaigns where id = $1 and status in ('Scheduled', 'Sending') and coalesce(next_at, send_at) <= now() for update skip locked`, [id]); if (!c) return 0;
+    const stop = (why: string) => q.all(`update campaigns set status = 'Paused', error = $2 where id = $1`, [id, why]), h = await homeOf(q, at), a = c.audience;
+    if (a.from && a.to) { const o = (await q.one('select open_until(now(), 0, $1::jsonb, $2) as t, now() as now', [JSON.stringify(Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map(d => [d, [[a.from, a.to]]]))), h.timezone]))!; if (+o.t > +o.now) { await q.all('update campaigns set next_at = $2 where id = $1', [id, o.t]); return 0 } }
+    if (c.status === 'Scheduled') { await fill(q, at, c); await q.all(`update campaigns set status = 'Sending', started_at = coalesce(started_at, now()), error = null where id = $1`, [id]) }
+    const ch = await channel(q, c.channel === 'SMS' ? 'twilio' : 'email'), nums = c.channel === 'SMS' ? await q.all('select id, phone from numbers where sms order by is_main desc, created_at') : [], from = nums.find(n => n.id === c.number_id) || nums[0]; if (!ch || (c.channel === 'SMS' && !from)) { await stop(c.channel === 'SMS' ? 'Text messages are not connected' : 'Email is not connected'); return 0 }
+    // Many failures in a row mean that something is wrong with the connection, not with the people.
+    const bad = (await q.one(`select count(*)::int n, count(*) filter (where status = 'Failed')::int f from (select status from messages where campaign_id = $1 and status not in ('Waiting', 'Sending') order by at desc limit 20) x`, [id]))!; if (bad.n >= 20 && bad.f >= 16 && !a.anyway) { await stop('Most of the last messages were not delivered. Look at them before you go on.'); return 0 }
+    const p = pace(c.per_hour), people = await q.all(`select p.id, p.contact_id, p.n, k.email, k.phone, k.no_sms, k.no_email, k.deleted_at from campaign_people p join contacts k on k.id = p.contact_id where p.campaign_id = $1 and p.status = 'Waiting' order by p.n limit $2 for update of p`, [id, p.n]), made = new Map<string, Awaited<ReturnType<typeof mailOf>>>();
+    for (const k of people) {
+      const to = c.channel === 'SMS' ? e164(k.phone, ch.config.dial) : (k.email || '').toLowerCase(), why = k.deleted_at ? 'This contact was deleted' : (c.channel === 'SMS' ? k.no_sms : k.no_email) ? 'They do not want messages' : !to ? 'No address' : null;
+      if (why) { await q.all(`update campaign_people set status = 'Skipped', reason = $2 where id = $1`, [k.id, why]); continue }
+      const v = await values(q, at, k.contact_id, {}, h), variant = c.subject_b ? (k.n % 2 ? 'A' : 'B') : null, raw = variant === 'B' ? c.subject_b : c.subject, base = { contact: k.contact_id, auto: 'Campaign', campaign_id: id, bulk: true, quiet: true, variant };
+      if (c.channel === 'SMS') await queue(q, at, { ...base, channel: 'SMS', body: merge(c.body, v).slice(0, 1600), ours: from!.phone, theirs: to! });
+      else { const subject = merge(raw || '', v).replace(/[\r\n]+/g, ' ').slice(0, 300) || h.name; let m = c.design?.steps ? made.get('d') : null; if (c.design?.steps && !m) made.set('d', m = await mailOf(q, at, c.design, c.subject || '', h)); await queue(q, at, { ...base, channel: 'Email', subject, body: m ? merge(m.text, v) : merge(c.body, v), ours: ch.config.address, theirs: to!, mail_id: m?.id, vars: m?.vars(v) }) }
+      await q.all(`update campaign_people set status = 'Sent' where id = $1`, [k.id]);
+    }
+    const left = !!(await q.one(`select 1 from campaign_people where campaign_id = $1 and status = 'Waiting' limit 1`, [id]));
+    await q.all(`update campaigns set next_at = now() + $2 * interval '1 second', status = case when $3 then status else 'Done' end, done_at = case when $3 then null else now() end where id = $1`, [id, p.gap, left]); return people.length;
+  });
+}
+export async function campaigns() {
+  const l = await tx(SYS, q => q.all(`select id, agency_id, account_id from campaigns where status in ('Scheduled', 'Sending') and coalesce(next_at, send_at) <= now() order by coalesce(next_at, send_at) limit 50`));
+  for (const x of l) await part({ agency: x.agency_id, account: x.account_id }, x.id).catch(e => console.error('campaign:', e.message));
+}
+
+/* ---- Deliveries ---- */
+const AGAIN = [1, 5, 30, 120, 480];
+/** Calls an address that somebody typed in. Addresses inside our own network are refused, and it goes exactly to the address that was checked. */
+export async function call(url: string, o: { method: string; headers?: Record<string, string>; body?: string; ms?: number; max?: number }): Promise<{ status: number; text: string; location: string }> {
+  const u = new URL(url); if (!/^https?:$/.test(u.protocol) || u.username) throw new Error('This is not a web address'); const host = u.hostname.replace(/^\[|\]$/g, ''), ip = await outside(host, config.test).catch(e => { throw new Error(String(e.message).replace(/mail server/g, 'address')) });
+  return await new Promise((ok, no) => {
+    const r = (u.protocol === 'https:' ? https : http)({ host: ip, servername: /^[\d.:]+$/.test(host) ? undefined : host, port: u.port || (u.protocol === 'https:' ? 443 : 80), path: u.pathname + u.search, method: o.method, headers: { 'user-agent': 'Nexus-CRM', ...o.headers, host: u.host, ...(o.body !== undefined ? { 'content-length': Buffer.byteLength(o.body) } : {}) }, timeout: o.ms || 15000 }, s => { let t = ''; s.on('data', d => { if (t.length < (o.max || 4000)) t += d; else s.destroy() }); s.on('close', () => ok({ status: s.statusCode || 0, text: t, location: String(s.headers.location || '') })); s.on('error', no) });
+    const timer = setTimeout(() => r.destroy(new Error('It took too long to answer')), o.ms || 15000); r.on('timeout', () => r.destroy(new Error('It took too long to answer'))); r.on('error', no); r.on('close', () => clearTimeout(timer)); r.end(o.body);
+  });
+}
+const FORBIDDEN = /^(host|content-length|transfer-encoding|connection|upgrade|expect|te|trailer)$/i;
+async function one(d: any) {
+  const at = { agency: d.agency_id, account: d.account_id }, p = d.payload; let error: string | null = null, gone = false;
+  try {
+    if (d.kind === 'webhook') {
+      const own = Object.fromEntries(String(p.headers || '').split(/\r?\n/).map(l => { const i = l.indexOf(':'); return [l.slice(0, i).trim(), l.slice(i + 1).trim()] }).filter(([k, v]) => k && v && /^[\w-]+$/.test(k) && !FORBIDDEN.test(k))), text = typeof p.body === 'string', body = p.method === 'GET' ? undefined : text ? p.body : JSON.stringify(p.body);
+      const r = await call(p.url, { method: p.method, headers: { ...(body === undefined ? {} : { 'content-type': text && !/^\s*[[{]/.test(p.body) ? 'text/plain; charset=utf-8' : 'application/json' }), 'x-nexus-delivery': d.id, ...own }, body }); if (r.status < 200 || r.status > 299) { gone = r.status >= 400 && r.status < 500 && ![408, 425, 429].includes(r.status); throw new Error(`The other side answered with ${r.status}`) }
+    } else {
+      const box = await tx({ scope: 'account', ...at }, q => channel(q, 'email')), head = p.head ? `---------- ${p.head.from} ----------\n${p.head.to}\n\n` : '';
+      if (p.forward || (!canMail() && !config.test)) {
+        if (!box) { gone = true; throw new Error('Email is not connected') }
+        await sendMail({ ...box.config, password: secret(box).password } as MailLogin, { id: d.id, to: p.to, subject: p.subject, text: head + p.text, html: p.html ? asHtml(head) + p.html : asHtml(head + p.text), from: p.from, replyTo: p.reply, headers: p.forward ? { 'X-Nexus-Forwarded': '1', 'Auto-Submitted': 'auto-forwarded' } : { 'Auto-Submitted': 'auto-generated' }, files: (d.files || []).map((f: any) => ({ name: f.name, type: f.type, data: Buffer.from(f.data, 'base64') })) });
+      } else if (!await mail(p.to, String(p.subject).replace(/[\r\n]+/g, ' '), p.text, { from: p.from, replyTo: p.reply })) throw new Error('The email could not be sent');
+    }
+  } catch (e: any) { error = String(e.message || 'Unknown problem').slice(0, 300) }
+  const wait = gone ? undefined : AGAIN[d.tries - 1];
+  await tx(SYS, q => q.all(`update deliveries set status = $2, error = $3, next_at = now() + coalesce($4::int, 0) * interval '1 minute', files = case when $2 = 'Waiting' then files end, payload = case when $2 = 'Sent' and kind = 'mail' then jsonb_build_object('to', payload->'to', 'subject', payload->'subject') else payload end where id = $1`, [d.id, !error ? 'Sent' : wait ? 'Waiting' : 'Failed', error, wait ?? null]));
+}
+export async function deliveries() {
+  const l = await tx(SYS, q => q.all(`with j as (select id from deliveries where status in ('Waiting', 'Sending') and next_at <= now() order by next_at limit 40 for update skip locked) update deliveries d set status = 'Sending', tries = tries + 1, next_at = now() + interval '10 minutes' from j where d.id = j.id returning d.*`)); let i = 0;
+  await Promise.all(Array.from({ length: Math.min(6, l.length) }, async () => { while (i < l.length) await one(l[i++]).catch(e => console.error('delivery:', e.message)) }));
+}
+/** Once an hour: what nobody needs any more. */
+export const tidy = () => tx(SYS, async q => { await q.all(`delete from deliveries where status in ('Sent', 'Failed') and at < now() - interval '30 days'`); await q.all(`delete from workflow_runs where test and started_at < now() - interval '14 days'`) });

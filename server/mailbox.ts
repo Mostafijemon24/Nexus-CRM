@@ -7,14 +7,15 @@ import { simpleParser } from 'mailparser';
 import { config } from './config.ts';
 import { tx } from './db.ts';
 import { personFor, receive, secret, type Channel, type NewFile } from './talk.ts';
+import { applyRules, type Mail } from './rules.ts';
 
 export type MailLogin = { address: string; name: string; user: string; password: string; smtp_host: string; smtp_port: number; imap_host?: string; imap_port?: number; make_contacts?: boolean; signature?: string };
 export class MailError extends Error { again: boolean; unsure: boolean; known = true; constructor(m: string, again = false, unsure = false) { super(m); this.again = again; this.unsure = unsure } }
 
 const inner = new BlockList(); for (const [a, n] of [['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16], ['172.16.0.0', 12], ['192.0.0.0', 24], ['192.168.0.0', 16], ['198.18.0.0', 15], ['224.0.0.0', 3]] as const) inner.addSubnet(a, n, 'ipv4');
 /** Anybody who manages an account types a server name here, so names that lead into our own network are refused. The address that was checked is the one that is used. */
-export async function outside(host: string) {
-  const l = isIP(host) ? [{ address: host, family: isIP(host) }] : await lookup(host, { all: true }).catch(() => []); if (!l.length) throw new MailError(`The mail server ${host} was not found`, true); if (config.privateMail) return l[0]!.address;
+export async function outside(host: string, inside = config.privateMail) {
+  const l = isIP(host) ? [{ address: host, family: isIP(host) }] : await lookup(host, { all: true }).catch(() => []); if (!l.length) throw new MailError(`The mail server ${host} was not found`, true); if (inside) return l[0]!.address;
   const ok = l.find(x => x.family === 4 ? !inner.check(x.address, 'ipv4') : /^[23]/.test(x.address) && !/^(2001:0?0?0?0?:|2002:|64:)/i.test(x.address)); if (!ok) throw new MailError('This mail server is not on the internet'); return ok.address;
 }
 const smtp = async (l: MailLogin) => nodemailer.createTransport({ host: await outside(l.smtp_host), port: l.smtp_port, secure: l.smtp_port === 465, requireTLS: !config.privateMail, auth: { user: l.user, pass: l.password }, tls: { servername: isIP(l.smtp_host) ? undefined : l.smtp_host, ...(config.test ? { rejectUnauthorized: false } : {}) }, connectionTimeout: 15000, greetingTimeout: 15000, socketTimeout: 60000 } as any);
@@ -35,9 +36,10 @@ export async function tryMail(l: MailLogin) {
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 export const asHtml = (s: string) => `<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.5">${esc(s).replace(/https?:\/\/[^\s<]*[^\s<.,;:!?)]/g, x => `<a href="${x}">${x}</a>`).replace(/\r?\n/g, '<br>')}</div>`;
 /** Returns the Message-ID. It holds our own id, so answers and returned mail find their way back. */
-export async function sendMail(l: MailLogin, m: { id: string; to: string; subject: string; text: string; reply?: string | null; files?: { name: string; type: string; data: Buffer }[] }) {
-  const id = `<${m.id}@${l.address.split('@')[1]}>`, text = l.signature ? `${m.text}\n\n${l.signature}` : m.text;
-  try { const t = await smtp(l); try { await t.sendMail({ from: { name: l.name, address: l.address }, to: m.to, subject: m.subject, text, html: asHtml(text), messageId: id, ...(m.reply ? { inReplyTo: m.reply, references: [m.reply] } : {}), attachments: (m.files || []).map(f => ({ filename: f.name, contentType: f.type, content: f.data })) }) } finally { t.close() } } catch (e) { throw words(e, 'server for sending') }
+export async function sendMail(l: MailLogin, m: { id: string; to: string; subject: string; text: string; reply?: string | null; files?: { name: string; type: string; data: Buffer }[]; html?: string; stop?: { link: string; word: string }; from?: string; replyTo?: string; headers?: Record<string, string> }) {
+  const id = `<${m.id}@${l.address.split('@')[1]}>`, own = l.signature && !m.html && !m.headers ? `${m.text}\n\n${l.signature}` : m.text, text = m.stop ? `${own}\n\n${m.stop.word}: ${m.stop.link}` : own,
+    html = m.html || (m.stop ? asHtml(own).replace(/<\/div>$/, `<p style="margin-top:28px;font-size:13px"><a href="${esc(m.stop.link)}" style="color:#585e74">${esc(m.stop.word)}</a></p></div>`) : asHtml(text));
+  try { const t = await smtp(l); try { await t.sendMail({ from: { name: m.from || l.name, address: l.address }, to: m.to, subject: m.subject, text, html, messageId: id, ...(m.replyTo ? { replyTo: m.replyTo } : {}), headers: { ...m.headers, ...(m.stop ? { 'List-Unsubscribe': `<${m.stop.link}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } : {}) }, ...(m.reply ? { inReplyTo: m.reply, references: [m.reply] } : {}), attachments: (m.files || []).map(f => ({ filename: f.name, contentType: f.type, content: f.data })) }) } finally { t.close() } } catch (e) { throw words(e, 'server for sending') }
   return id;
 }
 
@@ -52,11 +54,14 @@ export async function takeMail(c: Channel, source: Buffer) {
   }
   const robot = !!(p.headers.has('list') || /bulk|list|junk/.test(h('precedence')) || (h('auto-submitted') && h('auto-submitted') !== 'no') || /^(no-?reply|do-?not-?reply|notifications?)@/.test(addr)), refs = [...new Set([p.inReplyTo, ...(Array.isArray(p.references) ? p.references : [p.references])].filter(Boolean) as string[])].slice(-20);
   let all = 0; const files: NewFile[] = []; for (const a of p.attachments.slice(0, 30)) { if (a.content.length > MAX_FILE || all + a.content.length > MAX_ALL) continue; all += a.content.length; files.push({ name: a.filename || (a.contentType.startsWith('image/') ? 'image.' + a.contentType.slice(6) : 'file'), type: a.contentType, data: a.content }) }
+  const own = p.headers.has('x-nexus-forwarded'), auto = h('auto-submitted') && h('auto-submitted') !== 'no', to = [p.to, p.cc].flat().flatMap(x => x?.value || []).map(x => (x.address || '').toLowerCase()).concat([h('delivered-to'), h('x-original-to')].map(x => x.replace(/[<>\s]/g, ''))).filter(Boolean);
+  const mail: Mail = { id: p.messageId || `none:${c.id}:${p.date?.toISOString()}:${addr}`, from: addr, name: from?.name || '', to, subject: p.subject || '', text: p.text || '', html: typeof p.html === 'string' ? p.html : '', files };
   return await tx(scope, async q => {
+    const rule = own || auto ? null : await applyRules(q, at, c, mail); if (rule && !rule.keep) return 'forwarded';
     const known = refs.length ? (await q.one(`select m.contact_id from messages m join contacts k on k.id = m.contact_id and k.deleted_at is null where m.provider_id = any($1) and m.is_out order by m.at desc limit 1`, [refs]))?.contact_id as string | undefined : undefined;
-    const contact = known || await personFor(q, at, { email: addr, name: from?.name || '', source: 'Email', make: !robot && c.config.make_contacts !== false }); if (!contact) return 'skipped';
+    const contact = known || await personFor(q, at, { email: addr, name: from?.name || '', source: 'Email', make: !!rule?.contact || (!robot && c.config.make_contacts !== false) }); if (!contact) return 'skipped';
     const lost = p.attachments.length - files.length, text = (p.text || '').trim() + (lost ? `\n\n[${lost} attachments were too large. They are in the mailbox.]` : '');
-    return await receive(q, at, { contact, channel: 'Email', subject: p.subject || null, body: text, ours: c.config.address, theirs: addr, provider: p.messageId || `none:${c.id}:${p.date?.toISOString()}:${addr}`, reply: p.inReplyTo || null, files }) ? 'stored' : 'twice';
+    const id = await receive(q, at, { contact, channel: 'Email', subject: p.subject || null, body: text, ours: c.config.address, theirs: addr, provider: mail.id, reply: p.inReplyTo || null, files }); if (!id) return 'twice'; await rule?.act?.(contact); return 'stored';
   });
 }
 export async function readBox(c: Channel) {

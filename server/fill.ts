@@ -1,0 +1,63 @@
+// Fills names, dates and links into texts, and turns a design into an email.
+import { baseHost, urlFor } from './config.ts';
+import { sha, sign, unsign } from './crypto.ts';
+import type { Q } from './db.ts';
+import { draw, esc } from './draw.ts';
+import { agencyHost } from './http.ts';
+import { bookingToken } from './calendar.ts';
+import { moment, t } from './words.ts';
+
+export type At = { agency: string; account: string };
+export type Values = Record<string, string>;
+const RTL = new Set(['ar', 'ur']), LOCALE: Record<string, string> = { en: 'en-GB', bn: 'bn-BD-u-nu-latn', ar: 'ar-u-nu-latn', ur: 'ur-u-nu-latn', hi: 'hi-u-nu-latn' };
+export const locale = (l: string) => LOCALE[l] || l, rtl = (l: string) => RTL.has(l);
+export type Home = { base: string; name: string; timezone: string; profile: any; lang: string; calendars: { id: string; slug: string; name: string }[]; forms: Record<string, string> };
+/** What texts of one account have in common. Load it once when many are written. */
+export async function homeOf(q: Q, at: At): Promise<Home> {
+  const a = (await q.one('select a.name, a.timezone, a.profile, g.slug, g.custom_domain, g.domain_ok from accounts a join agencies g on g.id = a.agency_id where a.id = $1', [at.account]))!, calendars = await q.all('select id, slug, name, lang from calendars where deleted_at is null and is_on order by created_at');
+  return { base: urlFor(agencyHost(a as any)), name: a.name, timezone: a.timezone, profile: a.profile || {}, lang: a.profile?.lang || calendars[0]?.lang || 'en', calendars, forms: Object.fromEntries((await q.all('select id, slug from forms where is_on and deleted_at is null')).map(f => [f.id, f.slug])) };
+}
+const flat = (o: any, pre: string, out: Values, deep = 0) => { if (deep > 4 || !o || typeof o !== 'object') return; for (const [k, v] of Object.entries(o).slice(0, 100)) { const n = pre + String(k).replace(/[^\w]/g, '_'); if (v && typeof v === 'object') flat(v, n + '.', out, deep + 1); else out[n] = String(v ?? '').slice(0, 2000) } };
+export const answerText = (a: any) => Array.isArray(a) ? a.join(', ') : a && typeof a === 'object' ? Object.entries(a).map(([k, v]) => `${k}: ${v}`).join(', ') : a === true ? 'Yes' : String(a ?? '');
+/** Everything that {{...}} can stand for, for one person. data says what it is about: a booking, a deal, a form, what another program sent. */
+export async function values(q: Q, at: At, contact: string, data: any = {}, home?: Home): Promise<Values> {
+  const h = home || await homeOf(q, at), k = (await q.one('select c.*, u.name as owner, u.email as owner_email from contacts c left join users u on u.id = c.owner_id where c.id = $1', [contact]))!, first = String(k.name).trim().split(/\s+/), v: Values = {};
+  const b = data.appointment ? await q.one('select a.*, c.name as calendar, c.place from appointments a left join calendars c on c.id = a.calendar_id where a.id = $1', [data.appointment]) : await q.one(`select a.*, c.name as calendar, c.place from appointments a join calendars c on c.id = a.calendar_id where a.contact_id = $1 and a.status = 'Confirmed' and a.starts_at > now() order by a.starts_at limit 1`, [contact]);
+  const d = data.deal ? await q.one('select d.name, d.value::float8 as value, s.name as stage from deals d join stages s on s.id = d.stage_id where d.id = $1', [data.deal]) : await q.one(`select d.name, d.value::float8 as value, s.name as stage from deals d join stages s on s.id = d.stage_id where d.contact_id = $1 order by d.status = 'Open' desc, d.created_at desc limit 1`, [contact]);
+  const lang = b?.lang || h.lang, zone = b?.guest_zone || h.timezone, f = (at: Date, o: object) => new Intl.DateTimeFormat(locale(lang), { timeZone: zone, ...o }).format(at);
+  Object.assign(v, { first_name: /@|^\+?\d/.test(k.name) ? '' : first[0] || '', last_name: first.length > 1 ? first.at(-1)! : '', name: /@|^\+?\d/.test(k.name) ? '' : k.name, email: k.email || '', phone: k.phone || '', company: k.company || '', source: k.source || '', tags: k.tags.join(', '), owner: k.owner || '', owner_email: k.owner_email || '',
+    business: h.name, business_phone: h.profile.phone || '', business_email: h.profile.email || '', business_address: h.profile.address || '', today: f(new Date(), { dateStyle: 'long' }), booking_link: h.calendars[0] ? `${h.base}/book/${h.calendars[0].slug}` : '',
+    appointment: b?.calendar || '', appointment_date: b ? f(b.starts_at, { weekday: 'long', day: 'numeric', month: 'long' }) : '', appointment_time: b ? f(b.starts_at, { hour: '2-digit', minute: '2-digit' }) : '', appointment_when: b ? moment(b.starts_at, zone, lang) : '', appointment_place: b?.place || '', reschedule_link: b ? `${h.base}/booking/${bookingToken(at, b.id)}` : '', deal: d?.name || '', deal_value: d ? String(d.value) : '', deal_stage: d?.stage || '' });
+  for (const c of h.calendars) v['booking_link:' + c.slug] = `${h.base}/book/${c.slug}`; flat(k.custom, 'custom.', v); if (data.hook) flat(data.hook, 'hook.', v);
+  if (data.entry) { const e = await q.one('select answers, score, total from form_entries where id = $1', [data.entry]); if (e) { for (const a of e.answers) v['answer.' + a.id] = answerText(a.a); v.answers = e.answers.map((a: any) => `${a.q}: ${answerText(a.a)}`).join('\n'); v.score = String(e.score ?? ''); v.total = String(e.total ?? '') } }
+  if (data.text) v.message = String(data.text); return v;
+}
+const TOKEN = /\{\{\s*([\w.]+(?::[\w-]+)?)\s*(?:\|([^{}]*))?\}\}/g;
+export const merge = (s: string, v: Values) => String(s || '').replace(TOKEN, (_m, k, or) => v[k] || (or || '').trim());
+/** The same inside a finished page: values are escaped, and an address must be a real one. */
+export const mergeHtml = (s: string, v: Values) => s.replace(/href="\{\{\s*([\w.]+(?::[\w-]+)?)\s*(?:\|[^{}"]*)?\}\}"/g, (_m, k) => `href="${/^(https?:|mailto:|tel:)/i.test(v[k] || '') ? esc(v[k]) : '#'}"`).replace(TOKEN, (_m, k, or) => esc(v[k] || (or || '').trim()));
+/** The names used in a text, so that only those are kept with the message. */
+const used = (...s: string[]) => new Set(s.flatMap(x => [...x.matchAll(TOKEN)].map(m => m[1]!)));
+
+const WORDS = ['Unsubscribe', 'Watch the video', 'Play the video', 'Choose', 'Send', 'Open the map', '5 of 5 stars', 'days', 'hours', 'min', 'sec'];
+const phone = (s: unknown) => String(s || '').replace(/[^\d+]/g, '');
+/** What only a published design knows: full addresses, the language, and where its buttons lead. */
+export const liveOf = (h: Home, lang: string, mail: boolean) => ({ base: h.base, lang: locale(lang), rtl: rtl(lang), w: Object.fromEntries(WORDS.map(w => [w, t(lang, w)])),
+  go: (d: string, b: any) => { const c = h.calendars.find(x => x.id === b.cal) || h.calendars[0], n = phone(b.tel || h.profile.phone); return d === 'book' ? (c ? mail ? `{{booking_link:${c.slug}}}` : `${h.base}/book/${c.slug}` : '') : d === 'form' ? (h.forms[b.form] ? `${h.base}/f/${h.forms[b.form]}` : '') : d === 'call' ? n && `tel:${n}` : d === 'wa' ? n && `https://wa.me/${n.replace(/\D/g, '')}` : d === 'next' ? '#next' : '' },
+  cal: (b: any) => { const c = h.calendars.find(x => x.id === b.cal) || h.calendars[0]; return c ? `${h.base}/book/${c.slug}` : '' } });
+/** Keeps the finished design once and returns its number together with the plain words. The names are filled in when it is sent. */
+export async function mailOf(q: Q, at: At, design: any, subject: string, h: Home) {
+  const lang = design.meta?.lang || h.lang, html = draw.mailHTML({ ...design, meta: { ...design.meta, subject } }, { live: liveOf(h, lang, true) }), key = sha(html);
+  const id = (await q.one('insert into mail_bodies (agency_id, account_id, sha, html) values ($1, $2, $3, $4) on conflict (account_id, sha) do update set sha = excluded.sha returning id', [at.agency, at.account, key, html]))!.id as string;
+  return { id, html, text: draw.mailText({ ...design, steps: design.steps }), vars: (v: Values) => { const u = used(html); return Object.fromEntries(Object.entries(v).filter(([k]) => u.has(k))) } };
+}
+
+/* Links in emails that say who opened, clicked or wants no more. They are signed, so nobody can make them up. */
+const YEARS = 3 * 366 * 86400_000, where = (m: any) => ({ g: m.agency_id, c: m.account_id, m: m.id });
+export const outLink = (base: string, m: any) => `${base}/u/${sign({ k: 'out', ...where(m) }, YEARS)}`;
+export const readLink = (s: unknown, kind: string): { g: string; c: string; m: string; u?: string } | null => { try { const x = unsign(String(s)); return x?.k === kind ? x : null } catch { return null } };
+export function track(html: string, base: string, m: any) {
+  const out = html.replace(/<a href="(https?:\/\/[^"]+)"/g, (all, u: string) => { const url = u.replace(/&amp;/g, '&').replace(/&#39;/g, "'"); return url.startsWith(base + '/u/') || url.length > 1500 ? all : `<a href="${base}/c?t=${sign({ k: 'click', ...where(m), u: url }, YEARS)}"` });
+  return out.replace(/<\/body>/i, `<img src="${base}/o/${sign({ k: 'open', ...where(m) }, YEARS)}" width="1" height="1" alt="" style="display:block;width:1px;height:1px"></body>`);
+}
+export const sysBase = () => urlFor(baseHost);
