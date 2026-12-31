@@ -34,5 +34,5 @@ register({
   paths: [[/^(approvals|lead-routing|sequences|goals|goals-board|playbooks|deal-playbooks|commissions)(\/|\.|$)/, 'deals'], [/^(services|rentals|rental-bookings|rental-days|rooms|room-bookings|calendar-sync|outside-events)(\/|$)/, 'calendar']],
   open: ['meet', 'rent'], frames: /^\/(meet|rent)\//,
   notices: { approval: 'Approvals', lead: 'New contacts for you', goal: 'Goals that are reached', commission: 'Your commission', booking: 'Paid bookings with a problem', rental: 'Rentals', calendar: 'Your own calendar' },
-  cards: { sequences: sequenceCard, rentals: rentalCard }, portal: [{ id: 'rentals', title: 'Rentals', icon: 'package', show: rentalPortal }],
+  cards: { sequences: sequenceCard, rentals: rentalCard }, portal: [{ id: 'rentals', title: 'Rentals', icon: 'package-check', show: rentalPortal }],
 }, async app => { for (const f of [approvals, routing, sequences, goals, playbooks, commissions, services, rentals, rooms, sync]) await f(app) });

@@ -37,7 +37,7 @@ export async function routing(app: FastifyInstance) {
   app.post(B + '/rules/:id/up', async r => { const c = await enter(r, 'admin'), i = id((r.params as any).id); await tx(c.scope, async q => { const l = await q.all('select id from route_rules order by position, created_at for update'), n = l.findIndex(x => x.id === i); if (n < 0) fail(404, 'Not found'); if (n) l.splice(n - 1, 0, l.splice(n, 1)[0]); for (const [k, x] of l.entries()) await q.all('update route_rules set position = $2 where id = $1', [x.id, k + 1]) }); return {} });
   app.post(B + '/try', async r => {
     const c = await enter(r), b = r.body as any; return await tx(c.scope, async q => {
-      const f = String(b?.field || ''), a = maybe(b?.answer, 'answer', 200), on = (k: string) => f === k ? a : null, x = (await q.one('select t.*, u.name from route_try($1, $2, $3, $4, $5, $6) t left join users u on u.id = t.who', [on('source'), on('tag'), on('area'), on('email'), on('company'), f.startsWith('custom:') && a ? { [f.slice(7)]: a } : {}]))!; return { name: x.name || null, rule: x.rule, why: x.why };
+      const v = b?.field ? { [String(b.field)]: b.answer } : b || {}, on = (k: string) => maybe(v[k], k, 200), own = Object.fromEntries(Object.keys(v).filter(k => k.startsWith('custom:') && v[k]).slice(0, 50).map(k => [k.slice(7), on(k)])), x = (await q.one('select t.*, u.name from route_try($1, $2, $3, $4, $5, $6) t left join users u on u.id = t.who', [on('source'), on('tag'), on('area'), on('email'), on('company'), own]))!; return { name: x.name || null, rule: x.rule, why: x.why };
     });
   });
 }
