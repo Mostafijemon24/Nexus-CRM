@@ -10,8 +10,9 @@ const NAV={sub:[
 ['Tasks','list-checks','tasks'],
 'Builders',
 ['Pages and forms','layout-template',[['pages','Pages'],['forms','Forms'],['emails','Email designs']]],
+['Automation','workflow',[['workflows','Workflows'],['email-auto','Email automation'],['campaigns','Campaigns'],['keywords','Key words']]],
 '',
-['Settings','settings',[['set-profile','Business profile'],['set-staff','Team and permissions'],['set-phone','Phone and SMS'],['set-email','Mailbox'],['set-fields','Custom fields'],['set-backup','Backups'],['set-audit','Audit log']],'admin']],
+['Settings','settings',[['set-profile','Business profile'],['set-staff','Team and permissions'],['set-phone','Phone and SMS'],['set-email','Mailbox'],['set-forward','Email forwarding'],['set-target','Answer target'],['set-sites','Connect a website'],['set-domains','Page domains'],['set-fields','Custom fields'],['set-backup','Backups'],['set-audit','Audit log']],'admin']],
 agency:[
 ['Dashboard','layout-dashboard','a-dashboard'],'Clients',
 ['Sub-accounts','building-2','a-accounts'],'Your brand',
@@ -57,7 +58,7 @@ const MARK=()=>ST.brand.logo?`<img src="${esc(ST.brand.logo)}" alt="" style="wid
 const brandRow=()=>`<div class="brandrow"><span class="mark" ${ST.brand.logo?'style="background:none"':''}>${MARK()}</span><span class="trunc" data-bn data-no-tr>${esc(ST.brand.name)}</span></div>`;
 
 const applyBrand=()=>{const b=ST.brand,r=document.documentElement.style,w=1.05/(lum(b.color)+.05);r.setProperty('--brand',b.color);r.setProperty('--brand-ink',w>=4.5?'#fff':'#0b1210');$$('[data-bn]').forEach(e=>e.textContent=b.name);const m=$('#brc');if(m)m.textContent=w>=4.5?'White text is easy to read on this colour.':'This colour is light, so buttons use dark text.'};
-const isAdmin=()=>ST.acc?.role==='admin',agAdmin=()=>/owner|admin/.test(ST.boot.agencyRole||''),menu=lv=>NAV[lv].filter(g=>!Array.isArray(g)||g[3]!=='admin'||isAdmin());
+const isAdmin=()=>ST.acc?.role==='admin',agAdmin=()=>/owner|admin/.test(ST.boot.agencyRole||''),menu=lv=>{const l=NAV[lv].filter(g=>!Array.isArray(g)||(g[3]!=='admin'||isAdmin())&&can(Array.isArray(g[2])?g[2][0][0]:g[2]));return l.filter((g,i)=>Array.isArray(g)||!g||Array.isArray(l[i+1]))};
 const navGroup=r=>{const x=ROUTES[r];return NAV[x?.lv]?.find(g=>Array.isArray(g)&&g[0]===x.g)};
 const sideHTML=()=>{const lv=ST.level,c=parOf(ST.route),cg=navGroup(c)?.[0],pins=ST.pins.filter(p=>ROUTES[p]?.lv===lv&&can(p)),b=(r,l,i,on)=>`<button data-go="${r}" ${on?'aria-current="page"':''}>${ic(i)}<span class="trunc">${esc(l)}</span>${r==='inbox'?`<span class="count" data-unread data-no-tr ${ST.unread?'':'hidden'}>${ST.unread||''}</span>`:''}</button>`;
 return`${brandRow()}<button class="switcher" data-act="switcher" aria-label="Switch account or level">${ic(LEVELS[lv][1])}<span class="grow trunc">${lv==='platform'?'Your platform':u(lv==='sub'?ST.acc.name:ST.boot.agency.name)}<small>${esc(LEVELS[lv][0])}</small></span>${ic('chevrons-up-down')}</button><nav class="nav" aria-label="Main">${pins.length?`<div class="cap">Pinned</div>${pins.map(p=>b(p,ROUTES[p].l,ROUTES[p].i,p===c)).join('')}`:''}${menu(lv).map(g=>!Array.isArray(g)?g?`<div class="cap">${esc(g)}</div>`:'<div style="height:14px"></div>':b(Array.isArray(g[2])?g[2][0][0]:g[2],g[0],g[1],g[0]===cg)).join('')}</nav><div class="sidefoot"><button data-act="lang">${ic('languages')}<span data-no-tr>${LANGS[ST.lang][0]}</span></button><button data-act="theme">${ic('sun')}<span>Light or dark</span></button></div>`};
@@ -65,7 +66,7 @@ const subHTML=()=>{const k=navGroup(ST.route)?.[2];if(!Array.isArray(k)||k.lengt
 const topHTML=()=>`<button class="iconbtn menubtn" data-act="menu" aria-label="Open menu">${ic('menu')}<i class="dot" id="mdot" ${ST.level==='sub'&&ST.unread?'':'hidden'}></i></button><button class="searchbtn" data-act="cmd" aria-label="Search">${ic('search')}<span>${ST.level==='sub'?'Search contacts, deals and screens':'Search screens'}</span><kbd>Ctrl K</kbd></button><span class="grow"></span>${ST.level==='sub'?icb('phone','Phone','dial')+icb('plus','Add','quick'):''}<button class="iconbtn" data-act="me" aria-label="Your account">${av(ST.boot.me.name)}</button>`;
 
 /* Router: #screen/argument. Each screen first loads its data, then draws. */
-const can=r=>{const x=ROUTES[r];if(!x||!SCREENS[r])return false;if(x.any)return true;if(x.lv==='platform')return!!ST.boot.platform;if(x.lv==='agency')return agAdmin();return!!ST.acc&&(isAdmin()||!/^set-/.test(r))};
+const can=r=>{const x=ROUTES[r];if(!x||!SCREENS[r])return false;if(x.any)return true;if(x.lv==='platform')return!!ST.boot.platform;if(x.lv==='agency')return agAdmin();return!!ST.acc&&(isAdmin()||!/^set-/.test(r))&&!(ST.acc.only&&/^(pages|forms|emails|form|build|workflows|wf-edit|email-auto|campaigns?|keywords)$/.test(r))};
 const home=()=>ST.boot.platform?'p-home':agAdmin()&&!ST.acc?'a-dashboard':ST.acc?'dashboard':agAdmin()?'a-dashboard':'none';
 let D={},seq=0;
 /** Redraws the screen. A search box somebody is typing in keeps its text, focus and cursor. */
