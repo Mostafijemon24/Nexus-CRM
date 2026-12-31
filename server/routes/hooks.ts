@@ -12,6 +12,7 @@ import { lineAnswered, lineJoined } from '../talk/lines.ts';
 import { noCall, ownStop, queue, personFor, receive, secret, touch, type At, type Channel, type NewFile } from '../talk.ts';
 import { e164, el, hookUrl, identity, media, plain, say, signed, twiml, whoIs, wordsFor } from '../twilio.ts';
 import { ringPhones } from '../mobile/push.ts';
+import { withPhones } from '../native/ring.ts';
 
 /** What phone companies send when the caller hides the number: the words ANONYMOUS, RESTRICTED, BLOCKED, UNKNOWN and UNAVAILABLE on the keypad. */
 const HIDDEN = new Set(['+266696687', '+7378742833', '+2562533', '+8656696', '+86282452253']);
@@ -111,9 +112,9 @@ export default async function (app: FastifyInstance) {
   app.post('/hooks/twilio/:hook/:what', async (r: FastifyRequest, p) => {
     const { hook, what } = r.params as any, ai = Object.hasOwn(AI_HOOKS, what) ? AI_HOOKS[what] : null, f = Object.hasOwn(HOOKS, what) ? HOOKS[what] : null, c = (f || ai) && /^[0-9a-f]{48}$/.test(hook) ? await tx({ scope: 'auth' }, q => q.one<Channel>(`select * from channels where hook = $1 and kind = 'twilio'`, [hook])) : null; if (!c || !(f || ai)) return fail(404, 'Not found');
     const b = (r.body && typeof r.body === 'object' ? r.body : {}) as Record<string, string>, token = secret(c).token; if (!signed(token, String(r.headers['x-twilio-signature'] || ''), r.raw.url || '', b)) return fail(403, 'This request was not signed by Twilio');
-    const at = { agency: c.agency_id, account: c.account_id }, extra: any = {}; if (ai) return p.type('text/xml; charset=utf-8').send(await ai({ c, at, b, z: r.query as any }));
+    const at = { agency: c.agency_id, account: c.account_id }, extra: any = {}; if (ai) return p.type('text/xml; charset=utf-8').send(await withPhones(at, await ai({ c, at, b, z: r.query as any })));
     if (what === 'sms' && Number(b.NumMedia) > 0) { const l = await Promise.allSettled(Array.from({ length: Math.min(10, Number(b.NumMedia)) }, async (_, i) => { const type = b['MediaContentType' + i] || 'application/octet-stream'; return { name: `file-${i + 1}.${type.split('/')[1]?.replace(/[^\w]+.*/, '') || 'bin'}`, type, data: await media({ sid: c.config.sid, token }, b['MediaUrl' + i] || '', 10e6) } })); extra.files = l.filter(x => x.status === 'fulfilled').map(x => (x as any).value); extra.lost = l.length - extra.files.length }
-    const x = await tx({ scope: 'account', ...at }, q => f!({ c, at, b, z: r.query as any, q, ...extra })); return p.type(x ? 'text/xml; charset=utf-8' : 'text/plain').send(x);
+    const x = await withPhones(at, await tx({ scope: 'account', ...at }, q => f!({ c, at, b, z: r.query as any, q, ...extra }))); return p.type(x ? 'text/xml; charset=utf-8' : 'text/plain').send(x);
   });
   /** Pictures that go out in a text message. Twilio fetches them here with a link that stops working after two days. */
   app.get('/hooks/file/:token', async (r, p) => { const t = unsign((r.params as any).token); if (t?.k !== 'file') return fail(404, 'Not found'); const f = await tx({ scope: 'account', agency: t.g, account: t.c }, q => q.one('select type, data from files where id = $1', [t.f])); if (!f) return fail(404, 'Not found'); return p.type(f.type).header('cache-control', 'private').send(f.data) });

@@ -45,8 +45,8 @@ export const twiml = (...x: string[]) => `<?xml version="1.0" encoding="UTF-8"?>
 
 const b64 = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url');
 /** A pass for one person's browser, for one hour. */
-export function voicePass(o: { sid: string; key: string; secret: string; app: string; identity: string }) {
-  const now = Math.floor(Date.now() / 1000), t = b64({ cty: 'twilio-fpa;v=1', typ: 'JWT', alg: 'HS256' }) + '.' + b64({ jti: `${o.key}-${now}`, iat: now, exp: now + 3600, iss: o.key, sub: o.sid, grants: { identity: o.identity, voice: { incoming: { allow: true }, outgoing: { application_sid: o.app } } } });
+export function voicePass(o: { sid: string; key: string; secret: string; /** may also make calls */ app?: string; identity: string; /** the key with which the phone app is woken up */ push?: string }) {
+  const now = Math.floor(Date.now() / 1000), t = b64({ cty: 'twilio-fpa;v=1', typ: 'JWT', alg: 'HS256' }) + '.' + b64({ jti: `${o.key}-${now}`, iat: now, exp: now + 3600, iss: o.key, sub: o.sid, grants: { identity: o.identity, voice: { incoming: { allow: true }, ...(o.app ? { outgoing: { application_sid: o.app } } : {}), ...(o.push ? { push_credential_sid: o.push } : {}) } } });
   return t + '.' + createHmac('sha256', o.secret).update(t).digest('base64url');
 }
 const hex = (id: string) => id.replaceAll('-', ''), uuid = (s: string) => s.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5');
