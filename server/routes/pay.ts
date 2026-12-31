@@ -20,6 +20,7 @@ import { open, planNews, ready, room } from '../pay/plans.ts';
 import { signedBy } from '../pay/stripe.ts';
 import { answer } from '../pay/licence.ts';
 import { came } from '../registry.ts';
+import { terminalNews } from '../native/terminal.ts';
 import { active, html, missing, placeOf as where } from './public.ts';
 import { pass, slug as goodSlug } from './auth.ts';
 
@@ -120,7 +121,7 @@ export default async function (app: FastifyInstance) {
     a.post('/hooks/pay/:hook', async (r, p) => {
       const h = String((r.params as any).hook), d = /^[0-9a-f]{40}$/.test(h) ? await tx({ scope: 'auth' }, q => q.one<Desk>('select * from pay_logins where hook = $1', [h])) : null; if (!d) return p.status(404).send({}); const raw = String(r.body || ''), s = secretOf(d); if (!s.hook || !signedBy(s.hook, String(r.headers['stripe-signature'] || ''), Buffer.from(raw))) return p.status(400).send({ error: 'The signature is not right' });
       const e = JSON.parse(raw), o = e.data?.object || {}; if (await tx(SYS, q => q.one('select 1 from pay_news where login_id = $1 and event = $2', [d.id, e.id]))) return {}; const at = placeOf(d), first = o.parent?.subscription_details?.metadata?.try || (o.object === 'subscription' ? o.metadata?.try : null);
-      if (String(e.type).startsWith('checkout.session.')) { if (isId(o.client_reference_id)) await settle(at, o.client_reference_id) } else { if (isId(first)) await settle(at, first).catch(() => {}); await (d.account_id ? accountNews(d, e.type, o) : planNews(d, e.type, o)) }
+      if (String(e.type).startsWith('checkout.session.')) { if (isId(o.client_reference_id)) await settle(at, o.client_reference_id) } else if (await terminalNews(d, String(e.type), o)) { /* a card held to a phone or a reader */ } else { if (isId(first)) await settle(at, first).catch(() => {}); await (d.account_id ? accountNews(d, e.type, o) : planNews(d, e.type, o)) }
       await tx(SYS, async q => { await q.all('insert into pay_news (login_id, event) values ($1, $2) on conflict do nothing', [d.id, e.id]); await q.all('update pay_logins set seen_at = now(), error = null where id = $1', [d.id]) }); return {};
     });
     a.post('/hooks/licence', async r => { await limit('licence:' + r.ip, 60, 60); let b: any = null; try { b = JSON.parse(String(r.body)) } catch {} return await answer(b, r.ip) });
