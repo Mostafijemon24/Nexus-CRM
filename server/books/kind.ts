@@ -12,9 +12,12 @@ export type Money = { customer: string; invoice: string; amount: number; currenc
 export type Good = { name: string; about?: string | null; sku?: string | null; price: number; currency: string; account: string; taxed: boolean };
 /** Something that changed there. mark: our own sign, when it came from here. */
 export type News = { kind: 'customer' | 'product' | 'invoice' | 'payment'; id: string; at: string; gone?: boolean; mark?: string | null; name?: string; first?: string; last?: string; company?: string | null; email?: string | null; phone?: string | null; sku?: string | null; price?: number; number?: string; total?: number; currency?: string; date?: string; method?: string | null; parts?: { invoice: string; amount: number }[] };
-export type Lists = { name: string; country: string; currency: string; accounts: { id: string; name: string; k: 'income' | 'bank' }[]; taxes: { id: string; name: string; rate?: number }[]; items: { id: string; name: string }[]; /** the program works out tax itself */ own?: boolean };
+export type Lists = { name: string; country: string; currency: string; accounts: { id: string; name: string; k: 'income' | 'bank' }[]; /** For expenses: what they are booked on, and what they are paid from. */ spend?: { id: string; name: string; k: 'expense' | 'from' }[]; buys?: { id: string; name: string }[]; taxes: { id: string; name: string; rate?: number }[]; items: { id: string; name: string }[]; /** the program works out tax itself */ own?: boolean };
 export type Books = { id: string; agency_id: string; account_id: string; kind: 'QuickBooks' | 'Xero'; connection_id: string | null; org: string; name: string; country: string | null; currency: string | null; sandbox: boolean; is_on: boolean; both: boolean; fresh: boolean; start_on: string; everybody: boolean; goods: boolean; map: Map_; cursor_at: Date | null; error: string | null };
-export type Map_ = { income?: string; deposit?: string; deposits?: Record<string, string>; item?: string; taxes?: Record<string, string>; none?: string; line?: boolean };
+export type Map_ = { income?: string; deposit?: string; deposits?: Record<string, string>; item?: string; taxes?: Record<string, string>; none?: string; line?: boolean; /** Expenses. other: the account for categories without one of their own. from: what was paid with. */ spend?: { on?: boolean; other?: string; cats?: Record<string, string>; from?: Record<string, string>; tax?: string; none?: string } };
+/** Money that was spent. amount holds the tax. */
+export type Spent = { supplier: string; day: string; amount: number; tax: number; currency: string; account: string; from: string; what: string; taxId?: string | null; mark: string };
+export type Receipt = { name: string; type: string; data: Buffer };
 export type Desk = { u: Use; b: Books };
 export type Made = { id: string; extra?: object; /** what they made of it, when it can be compared */ total?: number };
 export type Driver = {
@@ -33,6 +36,10 @@ export type Driver = {
   putRefund(d: Desk, p: Paper, account: string, key: string, step: (made: Made) => Promise<unknown>, old?: { id: string; extra: any }): Promise<Made>;
   /** Looks for something that was sent before but whose answer never came. */
   find(d: Desk, kind: 'invoice' | 'payment' | 'credit', mark: string, o: { number?: string; customer: string }): Promise<Made | null>;
+  /** The money is written as spent at once. old: the same expense from before; step keeps what is done so far. */
+  putExpense(d: Desk, e: Spent, key: string, step: (made: Made) => Promise<unknown>, old?: { id: string; extra: any }): Promise<Made>;
+  dropExpense(d: Desk, old: { id: string; extra: any }, key: string, step: (made: Made) => Promise<unknown>): Promise<void>;
+  putReceipt(d: Desk, id: string, f: Receipt, key: string): Promise<void>;
   one(d: Desk, kind: string, id: string): Promise<News | null>;
   changes(d: Desk, since: Date): Promise<News[]>;
 };

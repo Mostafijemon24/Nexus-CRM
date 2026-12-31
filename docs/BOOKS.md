@@ -41,5 +41,7 @@ Without the scope `read_all_orders`, which Shopify grants on request, only order
 ## Good to know
 
 - Orders of these shops are not sent to QuickBooks or Xero from here. Use the accounting connection of the shop for that, otherwise sales are booked twice.
-- Expenses are not sent, because the program keeps none.
+- Expenses (Money, Expenses) are sent too, when you switch it on and choose the accounts for them. The receipt picture goes along.
+- Xero: the picture needs the scope `accounting.attachments`. Whoever connected Xero before this version has to connect once more.
+- QuickBooks in the United States keeps no tax on purchases, so the whole amount is the cost. In other countries QuickBooks counts the tax itself. When its sum is different, the expense stands under "To compare".
 - In reports, sales of connected shops have columns of their own and are never added to the money received here.

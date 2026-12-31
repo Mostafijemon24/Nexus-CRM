@@ -13,6 +13,7 @@ import { PEOPLE } from '../routes/deals.ts';
 import { oneContact } from '../routes/inbox.ts';
 import { touch, type At } from '../talk.ts';
 import { until } from './wait.ts';
+import { closedDays } from '../ends/day.ts';
 import { bridge, bridgeUp, hasBridge } from '../wavoice/way.ts';
 
 const K = '/api/accounts/:acc/wa-calls', at = (c: any): At => ({ agency: c.agency.id, account: c.account.id });
@@ -39,8 +40,8 @@ export async function wayFor(q: Q, contact: string, ours?: unknown): Promise<{ w
 
 /* ---- Settings: wa__calling_call-settings ---- */
 type Hours = Record<string, [string, string][]>; type Day = { date: string; from: string | null; to: string | null };
-type Set_ = { hours: 'always' | 'open' | 'own'; own: Hours; days: Day[]; callback: boolean; voice: { on: boolean; after: number; words: string; lang: string }; record: boolean; notice: string; bridge: boolean };
-export const setsOf = (x: any): Set_ => ({ hours: x?.hours || 'always', own: x?.own || {}, days: x?.days || [], callback: x?.callback ?? true, voice: { on: false, after: 25, words: 'REGRET', lang: 'en', ...x?.voice }, record: !!x?.record, bridge: !!x?.bridge, notice: x?.notice || 'This call is recorded so that we can help you better. Is that all right?' });
+type Set_ = { hours: 'always' | 'open' | 'own'; own: Hours; days: Day[]; biz: boolean; callback: boolean; voice: { on: boolean; after: number; words: string; lang: string }; record: boolean; notice: string; bridge: boolean };
+export const setsOf = (x: any): Set_ => ({ hours: x?.hours || 'always', own: x?.own || {}, days: x?.days || [], biz: x?.biz ?? !x?.hours, callback: x?.callback ?? true, voice: { on: false, after: 25, words: 'REGRET', lang: 'en', ...x?.voice }, record: !!x?.record, bridge: !!x?.bridge, notice: x?.notice || 'This call is recorded so that we can help you better. Is that all right?' });
 const DAYS = ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY'], WORDS = ['STANDARD', 'REGRET', 'BUSY'] as const, LANGS = ['en', 'de', 'es', 'es_ES', 'fr', 'hi', 'id', 'it', 'kn', 'nl', 'pt', 'te', 'vi'] as const, hm = (s: string) => s === '24:00' ? '2359' : s.replace(':', '');
 const OPEN = `select coalesce(nullif(n.hours, '{}'), (select t.hours from targets t where t.account_id = n.account_id and t.hours <> '{}')) as hours from wa_numbers n where n.id = $1`;
 /** What we ask Meta for. A closed day can only be said as one minute after midnight, because Meta knows opening times and nothing else. */
@@ -59,14 +60,18 @@ async function look(scope: any, n: { id: string; ext_id: string }): Promise<{ st
   catch (e: any) { return { state: null, error: said(e) } }
 }
 const today = (zone: string) => new Intl.DateTimeFormat('en-CA', { timeZone: zone }).format(new Date());
+/** The closed days of the business, together with the days typed here. Meta takes 20. What is typed here wins, because it can have special hours. */
+const both = (s: Set_, shut: string[]): Set_ => s.biz ? { ...s, days: [...s.days, ...shut.filter(d => !s.days.some(x => x.date === d)).map(date => ({ date, from: null, to: null }))].sort((a, b) => a.date.localeCompare(b.date)) } : s;
+/** What was sent, to see later whether something has changed. Without closed days it is the hours alone. */
+const mark = (open: unknown, s: Set_, shut: string[]) => JSON.stringify(open ?? null) + (s.biz && s.hours !== 'always' && shut.length ? '|' + shut.join() : ''), shutIn = (q: Q, account: string) => closedDays(q, account, null, new Date(), 366);
 async function push(scope: any, n: any, zone: string, o: { calls: boolean; icon: boolean; s: Set_ }) {
-  const [open, { token }] = await tx(scope, async q => [(await q.one(OPEN, [n.id]))?.hours as Hours | null, await waToken(q)] as const), doc = wanted({ ...o, open, zone, today: today(zone) }); await graph(token, `${n.ext_id}/settings`, { json: doc, ms: 20_000 }); return doc;
+  const [open, { token }, shut] = await tx(scope, async q => [(await q.one(OPEN, [n.id]))?.hours as Hours | null, await waToken(q), await shutIn(q, n.account_id)] as const), doc = wanted({ ...o, s: both(o.s, shut), open, zone, today: today(zone) }); await graph(token, `${n.ext_id}/settings`, { json: doc, ms: 20_000 }); return doc;
 }
 /** Opening hours change without anybody opening these settings, so numbers that follow them are told again. */
 export async function followHours() {
-  for (const n of await tx({ scope: 'system' }, q => q.all(`select n.id, n.agency_id, n.account_id, n.ext_id, n.icon, n.call_set, a.timezone from wa_numbers n join accounts a on a.id = n.account_id where n.calls and n.call_set->>'hours' = 'open'`))) {
-    const scope = { scope: 'account', agency: n.agency_id, account: n.account_id } as const, open = (await tx(scope, q => q.one(OPEN, [n.id])))?.hours; if (!open || JSON.stringify(open) === n.call_set.sent) continue;
-    try { await push(scope, n, n.timezone, { calls: true, icon: n.icon, s: setsOf(n.call_set) }); await tx(scope, q => q.all(`update wa_numbers set call_set = call_set || jsonb_build_object('sent', $2::text) where id = $1`, [n.id, JSON.stringify(open)])) } catch (e: any) { if (!e.known && !e.status) console.error('call hours:', e.message) }
+  for (const n of await tx({ scope: 'system' }, q => q.all(`select n.id, n.agency_id, n.account_id, n.ext_id, n.icon, n.call_set, a.timezone from wa_numbers n join accounts a on a.id = n.account_id where n.calls and (n.call_set->>'hours' = 'open' or n.call_set->>'hours' = 'own' and n.call_set->>'biz' = 'true')`))) {
+    const scope = { scope: 'account', agency: n.agency_id, account: n.account_id } as const, s = setsOf(n.call_set), [open, shut] = await tx(scope, async q => [(await q.one(OPEN, [n.id]))?.hours, await shutIn(q, n.account_id)] as const), now = mark(open, s, shut); if ((s.hours === 'open' && !open) || now === n.call_set.sent) continue;
+    try { await push(scope, n, n.timezone, { calls: true, icon: n.icon, s }); await tx(scope, q => q.all(`update wa_numbers set call_set = call_set || jsonb_build_object('sent', $2::text) where id = $1`, [n.id, now])) } catch (e: any) { if (!e.known && !e.status) console.error('call hours:', e.message) }
   }
 }
 
@@ -161,9 +166,9 @@ export default async function (app: FastifyInstance) {
     const c = await account(r, 'admin'), i = id((r.params as any).id), b = (r.body || {}) as any, n = await tx(c.scope, q => q.one('select * from wa_numbers where id = $1', [i])) || fail(404, 'Not found'), clock = (v: unknown) => typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$|^24:00$/.test(v) ? v : fail(400, 'Enter a time like 09:00', 'hours');
     const own: Hours = {}; for (const [k, l] of Object.entries(b.own || {})) if (/^[1-7]$/.test(k) && Array.isArray(l) && l.length) own[k] = (l as any[]).map(x => [clock(x?.[0]), x?.[1] === '00:00' ? '24:00' : clock(x?.[1])]);
     const closed: Day[] = String(b.days || '').split('\n').map(x => x.trim()).filter(Boolean).map(x => { const m = /^(\d{4}-\d\d-\d\d)(?:\s+(\d\d:\d\d)\s*(?:-|–|to)\s*(\d\d:\d\d))?$/.exec(x); if (!m || isNaN(Date.parse(m[1]!)) || (m[2] && clock(m[2]) >= clock(m[3]))) return fail(400, 'Write each day like 2027-12-25, or 2027-12-24 09:00-12:00 for special hours', 'days'); return { date: m[1]!, from: m[2] || null, to: m[3] || null } }).filter(d => d.date >= today(c.account.timezone)); if (closed.length > 20) fail(400, 'WhatsApp allows at most 20 special days', 'days');
-    const s: Set_ = { hours: oneOf(b.hours || 'always', ['always', 'open', 'own'] as const, 'hours'), own, days: closed, callback: !!b.callback, voice: { on: !!b.voice, after: Math.min(30, Math.max(5, Math.round(Number(b.after)) || 25)), words: oneOf(b.words || 'REGRET', WORDS, 'words'), lang: oneOf(b.lang || 'en', LANGS, 'lang') }, record: !!b.record, bridge: !!b.bridge, notice: maybe(b.notice, 'notice', 500) || '' }; if (s.record && !s.notice) fail(400, 'Write what your team says before a call is recorded. In many countries that is the law.', 'notice');
+    const s: Set_ = { hours: oneOf(b.hours || 'always', ['always', 'open', 'own'] as const, 'hours'), own, days: closed, biz: !!b.biz, callback: !!b.callback, voice: { on: !!b.voice, after: Math.min(30, Math.max(5, Math.round(Number(b.after)) || 25)), words: oneOf(b.words || 'REGRET', WORDS, 'words'), lang: oneOf(b.lang || 'en', LANGS, 'lang') }, record: !!b.record, bridge: !!b.bridge, notice: maybe(b.notice, 'notice', 500) || '' }; if (s.record && !s.notice) fail(400, 'Write what your team says before a call is recorded. In many countries that is the law.', 'notice');
     const o = { calls: !!b.calls, icon: !!b.icon, s }, missed = maybe(b.missed_text, 'missed_text', 1000), ring = (await tx(c.scope, q => q.all('select distinct user_id from memberships where user_id = any($1::uuid[])', [(Array.isArray(b.ring) ? b.ring : []).filter(isId)]))).map(x => x.user_id); if (ring.length > RING) fail(400, `At most ${RING} people can be rung at the same time`, 'ring'); await limit('wa-set:' + c.account.id, 120, 5); await push(c.scope, n, c.account.timezone, o).catch(e => { if (e?.constructor?.name === 'Fail') throw e; return gone(e) });
-    await tx(c.scope, async q => { const open = (await q.one(OPEN, [i]))?.hours; await q.all(`update wa_numbers set calls = $2, icon = $3, ring = $4, missed_text = $5, call_set = $6 where id = $1`, [i, o.calls, o.icon, ring, missed, { ...s, sent: JSON.stringify(open ?? null) }]); await audit(q, r, c.me, o.calls ? 'Changed calls over WhatsApp' : 'Turned off calls over WhatsApp', n.phone, at(c)) });
+    await tx(c.scope, async q => { const open = (await q.one(OPEN, [i]))?.hours, sent = mark(open, s, await shutIn(q, c.account.id)); await q.all(`update wa_numbers set calls = $2, icon = $3, ring = $4, missed_text = $5, call_set = $6 where id = $1`, [i, o.calls, o.icon, ring, missed, { ...s, sent }]); await audit(q, r, c.me, o.calls ? 'Changed calls over WhatsApp' : 'Turned off calls over WhatsApp', n.phone, at(c)) });
     return (await look(c.scope, n));
   });
 }

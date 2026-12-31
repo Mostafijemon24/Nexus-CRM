@@ -38,10 +38,10 @@ export async function readSite(start: string, max: number): Promise<{ parts: Par
   if (!parts.length) throw new Error('No text was found on this website. Pages that are drawn only by scripts cannot be read.'); return { parts, pages };
 }
 
-/** One file out of a zip, which is what a Word document is. */
-function unzip(b: Buffer, want: string) {
+/** One file out of a zip, which is what a Word document is. null: the first one. */
+export function unzip(b: Buffer, want: string | null) {
   let e = b.length - 22; while (e >= 0 && b.readUInt32LE(e) !== 0x06054b50) e--; if (e < 0) return null; let p = b.readUInt32LE(e + 16);
-  for (let i = b.readUInt16LE(e + 10); i > 0 && p + 46 <= b.length && b.readUInt32LE(p) === 0x02014b50; i--) { const how = b.readUInt16LE(p + 10), size = b.readUInt32LE(p + 20), n = b.readUInt16LE(p + 28), at = b.readUInt32LE(p + 42), name = b.toString('utf8', p + 46, p + 46 + n); if (name === want) { const s = at + 30 + b.readUInt16LE(at + 26) + b.readUInt16LE(at + 28), d = b.subarray(s, s + size); return how === 8 ? inflateRawSync(d, { maxOutputLength: 50e6 }) : how === 0 ? d : null } p += 46 + n + b.readUInt16LE(p + 30) + b.readUInt16LE(p + 32) } return null;
+  for (let i = b.readUInt16LE(e + 10); i > 0 && p + 46 <= b.length && b.readUInt32LE(p) === 0x02014b50; i--) { const how = b.readUInt16LE(p + 10), size = b.readUInt32LE(p + 20), n = b.readUInt16LE(p + 28), at = b.readUInt32LE(p + 42), name = b.toString('utf8', p + 46, p + 46 + n); if (want === null || name === want) { const s = at + 30 + b.readUInt16LE(at + 26) + b.readUInt16LE(at + 28), d = b.subarray(s, s + size); return how === 8 ? inflateRawSync(d, { maxOutputLength: 50e6 }) : how === 0 ? d : null } p += 46 + n + b.readUInt16LE(p + 30) + b.readUInt16LE(p + 32) } return null;
 }
 /** The text of a file, or a plain reason why there is none. */
 export async function fileText(name: string, b: Buffer): Promise<string> {

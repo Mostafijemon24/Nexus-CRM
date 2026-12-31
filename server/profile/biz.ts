@@ -16,7 +16,7 @@ const SHOW = ['about', 'services', 'hours', 'places', 'team', 'photos', 'numbers
 /** The order of the parts of a public page, with those that were left out. */
 export const parts = <T extends string>(v: any, l: readonly T[]) => { const o = (Array.isArray(v?.order) ? v.order : []).filter((x: any) => l.includes(x)) as T[]; return { order: [...new Set([...o, ...l])], hide: [...new Set((Array.isArray(v?.hide) ? v.hide : []).filter((x: any) => l.includes(x)))] as T[] } };
 /** What away, working hours and closed days do. All of it is on until it is turned off. */
-const ACTS = ['days', 'closed', 'away', 'hours'] as const;
+const ACTS = ['days', 'closed', 'away', 'ring', 'hours'] as const;
 const place = (x: any) => ({ name: line(x.name, 'places', 80), address: text(x.address, 'the address', 200, 1, 'places'), city: line(x.city, 'places', 80), country: line(x.country, 'places', 80), phone: line(x.phone, 'places', 40), email: line(x.email, 'places', 254), map: web(x.map, 'places') });
 
 /** One part of the profile, read from a browser. What belongs to other parts stays as it is. */

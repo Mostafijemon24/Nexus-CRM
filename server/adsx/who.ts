@@ -14,7 +14,7 @@ export const phoneFor = (net: string, v: string | null, dial: string) => { const
 export const dialOf = async (q: Q) => String((await q.one(`select config->>'dial' as d from channels where kind = 'twilio'`))?.d || '');
 
 /* ---- Clicks ---- */
-const PARAMS = ['gclid', 'gbraid', 'wbraid', 'fbclid', 'li_fat_id', 'ttclid'], OK = /^[\w.~%+=-]{6,1000}$/;
+const PARAMS = ['gclid', 'gbraid', 'wbraid', 'fbclid', 'li_fat_id', 'ttclid', 'msclkid'], OK = /^[\w.~%+=-]{6,1000}$/;
 const jar = (r: FastifyRequest) => Object.fromEntries((r.headers.cookie || '').split(/;\s*/).filter(c => c.includes('=')).map(c => { const v = c.slice(c.indexOf('=') + 1); let d = v; try { d = decodeURIComponent(v) } catch {} return [c.slice(0, c.indexOf('=')), d] }));
 /** gclid=…&fbclid=… of an address, or null. */
 export const clicksOf = (page: string) => { let u: URL; try { u = new URL(page, 'http://x') } catch { return null } const o: Record<string, string> = {}; for (const k of PARAMS) { const v = u.searchParams.get(k); if (v && OK.test(v)) o[k] = v } return Object.keys(o).length ? o : null };

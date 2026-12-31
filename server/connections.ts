@@ -5,6 +5,7 @@ import { config, baseHost, urlFor } from './config.ts';
 import { open, seal } from './crypto.ts';
 import { tx, type Q, type Scope } from './db.ts';
 import { good, out, OutError, type Out } from './out.ts';
+import { GRAPH } from './meta/graph.ts';
 
 export type At = { agency: string; account?: string | null };
 type Provider = { name: string; auth: string; token: string; more?: Record<string, string>; site: string; /** what the client ID is called there */ idName?: string; /** the keys go in the header */ basic?: boolean; /** PKCE */ proof?: boolean; /** scopes are parted by commas */ commas?: boolean; /** where a short token becomes a long one */ long?: (token: string, k: { id: string; secret: string }) => string; /** what else is entered with the keys: [name, label, how, help, choices]. A secret one is kept encrypted. */ extra?: [string, string, 'secret' | 'select', string, [string, string][]?][]; /** where this provider sends its news, once the keys are here */ hook?: (key: string) => string;
@@ -16,7 +17,7 @@ export const PROVIDERS: Record<string, Provider> = {
   google: { name: 'Google', auth: 'https://accounts.google.com/o/oauth2/v2/auth', token: 'https://oauth2.googleapis.com/token', more: { access_type: 'offline', prompt: 'consent' }, site: 'https://console.cloud.google.com/apis/credentials' },
   microsoft: { name: 'Microsoft', auth: 'https://login.microsoftonline.com/common/oauth2/v2.0/authorize', token: 'https://login.microsoftonline.com/common/oauth2/v2.0/token', site: 'https://entra.microsoft.com' },
   linkedin: { name: 'LinkedIn', auth: 'https://www.linkedin.com/oauth/v2/authorization', token: 'https://www.linkedin.com/oauth/v2/accessToken', site: 'https://www.linkedin.com/developers/apps' },
-  facebook: { name: 'Meta', auth: 'https://www.facebook.com/v23.0/dialog/oauth', token: 'https://graph.facebook.com/v23.0/oauth/access_token', site: 'https://developers.facebook.com/apps', long: (t, k) => 'https://graph.facebook.com/v23.0/oauth/access_token?' + new URLSearchParams({ grant_type: 'fb_exchange_token', client_id: k.id, client_secret: k.secret, fb_exchange_token: t }) },
+  facebook: { name: 'Meta', auth: GRAPH.replace('graph.', 'www.') + '/dialog/oauth', token: GRAPH + '/oauth/access_token', site: 'https://developers.facebook.com/apps', long: (t, k) => GRAPH + '/oauth/access_token?' + new URLSearchParams({ grant_type: 'fb_exchange_token', client_id: k.id, client_secret: k.secret, fb_exchange_token: t }) },
   threads: { name: 'Threads', auth: 'https://threads.net/oauth/authorize', token: 'https://graph.threads.net/oauth/access_token', site: 'https://developers.facebook.com/apps', commas: true, long: (t, k) => 'https://graph.threads.net/access_token?' + new URLSearchParams({ grant_type: 'th_exchange_token', client_secret: k.secret, access_token: t }) },
   tiktok: { name: 'TikTok', auth: 'https://www.tiktok.com/v2/auth/authorize/', token: 'https://open.tiktokapis.com/v2/oauth/token/', site: 'https://developers.tiktok.com/apps', idName: 'client_key', commas: true },
   x: { name: 'X', auth: 'https://x.com/i/oauth2/authorize', token: 'https://api.x.com/2/oauth2/token', site: 'https://developer.x.com', basic: true, proof: true },

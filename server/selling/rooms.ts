@@ -4,6 +4,7 @@ import { at, crud } from '../crud.ts';
 import { tx, type Q } from '../db.ts';
 import { account, fail, id, isId, maybe, text } from '../http.ts';
 import { date } from '../routes/deals.ts';
+import { sure } from '../ends/day.ts';
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 export const local = async (q: Q, day: unknown, time: unknown, z: string, f = ['day', 'time']) => { const d = date(day, f[0]!) || fail(400, 'Choose a day', f[0]); if (!TIME.test(String(time))) fail(400, 'Enter a full time', f[1]); return (await q.one<{ t: Date }>('select ($1::timestamp at time zone $2) as t', [`${d} ${time}`, z]))!.t };
@@ -20,9 +21,9 @@ export async function rooms(app: FastifyInstance) {
   });
   const read = async (q: Q, c: Awaited<ReturnType<typeof account>>, b: any) => { const z = c.account.timezone, starts = await local(q, b?.day, b?.time, z), ends = await local(q, b.day, b.until, z, ['day', 'until']); if (+ends <= +starts) fail(400, 'The end must be after the start', 'until'); const room = isId(b.room_id) && (await q.one('select id from rooms where id = $1 and deleted_at is null and is_on', [b.room_id]))?.id || fail(400, 'Choose a room', 'room_id'); return [room, text(b.title, 'what it is for', 200, 1, 'title'), starts, ends] };
   const taken = (e: any) => roomClash(e) ? fail(409, TAKEN, 'time') : Promise.reject(e);
-  app.post(B, async r => { const c = await account(r); return await tx(c.scope, async q => { const v = await read(q, c, r.body); if (+(v[3] as Date) < Date.now()) fail(400, 'This time is already over', 'time'); return await q.one('insert into room_bookings (agency_id, account_id, user_id, room_id, title, starts_at, ends_at) values ($1, $2, $3, $4, $5, $6, $7) returning id', [at(c).agency, at(c).account, c.me.id, ...v]).catch(taken) }) });
+  app.post(B, async r => { const c = await account(r); return await tx(c.scope, async q => { const v = await read(q, c, r.body); if (+(v[3] as Date) < Date.now()) fail(400, 'This time is already over', 'time'); await sure(q, c, r.body, { starts: v[2] as Date }); return await q.one('insert into room_bookings (agency_id, account_id, user_id, room_id, title, starts_at, ends_at) values ($1, $2, $3, $4, $5, $6, $7) returning id', [at(c).agency, at(c).account, c.me.id, ...v]).catch(taken) }) });
   /** Everybody changes their own meetings, an admin all of them. The room of a booking moves with the booking. */
   const mine = async (q: Q, c: Awaited<ReturnType<typeof account>>, i: string) => { const x = await q.one('select * from room_bookings where id = $1 for update', [i]) || fail(404, 'Not found'); if (x.appointment_id) fail(409, 'This belongs to a booking of a customer. Change the booking in the calendar.'); if (!c.admin && x.user_id !== c.me.id) fail(403, 'Only the person who booked it, or an admin, can change this'); return x };
-  app.put(B + '/:id', async r => { const c = await account(r), i = id((r.params as any).id); await tx(c.scope, async q => { await mine(q, c, i); await q.all('update room_bookings set room_id = $2, title = $3, starts_at = $4, ends_at = $5 where id = $1', [i, ...await read(q, c, r.body)]).catch(taken) }); return {} });
+  app.put(B + '/:id', async r => { const c = await account(r), i = id((r.params as any).id); await tx(c.scope, async q => { const old = await mine(q, c, i), v = await read(q, c, r.body); if (+(v[2] as Date) !== +old.starts_at) await sure(q, c, r.body, { starts: v[2] as Date }); await q.all('update room_bookings set room_id = $2, title = $3, starts_at = $4, ends_at = $5 where id = $1', [i, ...v]).catch(taken) }); return {} });
   app.delete(B + '/:id', async r => { const c = await account(r), i = id((r.params as any).id); await tx(c.scope, async q => { await mine(q, c, i); await q.all('delete from room_bookings where id = $1', [i]) }); return {} });
 }

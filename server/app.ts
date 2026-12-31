@@ -58,7 +58,7 @@ export async function build() {
   });
   app.addHook('onResponse', answered); app.addHook('onSend', seen);
   app.setErrorHandler((e: any, r, p) => {
-    if (e instanceof Fail) return p.status(e.status).send({ error: e.message, field: e.field });
+    if (e instanceof Fail) return p.status(e.status).send({ error: e.message, field: e.field, anyway: (e as any).anyway });
     if (e.code === '23P01') return p.status(409).send({ error: 'This person already has a booking at this time' });
     if (e.code === '23505') return p.status(409).send({ error: 'This already exists' }); if (e.statusCode === 413) return p.status(413).send({ error: 'This file is too large' }); if (e.statusCode && e.statusCode < 500) return p.status(e.statusCode).send({ error: 'This request is not complete' });
     failed(r, e); r.log.error(e); if (config.test) console.error(e); return p.status(500).send({ error: 'Something went wrong on the server. Try again.' });

@@ -21,6 +21,7 @@ import { channel } from '../talk.ts';
 import { langOf, t } from '../words.ts';
 import { day as dayText, frameOf, hidden, input, open, page, sums, wordsIn } from './page.ts';
 import { local, roomClash, TAKEN } from './rooms.ts';
+import { sure } from '../ends/day.ts';
 
 type Addon = { id: string; name: string; minutes: number; price: number };
 type Service = { id: string; name: string; category: string | null; about: string | null; minutes: number; price: number; currency: string; people: string[]; room_id: string | null; addons: Addon[]; package: boolean; items: string[]; pay_first: boolean };
@@ -72,7 +73,7 @@ export async function services(app: FastifyInstance) {
   app.get(B + '/times', async r => { const c = await account(r), z = r.query as any, d = date(z.day, 'day') || fail(400, 'Choose a day', 'day'); return await tx(c.scope, async q => { const cal = await home(q) || fail(409, 'Add a service first'), k = await cartOf(q, many(z.s), many(z.a), true), l = await free(q, cal, c.account.timezone, k, d, d, c.onlyMine ? c.me.id : isId(z.who) ? z.who : null, false); return { minutes: k.minutes, total: k.total, currency: k.currency, people: k.people, times: l.map(x => new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: c.account.timezone }).format(x)) } }) });
   app.post(B + '/book', async r => {
     const c = await account(r), b = r.body as any; return await tx(c.scope, async q => {
-      const cal = await home(q) || fail(409, 'Add a service first'), k = await cartOf(q, many(b?.s), many(b.a), true), contact = await contactOf(q, c, b.contact_id) || fail(400, 'Choose a contact from the list', 'contact_id'), start = await local(q, b.day, b.time, c.account.timezone); if (+start < Date.now()) fail(400, 'This time is already over', 'time');
+      const cal = await home(q) || fail(409, 'Add a service first'), k = await cartOf(q, many(b?.s), many(b.a), true), contact = await contactOf(q, c, b.contact_id) || fail(400, 'Choose a contact from the list', 'contact_id'), start = await local(q, b.day, b.time, c.account.timezone); if (+start < Date.now()) fail(400, 'This time is already over', 'time'); await sure(q, c, b, { starts: start, who: c.onlyMine ? [c.me.id] : isId(b.user_id) ? [b.user_id] : k.people, any: !c.onlyMine && !isId(b.user_id) });
       const x = await make(q, at(c), cal, k, { start, contact, who: c.onlyMine ? c.me.id : isId(b.user_id) ? b.user_id : null, source: 'By hand', note: maybe(b.note, 'note', 2000), by: c.me.id, tell: !!b.tell }); await audit(q, r, c.me, 'Booked a service', contact.name, at(c)); return { id: x.id };
     });
   });
