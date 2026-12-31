@@ -116,8 +116,8 @@ export async function makeOrder(q: Q, at: At, o: { items: Item[]; currency: stri
   return { order: r, s };
 }
 /** Opens the payment page for an order. An order that costs nothing is ready at once. */
-export async function payOrder(at: At, h: Home, r: any, s: Awaited<ReturnType<typeof quote>>, o: { provider?: string; email?: string | null; lang?: string; cancel: string; autoTax?: boolean }) {
-  const back = `${h.base}/order/${r.code}`, sub = (r.items as Item[]).find(isSub), name = (r.items as Item[]).map(i => i.qty > 1 ? `${i.qty} × ${i.name}` : i.name).join(', ').slice(0, 200) || r.number;
+export async function payOrder(at: At, h: Home, r: any, s: Awaited<ReturnType<typeof quote>>, o: { provider?: string; email?: string | null; lang?: string; cancel: string; autoTax?: boolean; /** Where to go after paying, instead of the page of the order. */ back?: string }) {
+  const back = o.back || `${h.base}/order/${r.code}`, sub = (r.items as Item[]).find(isSub), name = (r.items as Item[]).map(i => i.qty > 1 ? `${i.qty} × ${i.name}` : i.name).join(', ').slice(0, 200) || r.number;
   if (!sub && s.due <= 0) { await tx(acc(at), q => orderPaid(q, at, r.id, null)); await receipt(at, r.id).catch(() => {}); return back }
   const k = s.coupon; return await start(at, { what: 'order', ref: r.id, provider: o.provider, amount: s.due, tip: r.tip, currency: r.currency, name: `${h.name}: ${name}`, email: o.email, lang: o.lang, base: h.base, back, cancel: o.cancel, autoTax: o.autoTax && !s.taxRows.length,
     ...(sub ? { sub: { lines: [...(r.items as Item[]).map(i => ({ name: i.name, amount: i.price, qty: i.qty, every: i.every, unit: i.unit || undefined, taxes: i.taxed ? s.taxRows : [] })), ...(r.tip ? [{ name: t(o.lang || 'en', 'Tip'), amount: r.tip, qty: 1 }] : [])], trial: sub.trial, off: k ? { ...(k.percent ? { percent: k.percent } : { amount: k.off }), always: k.always } : undefined } } : {}) });
