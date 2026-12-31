@@ -46,7 +46,7 @@ export default async function (app: FastifyInstance) {
   app.put('/api/agency/security', async r => {
     const c = await agency(r), b = r.body as any; if (c.role !== 'owner') fail(403, 'Only an owner can do this');
     const ips = [...new Set(String(b?.ips || '').split(/[\s,;]+/).filter(Boolean))]; if (ips.length > 50) fail(400, 'This list is too long', 'ips'); for (const x of ips) { const [a, m, z] = x.split('/'), v = isIP(a!); if (!v || z !== undefined || (m !== undefined && !(/^\d{1,3}$/.test(m) && Number(m) > 0 && Number(m) <= (v === 4 ? 32 : 128)))) fail(400, `This is not an IP address: ${x}`.slice(0, 120), 'ips') }
-    if (b?.two && !(await tx({ scope: 'auth' }, q => two(q, c.me.id)))?.totp_on) fail(409, 'Turn on two-step login for yourself first, under My login', 'two');
+    if (b?.two && !(await tx({ scope: 'auth' }, q => two(q, c.me.id)))?.totp_on) fail(409, 'Turn on two-step login for yourself first, under My profile', 'two');
     await tx(c.scope, async q => {
       if (ips.length && !(await q.one('select exists (select 1 from unnest($2::text[]) x where $1::inet <<= x::inet) as ok', [r.ip, ips]).catch(() => fail(400, 'One of these is not an IP address', 'ips')))!.ok) fail(409, `Your own address ${r.ip} is not on the list. You would lock yourself out.`, 'ips');
       await saveOpt(q, c.agency.id, 'security', { two: !!b?.two, ips }); await audit(q, r, c.me, 'Changed the login rules', b?.two ? 'Two-step login for everyone' : ips.length ? 'Only from chosen addresses' : 'No extra rules', { agency: c.agency.id });

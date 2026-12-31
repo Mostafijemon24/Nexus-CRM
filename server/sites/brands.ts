@@ -8,6 +8,7 @@ import { good } from '../out.ts';
 import { maker } from '../routes/designs.ts';
 import { ask, ready } from '../ai/client.ts';
 import { putMedia } from './media.ts';
+import { NOT, rights } from '../profile/base.ts';
 
 const FONTS = ['Modern', 'Friendly', 'Classic', 'Clear', 'Hanken Grotesk'], hex = (v: unknown, d = '') => /^#[0-9a-f]{6}$/i.test(String(v)) ? String(v).toLowerCase() : d, pic = (v: unknown) => /^\/a\/[0-9a-f-]{36}$/.test(String(v)) ? String(v) : '';
 export const PICTURES = 'openai_images', SIZES = ['1080x1080', '1080x1350', '1080x1920', '1200x628', '1920x1080', '1280x720'];
@@ -17,8 +18,9 @@ export const voiceOf = async (q: Q) => { const v = (await q.one('select data fro
 export async function brands(app: FastifyInstance) {
   crud(app, { path: 'web/brands', table: 'brands', what: 'a brand board', order: 'x.is_default desc, lower(x.name)', search: ['x.name'], max: 50,
     read: async (b, q, c, old) => {
+      if (!c.top && !(await rights(q, c.agency.id)).brand) fail(403, NOT);
       await q.all('select pg_advisory_xact_lock(hashtext($1))', ['brands:' + c.account.id]); const d = b.data || {}, v = d.voice || {}, first = !await q.one('select 1 from brands where is_default and id is distinct from $1', [old?.id || null]), def = first || !!b.is_default; if (def) await q.all('update brands set is_default = false where is_default and id is distinct from $1', [old?.id || null]);
-      return { name: text(b.name, 'a name', 80, 1, 'name'), is_default: def, updated_at: new Date(), data: j({ c: hex(d.c, '#2f5bff'), ink: hex(d.ink, '#161a2b'), paper: hex(d.paper, '#ffffff'), bg: hex(d.bg, '#f1f3f9'), more: (Array.isArray(d.more) ? d.more : []).map((x: unknown) => hex(x)).filter(Boolean).slice(0, 8), ff: FONTS.includes(d.ff) ? d.ff : 'Hanken Grotesk', hf: FONTS.includes(d.hf) ? d.hf : 'Hanken Grotesk', r: Math.min(40, Math.max(0, Math.round(Number(d.r)) || 0)), logo: pic(d.logo), mark: pic(d.mark), voice: { tone: maybe(v.tone, 'tone', 300) || '', say: maybe(v.say, 'say', 500) || '', avoid: maybe(v.avoid, 'avoid', 500) || '' } }) };
+      return { name: text(b.name, 'a name', 80, 1, 'name'), is_default: def, updated_at: new Date(), data: j({ c: hex(d.c, '#2f5bff'), ink: hex(d.ink, '#161a2b'), paper: hex(d.paper, '#ffffff'), bg: hex(d.bg, '#f1f3f9'), more: (Array.isArray(d.more) ? d.more : []).map((x: unknown) => hex(x)).filter(Boolean).slice(0, 8), ff: FONTS.includes(d.ff) ? d.ff : 'Hanken Grotesk', hf: FONTS.includes(d.hf) ? d.hf : 'Hanken Grotesk', r: Math.min(40, Math.max(0, Math.round(Number(d.r)) || 0)), logo: pic(d.logo), mark: pic(d.mark), dark: pic(d.dark === undefined ? old?.data?.dark : d.dark), voice: { tone: maybe(v.tone, 'tone', 300) || '', say: maybe(v.say, 'say', 500) || '', avoid: maybe(v.avoid, 'avoid', 500) || '' } }) };
     }, gone: async (q, _c, x) => { if (x.is_default) await q.all('update brands set is_default = true where id = (select id from brands where id <> $1 order by created_at limit 1)', [x.id]) } });
 
   /* Own templates. Whoever opens the gallery gets them with the ones of the program. */

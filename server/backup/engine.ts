@@ -1,4 +1,5 @@
 // Makes, sends, tests, restores and clears out copies on three levels. Used by the worker, and by the server before a deletion.
+import { profileBack, profileRows } from '../profile/copy.ts';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { mkdirSync, existsSync } from 'node:fs';
@@ -85,6 +86,7 @@ async function* agencyRows(q: Q, counts: Record<string, number>) {
   yield JSON.stringify({ t: 'agency', r: await q.one('select name, slug, custom_domain, brand from agencies where id = app_agency()') }) + '\n';
   const p = await q.all('select u.email, u.name, m.role, m.account_id, m.only_assigned from memberships m join users u on u.id = m.user_id'), a = await q.all('select id, name, status, timezone, profile from accounts'); counts.people = p.length; counts.accounts = a.length;
   for (const r of p) yield JSON.stringify({ t: 'person', r }) + '\n'; for (const r of a) yield JSON.stringify({ t: 'sub-account', r }) + '\n';
+  yield* profileRows(q);
 }
 const columns = async (q: Q) => { const o: Record<string, string[]> = {}; for (const r of await q.all(`select table_name t, column_name c from information_schema.columns where table_schema = 'public' and table_name = any($1) and is_generated = 'NEVER' order by ordinal_position`, [TABLES])) (o[r.t] ||= []).push(r.c); return o };
 
@@ -157,7 +159,7 @@ async function testDump(plain: string, dir: string) { const f = join(dir, 'db.du
 /** Brand and name only. People are never given access again by a restore: that stays a decision somebody makes. */
 async function restoreAgency(b: Row, plain: string, who: string) {
   let a: any; for await (const l of lines(plain)) { const x = JSON.parse(l); if (x.t === 'agency') { a = x.r; break } } if (!a) throw new Error('This copy has no agency settings');
-  await tx({ scope: 'agency', agency: b.agency_id! }, async q => { await q.all('update agencies set name = $2, brand = $3 where id = $1', [b.agency_id, a.name, a.brand]); await audit(q, null, { name: who }, 'Restored a backup', b.created_at.toISOString().slice(0, 16), { agency: b.agency_id! }) }); return { agency: 1 };
+  await tx({ scope: 'agency', agency: b.agency_id! }, async q => { await q.all('update agencies set name = $2, brand = $3 where id = $1', [b.agency_id, a.name, a.brand]); for await (const l of lines(plain)) if (l.startsWith('{"t":"pf-')) await profileBack(q, b.agency_id!, JSON.parse(l)); await audit(q, null, { name: who }, 'Restored a backup', b.created_at.toISOString().slice(0, 16), { agency: b.agency_id! }) }); return { agency: 1 };
 }
 /** A copy of a set-up without any people: what a new client starts with. */
 export const SETUP: Record<string, string[]> = { 'Fields': ['custom_fields'], 'Pipelines': ['pipelines', 'stages'], 'Calendars': ['calendars'], 'Pages and forms': ['assets', 'designs', 'forms'], 'Automations': ['workflows', 'mail_rules', 'keywords', 'targets', 'snippets'], 'AI agents': ['ai_agents', 'ai_sources', 'ai_chunks'], 'Products and documents': ['products', 'taxes', 'coupons', 'pay_links', 'documents'], 'WhatsApp templates and forms': ['wa_templates', 'wa_flows'] };
@@ -181,7 +183,7 @@ async function restoreAccount(b: Row, plain: string, saved: Record<string, strin
   const named = new Set<string>(); if (fresh) for await (const l of lines(plain)) { const x = JSON.parse(l); if (NAMED.has(x.t)) named.add(x.r.id) }
   await tx(scope, async q => {
     await q.all(`select set_config('app.quiet', 'on', true)`); // what comes back from a copy is not news: no automation starts because of it
-    if (mode === 'copy') { await q.all(`select set_config('app.scope', 'agency', true)`); await q.all('insert into accounts (id, agency_id, name, timezone, profile) values ($1, $2, $3, $4, $5)', [target, b.agency_id, gone ? first.r.name : `${first.r.name} (copy ${b.created_at.toISOString().slice(0, 10)})`.slice(0, 80), first.r.timezone, first.r.profile]); await q.all(`select set_config('app.scope', 'account', true)`) }
+    if (mode === 'copy') { await q.all(`select set_config('app.scope', 'agency', true)`); await q.all('insert into accounts (id, agency_id, name, timezone, profile) values ($1, $2, $3, $4, $5)', [target, b.agency_id, gone ? first.r.name : `${first.r.name} (copy ${b.created_at.toISOString().slice(0, 10)})`.slice(0, 80), first.r.timezone, JSON.parse(JSON.stringify(first.r.profile || {}).replace(/\/a\/([0-9a-f-]{36})/g, (_, i) => '/a/' + remap(i)))]); await q.all(`select set_config('app.scope', 'account', true)`) }
     else await q.all('select 1 from accounts where id = $1 for update', [target]);
     if (mode === 'replace') {
       // Only what is not in the copy is removed. The rest is written over in place, so other parts keep their links to it.

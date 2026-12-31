@@ -10,6 +10,7 @@ import { homeOf, mergeHtml, outLink, prefsLink, track } from './fill.ts';
 import { t } from './words.ts';
 import { gate, setOf } from './report/settings.ts';
 import { readyNet, refused, sendNet } from './meta/out.ts';
+import { signOf } from './profile/person.ts';
 
 export type At = { agency: string; account: string };
 export type Channel = { id: string; agency_id: string; account_id: string; kind: 'twilio' | 'email' | 'whatsapp' | 'meta'; app: string | null; config: any; secret_enc: string; hook: string; state: any; error: string | null; checked_at: Date | null; created_at: Date };
@@ -73,7 +74,7 @@ export const canCall = async (q: Q, account: string, c: { config: any }) => c.co
 export const noCall = async (q: Q, account: string, c: { config: any }) => await stopped(q, account) || (!await canCall(q, account, c) ? EMPTY : (await q.one(`select rp_over($1, 'calls') as x`, [account]))!.x ? 'The limit for call minutes of this month is reached' : null);
 async function sendOne(m: any) {
   const at = { agency: m.agency_id, account: m.account_id }, acc = { scope: 'account', ...at } as const, sms = m.channel === 'SMS', net = NETWORK[m.channel];
-  const x = await tx(acc, async q => ({ no: await refuse(q, m), g: await gate(q, m), open: net === 'whatsapp' ? (await q.one('select mt_open($1) as ok', [at.account]))!.ok : !sms || (await q.one('select wallet_open($1) as ok', [at.account]))!.ok, c: await channel(q, sms ? 'twilio' : net || 'email'), k: await q.one('select no_sms, no_email, no_wa, no_dm, deleted_at from contacts where id = $1', [m.contact_id]), files: await q.all('select id, name, type, data from files where message_id = $1 order by created_at, id', [m.id]), home: m.bulk ? await homeOf(q, at) : null, html: m.mail_id ? (await q.one('select html from mail_bodies where id = $1', [m.mail_id]))?.html as string : null }));
+  const x = await tx(acc, async q => ({ no: await refuse(q, m), g: await gate(q, m), open: net === 'whatsapp' ? (await q.one('select mt_open($1) as ok', [at.account]))!.ok : !sms || (await q.one('select wallet_open($1) as ok', [at.account]))!.ok, c: await channel(q, sms ? 'twilio' : net || 'email'), k: await q.one('select no_sms, no_email, no_wa, no_dm, deleted_at from contacts where id = $1', [m.contact_id]), files: await q.all('select id, name, type, data from files where message_id = $1 order by created_at, id', [m.id]), home: m.bulk ? await homeOf(q, at) : null, html: m.mail_id ? (await q.one('select html from mail_bodies where id = $1', [m.mail_id]))?.html as string : null, sign: m.channel === 'Email' && m.user_id && !m.bulk && !m.auto && !m.mail_id ? await signOf(q, m.user_id, await homeOf(q, at)) : null }));
   if (x.g.wait) return void await tx(acc, q => q.all(`update messages set status = 'Waiting', send_at = $2, tries = tries - 1 where id = $1 and status = 'Sending'`, [m.id, x.g.wait])); if (x.g.more) m.body = (m.body || '') + x.g.more;
   let out: { provider: string; segments?: number } | null = null, error: string | null = null, code: string | null = null, again = false;
   try {
@@ -84,7 +85,7 @@ async function sendOne(m: any) {
     if (x.g.stop) throw new Stop(x.g.stop);
     if (net) out = await sendNet(at, m, await tx(acc, q => readyNet(q, at, m)), x.files as any);
     else if (sms) { const l: Login = { sid: x.c.config.sid, token: secret(x.c).token }, r = await api(l, 'POST', '/Messages.json', { To: m.theirs, From: m.ours, StatusCallback: hookUrl(x.c.hook, 'status', { m: m.id }), ...(m.body ? { Body: m.body } : {}), ...(x.files.length ? { MediaUrl: x.files.map(f => fileLink(at, f.id)) } : {}) }); out = { provider: r.sid, segments: Number(r.num_segments) || 1 } }
-    else out = { provider: await sendMail({ ...x.c.config, password: secret(x.c).password } as MailLogin, { id: m.id, to: m.theirs, subject: m.subject || '', text: m.body, reply: m.reply_to, files: x.files, ...(x.home ? designed(m, x.home, x.html) : {}) }) };
+    else out = { provider: await sendMail({ ...x.c.config, password: secret(x.c).password } as MailLogin, { id: m.id, to: m.theirs, subject: m.subject || '', text: m.body, reply: m.reply_to, files: x.files, sign: x.sign, ...(x.home ? designed(m, x.home, x.html) : {}) }) };
   } catch (e: any) {
     error = e.unsure ? UNSURE : String(e.message || 'Unknown problem').slice(0, 300); again = !!e.again && m.tries <= WAIT.length; if ((e instanceof TwilioError || net) && e.code) code = String(e.code);
     if (!(e instanceof Stop) && !(e instanceof TwilioError) && !e.known) console.error('message not sent:', e.message);

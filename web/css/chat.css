@@ -13,3 +13,4 @@ label{display:block;font-size:14px;font-weight:600;margin:0 0 10px}label input{m
 .go{flex:none;min-width:46px;height:46px;border:0;border-radius:12px;background:var(--c);color:var(--k);cursor:pointer;display:grid;place-items:center;padding:0}.go:disabled{opacity:.5;cursor:default}[dir=rtl] .go svg{transform:scaleX(-1)}
 .hint{margin:8px 2px 0;font-size:12.5px;line-height:1.4;color:#5a6178}.err{margin:0 0 8px;color:#b4232a;font-size:14px}:focus-visible{outline:3px solid #7f9bff;outline-offset:2px}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.top .lg{width:40px;height:40px;border-radius:10px;object-fit:contain;background:#fff;flex:none}.m small img{width:22px;height:22px;border-radius:50%;object-fit:cover;vertical-align:-6px;margin-inline-end:6px}
