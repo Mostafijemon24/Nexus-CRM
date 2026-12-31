@@ -80,7 +80,7 @@ alter table mz_wallets enable row level security;
 create policy own on mz_wallets using (case app_scope() when 'account' then agency_id = app_agency() and account_id = app_account() when 'agency' then agency_id = app_agency() when 'system' then true else false end);
 create policy see on mz_wallets for select using (app_scope() = 'account' and agency_id = app_agency() and account_id is null);
 grant select, insert, update, delete on mz_wallets to nexus_app;
-create table mz_wallet_look (account_id uuid primary key, agency_id uuid not null, doc jsonb not null default '{}', foreign key (account_id, agency_id) references accounts (id, agency_id) on delete cascade);
+create table mz_wallet_look (id uuid primary key default gen_random_uuid(), account_id uuid not null unique, agency_id uuid not null, doc jsonb not null default '{}', foreign key (account_id, agency_id) references accounts (id, agency_id) on delete cascade);
 create table mz_passes (
   id uuid primary key default gen_random_uuid(), agency_id uuid not null, account_id uuid not null, what text not null check (what in ('loyalty', 'ticket', 'gift')), ref uuid not null, place text not null check (place in ('Apple', 'Google')), token text not null default encode(gen_random_bytes(24), 'hex'), mark text not null default '', changed_at timestamptz not null default now(), looked_at timestamptz not null default now(), tries int not null default 0, error text, created_at timestamptz not null default now(),
   unique (account_id, what, ref, place), unique (id, account_id), foreign key (account_id, agency_id) references accounts (id, agency_id) on delete cascade);
@@ -90,6 +90,14 @@ create table mz_pass_phones (
   foreign key (account_id, agency_id) references accounts (id, agency_id) on delete cascade, foreign key (pass_id, account_id) references mz_passes (id, account_id) on delete cascade);
 create index on mz_pass_phones (device);
 select tenant('mz_wallet_look'), tenant('mz_passes', true, true), tenant('mz_pass_phones', true, true);
+/* What changed is looked at next, everything else once a day. */
+create function mz_pass_news() returns trigger language plpgsql as $$ begin
+  if tg_table_name = 'sh_events' then update mz_passes set looked_at = 'epoch' where what = 'ticket' and ref in (select id from sh_tickets where event_id = new.id);
+  else update mz_passes set looked_at = 'epoch' where ref = new.id and what = case tg_table_name when 'loyalty_cards' then 'loyalty' when 'gift_cards' then 'gift' else 'ticket' end; end if; return null; end $$;
+create trigger mz_pass after update of balance, tier, is_on on loyalty_cards for each row execute function mz_pass_news();
+create trigger mz_pass after update of balance, is_on, ends_on on gift_cards for each row execute function mz_pass_news();
+create trigger mz_pass after update of state, name on sh_tickets for each row execute function mz_pass_news();
+create trigger mz_pass after update of name, starts_at, ends_at, place, address, state on sh_events for each row execute function mz_pass_news();
 
 /* Drawings that move (Lottie), kept as the checked text of the file. */
 create table mz_lottie (
