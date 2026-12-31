@@ -33,6 +33,10 @@ export type Service = {
   check?: (use: Use) => Promise<{ label?: string; config?: object } | void>;
   /** Needs an approval from the other company before anybody except its owner can use it: said openly on the screen. */
   approval?: string;
+  /** Not in the list of services: it has a screen of its own. */
+  hidden?: boolean;
+  /** Keeps the login itself instead of a row in connections. */
+  done?: (at: At, login: { access: string; refresh?: string; until: number }, by: string, state: any) => Promise<{ label?: string }>;
 };
 export const SERVICES: Record<string, Service> = {};
 export const service = (kind: string, s: Service) => { if (SERVICES[kind]) throw new Error('Two services are called ' + kind); SERVICES[kind] = s };
@@ -45,7 +49,7 @@ const scope = (at: At): Scope => at.account ? { scope: 'account', agency: at.age
 export const back = () => urlFor(baseHost) + '/oauth/back';
 
 /** The address where people sign in. */
-export const signIn = (provider: string, client: string, scope: string, state: string) => { const p = PROVIDERS[provider]!; return `${p.auth}?` + new URLSearchParams({ [p.idName || 'client_id']: client, redirect_uri: back(), response_type: 'code', scope: p.commas ? scope.replaceAll(' ', ',') : scope, ...p.more, state, ...(p.proof ? { code_challenge_method: 'S256', code_challenge: createHash('sha256').update(proofOf(state)).digest('base64url') } : {}) }) };
+export const signIn = (provider: string, client: string, scope: string, state: string, more: Record<string, string> = {}) => { const p = PROVIDERS[provider]!; return `${p.auth}?` + new URLSearchParams({ [p.idName || 'client_id']: client, redirect_uri: back(), response_type: 'code', ...(scope ? { scope: p.commas ? scope.replaceAll(' ', ',') : scope } : {}), ...more, ...p.more, state, ...(p.proof ? { code_challenge_method: 'S256', code_challenge: createHash('sha256').update(proofOf(state)).digest('base64url') } : {}) }) };
 /** The keys of the program at a provider: the agency's own, else those of the platform, else those of the server. */
 export async function appKeys(q: Q, provider: string): Promise<{ id: string; secret: string; extra: any } | null> {
   const k = await q.one('select * from app_keys where provider = $1 order by agency_id is null limit 1', [provider]); if (k) return { id: k.client_id, secret: open(k.secret_enc, 'app:' + k.id), extra: k.extra };

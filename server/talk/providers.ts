@@ -29,16 +29,16 @@ export async function spend(at: At, p: Prov, n: number) {
 
 export type Line = { who: 'us' | 'them'; x: string; s: number };
 /** Turns the sound of a call into lines. Twilio records both people on their own channel: the first is the one who started this leg. */
-export async function transcribe(at: At, p: Prov, sound: Buffer, o: { seconds: number; first: 'us' | 'them'; /** Both people are on one channel. */ mono?: boolean }): Promise<Line[]> {
+export async function transcribe(at: At, p: Prov, sound: Buffer, o: { seconds: number; first: 'us' | 'them'; /** Both people are on one channel. */ mono?: boolean; /** mp3 when it is not said. */ type?: string }): Promise<Line[]> {
   const other = o.first === 'us' ? 'them' as const : 'us' as const, held = await spend(at, p, Math.max(1, Math.ceil(o.seconds / 60)));
   try {
     if (p.kind === 'deepgram') {
-      const r = good(await out('https://api.deepgram.com/v1/listen?model=nova-3&smart_format=true&utterances=true&detect_language=true' + (o.mono ? '&diarize=true' : '&multichannel=true'), { headers: { authorization: 'Token ' + p.use.secret.key, 'content-type': 'audio/mpeg' }, body: sound, ms: 180_000 }), 'Deepgram could not read this recording');
+      const r = good(await out('https://api.deepgram.com/v1/listen?model=nova-3&smart_format=true&utterances=true&detect_language=true' + (o.mono ? '&diarize=true' : '&multichannel=true'), { headers: { authorization: 'Token ' + p.use.secret.key, 'content-type': o.type || 'audio/mpeg' }, body: sound, ms: 180_000 }), 'Deepgram could not read this recording');
       return (r.results?.utterances || []).map((u: any) => ({ who: o.mono ? Number(u.speaker) === 0 ? 'them' as const : 'us' as const : Number(u.channel) === 0 ? o.first : other, x: String(u.transcript || '').trim(), s: Math.round(Number(u.start) || 0) })).filter((l: Line) => l.x).sort((a: Line, b: Line) => a.s - b.s);
     }
     if (sound.length > 25e6) throw new OutError('This recording is too long for OpenAI. Use Deepgram for long calls.');
     const have = await models(p, 'openai'), model = ['gpt-4o-transcribe-diarize', 'gpt-4o-transcribe', 'gpt-4o-mini-transcribe', 'whisper-1'].find(m => have.includes(m)) || have.find(m => /transcri/.test(m)); if (!model) throw new OutError('This OpenAI account has no model for speech');
-    const f = new FormData(), split = /diarize/.test(model); f.append('model', model); f.append('file', new Blob([new Uint8Array(sound)], { type: 'audio/mpeg' }), 'call.mp3'); f.append('response_format', split ? 'diarized_json' : model === 'whisper-1' ? 'verbose_json' : 'json'); if (split) f.append('chunking_strategy', 'auto');
+    const f = new FormData(), split = /diarize/.test(model); f.append('model', model); f.append('file', new Blob([new Uint8Array(sound)], { type: o.type || 'audio/mpeg' }), 'call.' + (o.type ? o.type.split('/')[1]!.replace('mp4', 'm4a') : 'mp3')); f.append('response_format', split ? 'diarized_json' : model === 'whisper-1' ? 'verbose_json' : 'json'); if (split) f.append('chunking_strategy', 'auto');
     const r = good(await out('https://api.openai.com/v1/audio/transcriptions', { headers: { authorization: 'Bearer ' + p.use.secret.key }, body: f, ms: 240_000 }), 'OpenAI could not read this recording'), one = r.segments?.[0]?.speaker;
     // Without channels nobody knows who speaks. The one who speaks first is taken as the person who was called or who answered.
     return r.segments?.length ? r.segments.map((x: any) => ({ who: one === undefined || x.speaker === one ? other : o.first, x: String(x.text || '').trim(), s: Math.round(Number(x.start) || 0) })).filter((l: Line) => l.x) : String(r.text || '').trim() ? [{ who: other, x: String(r.text).trim(), s: 0 }] : [];

@@ -30,7 +30,7 @@ async function by(r: FastifyRequest, table: 'invoices' | 'signers' | 'orders' | 
   const x = await tx({ scope: 'agency', agency: s.agency.id }, q => q.one(`select id, account_id from ${table} where ${table === 'pay_links' ? 'slug' : 'code'} = $1 and ($2::uuid is null or account_id = $2)`, [k, s.kind === 'pages' ? s.account : null])); if (!x) return fail(404, 'Not found'); const at = { agency: s.agency.id, account: x.account_id as string }; await active(at); return { id: x.id as string, at, scope: acc(at) as Scope, key: k };
 }
 const show = async (p: FastifyReply, f: () => Promise<string | null>) => { try { const s = await f(); return s ? html(p.header('cache-control', 'no-store'), s) : missing(p) } catch (e) { if (e instanceof Fail && e.status === 404) return missing(p); throw e } };
-const langIn = (r: FastifyRequest) => { for (const l of String(r.headers['accept-language'] || '').toLowerCase().split(',')) { const k = l.trim().slice(0, 2); if (LANGS.includes(k)) return k } return 'en' };
+export const langIn = (r: FastifyRequest) => { for (const l of String(r.headers['accept-language'] || '').toLowerCase().split(',')) { const k = l.trim().slice(0, 2); if (LANGS.includes(k)) return k } return 'en' };
 const test = (l: Desk[]) => l.length > 0 && l.every(d => !d.config.live);
 /** "15%" of the amount, or an amount that somebody typed. */
 const tipOf = (v: unknown, of: number, c: string) => { const s = String(v || ''), m = /^(\d{1,2})%$/.exec(s); return m ? Math.round(of * Number(m[1]) / 100) : draw.mread(s, c) || 0 };

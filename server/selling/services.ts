@@ -8,12 +8,14 @@ import { esc } from '../draw.ts';
 import { homeOf, type At } from '../fill.ts';
 import { account, agencyHost, audit, email, Fail, fail, id, isId, limit, maybe, site, text } from '../http.ts';
 import { urlFor } from '../config.ts';
+import { AGREE, agreed } from '../meta/touch.ts';
 import { notify } from '../notify.ts';
 import { desks, waysFor } from '../pay/desk.ts';
 import { makeOrder, payOrder, quote, show } from '../pay/money.ts';
 import { draw } from '../draw.ts';
 import { contactOf, date, PEOPLE } from '../routes/deals.ts';
-import { langOf } from '../words.ts';
+import { channel } from '../talk.ts';
+import { langOf, t } from '../words.ts';
 import { day as dayText, frameOf, hidden, input, open, page, sums, wordsIn } from './page.ts';
 import { local, roomClash, TAKEN } from './rooms.ts';
 
@@ -87,7 +89,7 @@ export async function services(app: FastifyInstance) {
       const start = z.t ? new Date(String(z.t)) : null;
       if (start && !isNaN(+start)) {
         const Q0 = await quote(q, { items: itemsOf(k).map(i => ({ name: i.name, qty: 1, price: i.price, taxed: true })), currency: k.currency }), ways = waysFor(await desks(q), k.currency), pays = k.pay && k.total > 0 && ways.length > 0;
-        return L.draw(w('Your details'), `<h1>${esc(w('Your details'))}</h1><p class="t"><b>${esc(new Intl.DateTimeFormat(L.locale, { dateStyle: 'full', timeStyle: 'short', timeZone: T }).format(start))}</b></p>${what}${k.total ? sums(L, k.currency, Q0) : ''}<form data-api="/api/public/meet/${c.slug}" class="pay" novalidate>${hidden({ s: at0.s.join(','), a: at0.a.join(','), who, start: start.toISOString() })}${input(w('Name'), 'name', { need: true, auto: 'name' })}${input(w('Email'), 'email', { type: 'email', need: true, auto: 'email' })}${input(w('Phone'), 'phone', { type: 'tel', auto: 'tel', need: c.phone_needed })}${input(w('Anything we should know?'), 'note', { area: true })}<input type="text" name="website" class="hp" tabindex="-1" autocomplete="off" aria-hidden="true">${pays ? L.ways(ways) : ''}<p class="bad" role="alert" hidden></p><button class="go">${esc(w(pays ? 'Pay and book' : 'Book now'))}</button></form><p><a href="${esc(keep({ day: dayIn(start, T) }))}">${esc(w('Choose another time'))}</a></p>`);
+        return L.draw(w('Your details'), `<h1>${esc(w('Your details'))}</h1><p class="t"><b>${esc(new Intl.DateTimeFormat(L.locale, { dateStyle: 'full', timeStyle: 'short', timeZone: T }).format(start))}</b></p>${what}${k.total ? sums(L, k.currency, Q0) : ''}<form data-api="/api/public/meet/${c.slug}" class="pay" novalidate>${hidden({ s: at0.s.join(','), a: at0.a.join(','), who, start: start.toISOString() })}${input(w('Name'), 'name', { need: true, auto: 'name' })}${input(w('Email'), 'email', { type: 'email', need: true, auto: 'email' })}${input(w('Phone'), 'phone', { type: 'tel', auto: 'tel', need: c.phone_needed })}${(c as any).wa_ask && await channel(q, 'whatsapp') ? `<label style="display:flex;gap:10px;align-items:start;margin:0 0 16px"><input type="checkbox" name="wa_ok" value="1" style="width:22px;height:22px;min-height:0;flex:none;margin:2px 0 0;accent-color:#2f5bff"><span>${esc(w(AGREE))}</span></label>` : ''}${input(w('Anything we should know?'), 'note', { area: true })}<input type="text" name="website" class="hp" tabindex="-1" autocomplete="off" aria-hidden="true">${pays ? L.ways(ways) : ''}<p class="bad" role="alert" hidden></p><button class="go">${esc(w(pays ? 'Pay and book' : 'Book now'))}</button></form><p><a href="${esc(keep({ day: dayIn(start, T) }))}">${esc(w('Choose another time'))}</a></p>`);
       }
       const today = dayIn(new Date(), T), first = date(z.day, 'day') && z.day > today ? z.day as string : today, add = (d: string, n: number) => new Date(+new Date(d) + n * 86400_000).toISOString().slice(0, 10); let from = first, l = await free(q, c, T, k, from, add(from, 6), who || null, true); if (!l.length && !z.day) { const far = await free(q, c, T, k, from, add(from, 60), who || null, true); if (far[0]) { from = dayIn(far[0], T); l = far.filter(x => dayIn(x, T) <= add(from, 6)) } }
       const days = new Map<string, Date[]>(); for (const x of l) { const d = dayIn(x, T); days.set(d, [...days.get(d) || [], x]) }
@@ -100,6 +102,7 @@ export async function services(app: FastifyInstance) {
       const L = await frameOf(q, o.at), c = (await calendar(q, o.id))!, k = await cartOf(q, z.s, z.a), name = text(b?.name, 'your name', 120, 1, 'name'), mail = email(b.email), phone = maybe(b.phone, 'phone', 40), d = new Date(String(b.start)), T = L.h.timezone; if (c.phone_needed && (phone || '').replace(/\D/g, '').length < 6) fail(400, 'Enter your phone number', 'phone'); if (isNaN(+d)) fail(400, 'Choose a time', 'start');
       const who = k.people.includes(z.who) ? z.who : null, day = dayIn(d, T); if (!(await free(q, c, T, k, day, day, who, true)).some(t => +t === +d)) fail(409, 'This time was just taken. Choose another one.', 'start');
       let p = await q.one('select id, name, phone from contacts where lower(email) = $1 and deleted_at is null order by created_at limit 1', [mail]); const typed = p ? [name !== p.name && name, phone && phone !== p.phone && phone].filter(Boolean).join(', ') : ''; p ||= await q.one('insert into contacts (agency_id, account_id, name, email, phone, source) values ($1, $2, $3, $4, $5, $6) returning id, name', [o.at.agency, o.at.account, name, mail, phone, 'Booking page']);
+      if ((b.wa_ok === true || b.wa_ok === '1') && phone && (c as any).wa_ask) await agreed(q, o.at, p!.id, phone, t(L.lang, AGREE), b.page || `/book/${c.slug}`, r.ip);
       const hold = k.pay && k.total > 0 && waysFor(await desks(q), k.currency).length > 0, a = await make(q, o.at, c, k, { start: d, contact: p as any, who, source: 'Booking page', guest: [typed, maybe(b.note, 'note', 2000)].filter(Boolean).join('\n') || null, lang: langOf(b.lang, L.lang), tell: true, hold }), link = `${L.h.base}/booking/${bookingToken(o.at, a.id)}`; if (!hold) return { url: link };
       const m = await makeOrder(q, o.at, { items: itemsOf(k).map(i => ({ name: i.name, qty: 1, price: i.price, taxed: true })), currency: k.currency, contact: p!.id, source: 'Booking page' }); await q.all('update service_bookings set order_id = $2 where appointment_id = $1', [a.id, m.order.id]); return { L, m, mail, c };
     });

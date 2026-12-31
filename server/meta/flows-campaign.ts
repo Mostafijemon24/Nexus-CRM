@@ -5,6 +5,7 @@ import { homeOf, type At } from '../fill.ts';
 import { fail } from '../http.ts';
 import { channel } from '../talk.ts';
 import { e164 } from '../twilio.ts';
+import { DAYS, waGate } from '../meta-wa/gate.ts';
 import { queueTemplate, varsOf, wordsOf } from './out.ts';
 
 /** How many different people may get a message in 24 hours although they did not write first (Messaging limits, in the words Meta sends them). */
@@ -49,18 +50,23 @@ export async function waFill(q: Q, at: At, c: any): Promise<number> {
   if (r.ok.length) { await put(r.ok.map(id => ({ id })), 'Waiting', 0); await put(r.out.map(({ id, why }) => ({ id, why })), 'Skipped', r.ok.length) } return r.ok.length;
 }
 const STATE: Record<string, string> = { DRAFT: 'WhatsApp has not approved this template yet', PENDING: 'WhatsApp has not approved this template yet', REJECTED: 'WhatsApp has refused this template', PAUSED: 'WhatsApp has paused this template because of low quality', DISABLED: 'WhatsApp has turned this template off because of low quality' };
-const LOW = 'The quality of this WhatsApp number is low because people blocked or reported its messages. Campaigns rest so that it does not get worse.';
+/** The gate of the queue decides about low quality. It is asked before, so that a held back campaign does not pile up messages that would all go out in one moment later. */
+const LOW = { wait: `The quality of this WhatsApp number is low, so campaigns are held back. It goes on by itself when the quality is better, for up to ${DAYS} days.`, stop: `The quality of this WhatsApp number has been low for more than ${DAYS} days, so the campaign was paused. Look at the quality of the number before you go on.` };
+export type Held = keyof typeof LOW | null;
 /** The number that sends, and whether the protection of its quality stops campaigns now. */
-async function sender(q: Q, c: any) { const ch = await channel(q, 'whatsapp'), n = ch && await q.one('select ext_id, quality from wa_numbers order by ext_id is not distinct from $1 desc, is_main desc, created_at limit 1', [c.wa_number || null]); return { ch, n, low: !!ch && ch.config.guard === true && String(n?.quality || '').toUpperCase() === 'RED' } }
+async function sender(q: Q, c: any) { const ch = await channel(q, 'whatsapp'), n = ch && await q.one('select ext_id from wa_numbers order by ext_id is not distinct from $1 desc, is_main desc, created_at limit 1', [c.wa_number || null]); const g = n && await waGate(q, { contact_id: NOBODY, ours: n.ext_id, bulk: true }); return { ch, n, low: (g ? g.wait ? 'wait' : 'stop' : null) as Held, again: g?.wait } }
+const NOBODY = '00000000-0000-0000-0000-000000000000';
+/** For the page: whether low quality holds this campaign back, in words. */
+export const waHeld = async (q: Q, c: any) => { const { low } = await sender(q, c); return low && LOW[low] };
 /** Everything that has to be right before it starts. */
 export async function waReady(q: Q, c: any) {
-  const { n, low } = await sender(q, c); if (!n) fail(409, 'Connect WhatsApp first'); if (low) fail(409, LOW); const t = await templates(q, c); if (!t.a) fail(400, 'Choose a template first', 'template_id'); if (c.template_b && !t.b) fail(400, 'Choose the second template', 'template_b');
+  const { n, low } = await sender(q, c); if (!n) fail(409, 'Connect WhatsApp first'); if (low === 'stop') fail(409, LOW.stop); const t = await templates(q, c); if (!t.a) fail(400, 'Choose a template first', 'template_id'); if (c.template_b && !t.b) fail(400, 'Choose the second template', 'template_b');
   for (const [k, x] of [['a', t.a], ['b', t.b]] as const) { if (!x) continue; if (x.status !== 'APPROVED') fail(409, STATE[x.status] || STATE.DRAFT!); if (x.kind === 'AUTHENTICATION') fail(400, 'Templates for codes cannot be used in a campaign', 'template_id'); const v = varsOf(x.parts).find(v => !String(c.vals?.[k]?.[v.key] ?? x.fills?.[v.key] ?? '').trim()); if (v) fail(400, 'Fill in every value of the template', `${k}:${v.key}`); const h = x.parts.find((p: any) => String(p.type).toUpperCase() === 'HEADER'); if (h && ['IMAGE', 'VIDEO', 'DOCUMENT'].includes(String(h.format).toUpperCase()) && !x.asset_id) fail(409, 'Choose the picture of this template first') }
 }
 /** One portion. Called by the campaign worker with the row locked. */
 export async function waPart(q: Q, at: At, c: any, p: { gap: number; n: number }): Promise<number> {
   const stop = (why: string) => q.all(`update campaigns set status = 'Paused', error = $2, note = null where id = $1`, [c.id, why]), rest = (when: Date, note: string) => q.all('update campaigns set next_at = $2, note = $3 where id = $1', [c.id, when, note]);
-  const { ch, n, low } = await sender(q, c); if (!ch || !n) { await stop('WhatsApp is not connected'); return 0 } if (low) { await stop(LOW); return 0 }
+  const { ch, n, low, again } = await sender(q, c); if (!ch || !n) { await stop('WhatsApp is not connected'); return 0 } if (low === 'stop') { await stop(LOW.stop); return 0 } if (low) { await rest(again!, LOW.wait); return 0 }
   const t = await templates(q, c); for (const x of [t.a, c.template_b ? t.b : t.a]) if (x?.status !== 'APPROVED') { await stop(x ? STATE[x.status] || STATE.DRAFT! : 'The template of this campaign is gone'); return 0 }
   const bad = (await q.one(`select count(*)::int n, count(*) filter (where status = 'Failed')::int f from (select status from messages where campaign_id = $1 and status not in ('Waiting', 'Sending') and coalesce(error_code, '') not in ${HELD_SQL} order by at desc limit 20) x`, [c.id]))!; if (bad.n >= 20 && bad.f >= 16 && !c.audience.anyway) { await stop('Most of the last messages were not delivered. Look at them before you go on.'); return 0 }
   const d = await dayOf(q); if (d.left < 1) { await rest(new Date(Math.max(Date.now() + 15 * 60_000, +(d.again || 0))), 'The daily limit of WhatsApp is reached. The campaign goes on by itself.'); return 0 }

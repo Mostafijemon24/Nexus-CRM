@@ -99,7 +99,6 @@ async function job(c: Ctx, data: object, waits: string, done: string) {
 const commentOf = (q: Q, r: any) => q.one(`select * from post_comments where contact_id = $1 and ((id::text = $2 or ext_id = $2) or ($2 = '' and at > now() - interval '7 days')) order by at desc limit 1`, [r.contact_id, String(r.data.comment || r.data.after_comment || '')]);
 async function comment(c: Ctx, kind: 'answer' | 'private') {
   const { q, at, r } = c, text = merge(c.n.text, await c.v()).trim(); if (!text) return said('Skipped', 'The message was empty'); const x = await commentOf(q, r); if (!x) return said('Skipped', 'There is no comment of this person');
-  if (kind === 'private') { if (x.dm_at) return said('Skipped', 'This comment already got a private answer. Meta allows only one.'); if (+x.at < Date.now() - 7 * 86400_000) return said('Skipped', 'The comment is older than seven days. Meta allows no private answer any more.') }
   const s = await OUTER[kind](q, at, { comment: x.id, text: text.slice(0, 1000), auto: 'Automation' }); return 'why' in s ? said('Skipped', s.why) : said('Done', kind === 'answer' ? 'Answered the comment' : 'Sent a private answer to the comment', {}, kind === 'private' ? s.id : null);
 }
 async function block(c: Ctx) {
@@ -107,10 +106,11 @@ async function block(c: Ctx) {
   if (!await c.q.one('select 1 from net_people where contact_id = $1 and channel = $2', [c.r.contact_id, net])) return said('Skipped', `This person has never written on ${NAMES[net]}`); return job(c, { net, off }, waits, done);
 }
 async function blockNow(at: At, contact: string, d: { net: Net; off: boolean }) {
-  const l = await tx({ scope: 'account', ...at }, async q => { const l = await q.all('select ours, theirs, phone from net_people where contact_id = $1 and channel = $2', [contact, d.net]), out: { token: string; via: string; theirs: string; phone: string | null }[] = []; for (const p of l) if (d.net === 'WhatsApp') out.push({ token: (await waToken(q)).token, via: p.ours, theirs: p.theirs, phone: p.phone }); else { const t = await pageToken(q, d.net, p.ours); out.push({ token: t.token, via: t.page.id, theirs: p.theirs, phone: null }) } return out });
+  const l = await tx({ scope: 'account', ...at }, async q => { const l = await q.all('select id, ours, theirs, phone from net_people where contact_id = $1 and channel = $2', [contact, d.net]), out: { id: string; token: string; via: string; theirs: string; phone: string | null }[] = []; for (const p of l) if (d.net === 'WhatsApp') out.push({ id: p.id, token: (await waToken(q)).token, via: p.ours, theirs: p.theirs, phone: p.phone }); else { const t = await pageToken(q, d.net, p.ours); out.push({ id: p.id, token: t.token, via: t.page.id, theirs: p.theirs, phone: null }) } return out });
   for (const p of l) {
     if (d.net !== 'WhatsApp') { await graph(p.token, `${p.via}/moderate_conversations`, { method: 'POST', json: { user_ids: [{ id: p.theirs }], actions: [d.off ? 'unblock_user' : 'block_user'] } }); continue }
     const a = await graph(p.token, `${p.via}/block_users`, { method: d.off ? 'DELETE' : 'POST', json: { messaging_product: 'whatsapp', block_users: [/^\+?\d+$/.test(p.theirs) ? { user: p.theirs } : { user_id: p.theirs, ...(p.phone ? { user: p.phone } : {}) }] } }), f = a?.block_users?.failed_users?.[0]; if (f) throw new MetaError(f.errors?.[0]?.error_data?.details || f.errors?.[0]?.message || 'WhatsApp could not do this', { code: Number(f.errors?.[0]?.code) || 0 });
+    await tx({ scope: 'account', ...at }, async q => { await q.all('update net_people set blocked_at = case when $2 then null else now() end where id = $1', [p.id, d.off]); if (!d.off) await q.all(`update messages set status = 'Cancelled', error = 'This person is blocked on WhatsApp' where channel = 'WhatsApp' and contact_id = $1 and ours = $2 and is_out and status in ('Scheduled', 'Waiting')`, [contact, p.via]) });
   }
 }
 /** Works off what is waiting and wakes up the automations. */

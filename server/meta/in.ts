@@ -11,6 +11,7 @@ import { callNews } from './calls.ts';
 import { graph, metaError } from './graph.ts';
 import { queueNet, refused } from './out.ts';
 import { commented, leadCame } from './social.ts';
+import { hello } from '../meta-wa/hello.ts';
 import { accountNews } from './whatsapp.ts';
 
 export type News = { id: string; agency_id: string; account_id: string; channel_id: string; what: string; ours: string; body: any; tries: number; at: Date };
@@ -34,7 +35,7 @@ export function pieces(b: any): { to: string; what: string; ours: string; body: 
       else if (c.field === 'user_preferences') for (const x of v.user_preferences || []) l.push({ to, what: 'wa_wish', ours, body: x });
       else if (c.field === 'user_id_update') for (const x of v.user_id_update || []) l.push({ to, what: 'wa_id', ours, body: x });
       else if (c.field === 'calls') l.push({ to, what: 'wa_call', ours, body: v });
-      else l.push({ to, what: 'wa_account', ours: ours || to, body: { field: c.field, value: v } });
+      else l.push({ to: String(v.waba_info?.waba_id || to), what: 'wa_account', ours: ours || to, body: { field: c.field, value: v } });
     } else {
       for (const m of e.messaging || []) l.push({ to, what: 'dm', ours: to, body: { net, ...m } });
       for (const c of e.changes || []) if (c.field === 'leadgen') l.push({ to, what: 'lead', ours: to, body: c.value || {} }); else if (c.field === 'feed' ? c.value?.item === 'comment' : ['comments', 'live_comments'].includes(c.field)) l.push({ to, what: 'comment', ours: to, body: { net, ...c.value } }); else if (c.value?.sender && c.value?.recipient) l.push({ to, what: 'dm', ours: to, body: { net, ...c.value } });
@@ -91,7 +92,7 @@ export function wordsIn(m: any): { text: string; extra: any } {
 export async function afterMessage(q: Q, at: At, o: { contact: string; net: Net; ours: string; theirs: string; text: string; tap?: boolean }) {
   const w = o.text ? await ownStop(q, o.text) : null; if (w) { await q.all(`select set_config('app.how', $1, true)`, [`${NAMES[o.net]} message: ${o.text.slice(0, 40)}`]); await q.all(`update contacts set ${offOf(o.net)} = $2 where id = $1`, [o.contact, w === 'stop']); return }
   if (o.text && await answerWord(q, at, { contact: o.contact, text: o.text, ours: o.ours, theirs: o.theirs, channel: o.net })) return; if (await agentOn(q, o.net)) { await heard(q, at, { contact: o.contact, channel: o.net, ours: o.ours, theirs: o.theirs }); return }
-  if (o.net !== 'WhatsApp') return; const n = await q.one(`select n.away, open_until(now(), 0, n.hours, a.timezone) > now() as closed from wa_numbers n join accounts a on a.id = n.account_id where n.ext_id = $1 and n.hours is not null and n.away is not null`, [o.ours]);
+  if (o.net !== 'WhatsApp') return; if (await hello(q, at, o)) return; const n = await q.one(`select n.away, open_until(now(), 0, n.hours, a.timezone) > now() as closed from wa_numbers n join accounts a on a.id = n.account_id where n.ext_id = $1 and n.hours is not null and n.away is not null`, [o.ours]);
   if (n?.closed && !await q.one(`select 1 from messages where contact_id = $1 and auto = 'Away message' and at > now() - interval '12 hours'`, [o.contact])) await queueNet(q, at, { contact: o.contact, net: o.net, ours: o.ours, body: n.away, auto: 'Away message' });
 }
 const tell = (q: Q, at: At, kind: string, contact: string, data: object) => q.all('select emit($1, $2, $3, $4, $5)', [at.agency, at.account, kind, contact, JSON.stringify(data)]);
@@ -112,7 +113,8 @@ const DO: Record<string, (q: Q, at: At, n: News, g: Got) => Promise<unknown>> = 
     const id = await receive(q, at, { contact: p.contact, channel: net, body: text + (g.lost.length ? `${text ? '\n' : ''}[1 files could not be fetched]` : ''), ours: n.ours, theirs, provider: m.id, files: g.files, extra, at: came(m.timestamp) }); if (!id) return; await wroteNow(q, p.id, sec(m.timestamp));
     if (extra.call) await q.all(`update net_people set call_until = case when $2 then coalesce($3, now() + interval '7 days') end, call_no = not $2 where id = $1`, [p.id, extra.call.yes, extra.call.always ? new Date('2100-01-01') : extra.call.until ? sec0(extra.call.until) : null]);
     if (extra.ad) await tell(q, at, 'meta_ad', p.contact, { message: id, channel: net, ad: extra.ad.id, title: extra.ad.title, text }); if (extra.tap) await tell(q, at, 'meta_tap', p.contact, { message: id, channel: net, tap: extra.tap.id, title: extra.tap.title, text }); if (extra.flow) await accountNews.filled(q, at, { contact: p.contact, message: id, answers: extra.flow });
-    if (!extra.call && !extra.flow && t !== 'request_welcome') await afterMessage(q, at, { contact: p.contact, net, ours: n.ours, theirs, text });
+    if (t === 'request_welcome') await hello(q, at, { contact: p.contact, ours: n.ours });
+    else if (!extra.call && !extra.flow && t !== 'request_welcome') await afterMessage(q, at, { contact: p.contact, net, ours: n.ours, theirs, text });
   },
   /** The business answered in the WhatsApp app on its own phone. */
   async wa_echo(q, at, n, g) {
@@ -132,7 +134,7 @@ const DO: Record<string, (q: Q, at: At, n: News, g: Got) => Promise<unknown>> = 
   async wa_error(q, _at, n) { const e = metaError(n.body); await q.all('update channels set error = $2 where id = $1', [n.channel_id, e.message]) },
   wa_call: (q, at, n) => callNews(q, at, n), wa_account: (q, at, n) => accountNews(q, at, n), comment: (q, at, n, g) => commented(q, at, n, g.more), lead: (q, at, n, g) => leadCame(q, at, n, g.more),
   async dm(q, at, n, g) {
-    const b = n.body, net = b.net as Net, m = b.message, echo = !!m?.is_echo, theirs = String((echo ? b.recipient : b.sender)?.id || ''), when = sec(b.timestamp); if (!theirs || theirs === n.ours) return;
+    const b = n.body, net = b.net as Net, m = b.message, echo = !!m?.is_echo, theirs = String((echo ? b.recipient : b.sender)?.id || ''), when = sec(b.timestamp); if (!theirs || theirs === n.ours) return; if ((await q.one(`select 1 from channels c, jsonb_array_elements(c.config->'pages') p where c.id = $1 and $2 in (p->>'id', p->>'ig') and p->>'messages' = 'false'`, [n.channel_id, n.ours]))) return; // messages are turned off for this page
     if (b.read) { const last = b.read.mid ? await mine(q, b.read.mid) : null, t = last ? last.at : b.read.watermark ? sec(b.read.watermark) : null; if (t) await readTo(q, net, n.ours, theirs, t); return }
     if (b.delivery) return q.all(`update messages set status = 'Delivered' where channel = $1 and ours = $2 and theirs = $3 and is_out and status = 'Sent' and (provider_id = any($4) or at <= $5)`, [net, n.ours, theirs, b.delivery.mids || [], b.delivery.watermark ? sec(b.delivery.watermark) : new Date(0)]);
     if (b.reaction) return reacted(q, String(b.reaction.mid || ''), b.reaction.action === 'unreact' ? null : b.reaction.emoji || '❤️');

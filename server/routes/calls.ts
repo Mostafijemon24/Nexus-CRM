@@ -5,6 +5,7 @@ import { account, audit, fail, id, isId, maybe } from '../http.ts';
 import { stopped } from '../agencies/guard.ts';
 import { channel, noCall, personFor, secret, touch } from '../talk.ts';
 import { api, e164, hookUrl, identity, recording, spellings, TwilioError, voicePass } from '../twilio.ts';
+import { giveSound, ownSound } from '../meta/calls.ts';
 import { loginOf } from './channels.ts';
 import { MINE, mineOf, MSG, oneContact, ways } from './inbox.ts';
 import { PEOPLE } from './deals.ts';
@@ -45,13 +46,13 @@ export default async function (app: FastifyInstance) {
     try { await api(loginOf(t), 'POST', `/Calls/${leg}.json`, { Url: hookUrl(t.hook, 'transfer', { m: m.id, u: who }), Method: 'POST' }) } catch (e) { if (e instanceof TwilioError) return fail(409, e.message); throw e } return { name: p.name };
   });
   app.get(K + '/:id/recordings/:n', async (r, p) => {
-    const c = await account(r), { m, t } = await own(r, c), x = m.recordings[Number((r.params as any).n)]; if (!x || !t) return fail(404, 'Not found'); const range = String(r.headers.range || '');
+    const c = await account(r), { m, t } = await own(r, c), x = m.recordings[Number((r.params as any).n)], here = x && await tx(c.scope, q => ownSound(q, m.id, x.sid)); if (here) return giveSound(r, p, here); if (!x || !t || /^own:/.test(x.sid)) return fail(404, 'Not found'); const range = String(r.headers.range || '');
     const a = await recording(loginOf(t), x.sid, /^bytes=\d*-\d*$/.test(range) ? range : undefined).catch(() => fail(502, 'Twilio did not answer')); if (!a.ok || !a.body) return fail(404, 'This recording is not at Twilio any more');
     p.status(a.status).type('audio/mpeg').header('cache-control', 'private, no-store'); for (const h of ['content-length', 'content-range', 'accept-ranges']) if (a.headers.get(h)) p.header(h, a.headers.get(h)!); return p.send(Buffer.from(await a.arrayBuffer()));
   });
   app.delete(K + '/:id/recordings/:n', async r => {
-    const c = await account(r, 'admin'), { m, t } = await own(r, c), x = m.recordings[Number((r.params as any).n)]; if (!x) return fail(404, 'Not found'); if (!t) return fail(409, 'Connect Twilio first');
-    try { await api(loginOf(t), 'DELETE', `/Recordings/${x.sid}.json`) } catch (e) { if (!(e instanceof TwilioError && e.status === 404)) return fail(409, (e as Error).message) }
+    const c = await account(r, 'admin'), { m, t } = await own(r, c), x = m.recordings[Number((r.params as any).n)]; if (!x) return fail(404, 'Not found'); const own_ = /^own:/.test(x.sid); if (!t && !own_) return fail(409, 'Connect Twilio first');
+    if (!own_) try { await api(loginOf(t!), 'DELETE', `/Recordings/${x.sid}.json`) } catch (e) { if (!(e instanceof TwilioError && e.status === 404)) return fail(409, (e as Error).message) }
     await tx(c.scope, async q => { await q.all(`update messages set recordings = coalesce((select jsonb_agg(e) from jsonb_array_elements(recordings) e where e->>'sid' <> $2), '[]') where id = $1`, [m.id, x.sid]); await audit(q, r, c.me, 'Deleted a recording', m.name, at(c)) }); return {};
   });
 }
