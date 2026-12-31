@@ -19,11 +19,7 @@ const HELLO: Record<string, string> = { warm: 'Warm and personal. Use the first 
 /** Reads settings that came from a browser. Everything that is not known here is left out. */
 export function agentDoc(kind: 'chat' | 'voice', b: any) {
   const a = b?.act || {}, k = b?.know || {}, l = b?.limits || {}, both = {
-<<<<<<< HEAD
-    persona: str(b?.persona, 1500), goal: str(b?.goal, 1500), rules: str(b?.rules, 6000), greeting: str(b?.greeting, 600), pic: /^\/a\/[0-9a-f-]{36}$/.test(String(b?.pic)) ? b.pic as string : '', hello: Object.keys(HELLO).includes(b?.hello) ? b.hello as string : '', lang: ['auto', ...LANGS].includes(b?.lang) ? b.lang as string : 'auto', model: MODELS[b?.model] ? b.model as string : '',
-=======
-    persona: str(b?.persona, 1500), goal: str(b?.goal, 1500), rules: str(b?.rules, 6000), greeting: str(b?.greeting, 600), lang: ['auto', ...LANGS].includes(b?.lang) ? b.lang as string : 'auto', model: isModel(b?.model) ? b.model : '',
->>>>>>> step-9
+    persona: str(b?.persona, 1500), goal: str(b?.goal, 1500), rules: str(b?.rules, 6000), greeting: str(b?.greeting, 600), pic: /^\/a\/[0-9a-f-]{36}$/.test(String(b?.pic)) ? b.pic as string : '', hello: Object.keys(HELLO).includes(b?.hello) ? b.hello as string : '', lang: ['auto', ...LANGS].includes(b?.lang) ? b.lang as string : 'auto', model: isModel(b?.model) ? b.model : '',
     act: { book: yes(a.book), cals: ids(a.cals), move: yes(a.move), save: yes(a.save, true), fields: (Array.isArray(a.fields) ? a.fields : []).map((x: unknown) => str(x, 60)).filter(Boolean).slice(0, 40) as string[], flows: ids(a.flows, 20), hand: yes(a.hand, true), tell: ids(a.tell, 20) },
     know: { all: yes(k.all, true), ids: ids(k.ids, 200) },
     hours: { on: yes(b?.hours?.on), from: time(b?.hours?.from, '09:00'), to: time(b?.hours?.to, '18:00'), days: (Array.isArray(b?.hours?.days) ? b.hours.days : [1, 2, 3, 4, 5]).map(Number).filter((d: number) => d >= 1 && d <= 7) as number[] },

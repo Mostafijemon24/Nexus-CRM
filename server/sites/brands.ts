@@ -8,12 +8,8 @@ import { good, OutError } from '../out.ts';
 import { picture, provider } from '../talk/providers.ts';
 import { maker } from '../routes/designs.ts';
 import { ask, ready } from '../ai/client.ts';
-<<<<<<< HEAD
-import { putMedia } from './media.ts';
-import { NOT, rights } from '../profile/base.ts';
-=======
 import { kindOf, putMedia } from './media.ts';
->>>>>>> step-9
+import { NOT, rights } from '../profile/base.ts';
 
 const FONTS = ['Modern', 'Friendly', 'Classic', 'Clear', 'Hanken Grotesk'], hex = (v: unknown, d = '') => /^#[0-9a-f]{6}$/i.test(String(v)) ? String(v).toLowerCase() : d, pic = (v: unknown) => /^\/a\/[0-9a-f-]{36}$/.test(String(v)) ? String(v) : '';
 export const PICTURES = 'openai_images', SIZES = ['1080x1080', '1080x1350', '1080x1920', '1200x628', '1920x1080', '1280x720'];
