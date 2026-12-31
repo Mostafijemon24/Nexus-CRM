@@ -12,11 +12,15 @@ export function strings() {
   for (const f of ['flows.ts', 'campaigns.ts', 'rules.ts', 'fill.ts', 'pages.ts']) { const t = read('server/' + f).replace(/^\s*\/\/.*$/gm, ''); for (const m of t.matchAll(/'([A-Z][^'\\\n]*)'/g)) if (!/^(Auto-Submitted|Nexus-CRM|List-)/.test(m[1])) add(m[1]) }
   // Most texts of the AI files are instructions to the AI and stay English. These begin the ones that people read.
   for (const f of readdirSync(new URL('server/ai/', root))) for (const m of read('server/ai/' + f).replace(/^\s*\/\/.*$/gm, '').matchAll(/'([A-Z][^'\\\n]*)'/g)) if (/^(AI (agent$|agents|answer)|Ask AI|A (caller|customer) waits|An answering|Anthropic does|Automation|Better texts|Call (summary|with the)|Could not answer|Email (with|agent)|Form with|Page with|Phone agent|Goal reached|Handed over|Put through to|Suggested answer|Summary of|Testing|This agent is gone|When the limit|Moved$|Understands best|For companies whose|Good answers at|Fast and very cheap|Text messages$|Website (chat|visitor)|No (AI key|text was)|Save this|The (AI|agency|answer became|call was|customer wants|most messages)|There is no (money|text)|This (account has|address leads|kind of|file could|person does not want calls)|Your agreement|Add tags|Remove tags|New (contact|deal)$)/.test(m[1])) add(m[1]);
+  // Invoices, documents, plans and wallets: pages that customers see, emails, and why something did not work.
+  for (const f of readdirSync(new URL('server/pay/', root))) for (const m of read('server/pay/' + f).replace(/^\s*\/\/.*$/gm, '').matchAll(/'([#A-Z][^'\\\n]*)'/g)) if (!/^(Idempotency|Stripe-|PayPal-|Content-|MessageSid|[A-Z]{3}$)/.test(m[1])) add(m[1].replace(/^# /, '# '));
   for (const w of ['Round # of #', 'Task for', 'The other side answered with #', '# of # stars', 'days', 'hours', 'min', 'sec']) out.add(w);
   // Emails about bookings and the first pipeline are written in the language of the calendar or the person.
   for (const m of (read('server/calendar.ts') + read('server/routes/deals.ts')).matchAll(/'([A-Z][^'\\\n]*)'/g)) add(m[1]);
   // Problems with a mail server name the one of the two that made them.
   for (const m of read('server/mailbox.ts').matchAll(/`(The \$\{what\}[^`$]*)`/g)) for (const w of ['server for sending', 'server for receiving']) add(m[1].replace('${what}', w));
+  // Pieces that only look like texts: the rest of the sentence stands in the code, or it is a list of values.
+  for (const w of ['# month - # day', 'Amount (', 'Error', 'It shows your plans. After the payment,', 'Physical Digital Service', 'Promise.all(', 'What was read (']) out.delete(w);
   return [...out].sort();
 }
 export const load = f => { const w = {}; new Function('I18N', readFileSync(f, 'utf8'))(w); return Object.values(w)[0] };

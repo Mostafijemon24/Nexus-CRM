@@ -2,7 +2,7 @@
 
 An all-in-one CRM for agencies and their clients. It runs on your own server, under your own name.
 
-**What works today (steps 1 to 5)**
+**What works today (steps 1 to 6)**
 
 - Three levels: platform owner, agencies, sub-accounts. Each agency has its own address, name, colour and logo, and can use its own domain.
 - Logins with roles, invitations, password reset, two-step login and a list of devices.
@@ -29,6 +29,13 @@ An all-in-one CRM for agencies and their clients. It runs on your own server, un
 - A live chat for websites, with or without AI. The messages arrive in the inbox.
 - Ask AI: a helper on every screen that sees only what the person may see and changes nothing until a button is pressed. First versions of forms, pages, emails and workflows from words, speech, a photo or a sketch.
 - Every AI answer is one line in a ledger that nobody can change, with its price. Monthly limits for the agency and every account; the highest price of an answer is set aside before it is asked for.
+- Invoices and estimates with taxes, discounts, tips, part payments, reminders and regular invoices. Customers pay by card or PayPal on a page with your logo, and can print it or save it as a PDF.
+- Proposals and agreements, written from parts, signed on the phone by one or several people. A fingerprint of the text shows whether anything was changed after signing.
+- Payment links, orders, subscriptions, products with stock, coupons, gift cards, a page for customers with everything they bought, and a code to scan for customers who stand in front of you. The money goes straight to the business; the CRM never holds it.
+- Plans: an agency sells the CRM under its own name with free days, limits and parts that can be left out. The account is made by itself after the payment, with a ready set-up from a snapshot. The platform owner sells plans to agencies in the same way.
+- Wallets: an agency pays for messages, calls and AI, and charges its clients with its own margin. Every use is one line in a ledger that nobody can change, and each day the total is compared with the bill of Twilio.
+- White label: name, colour, logo, login page, sender of emails, menu, own links, own CSS.
+- Licences for copies on other servers.
 - Audit log. 11 languages, right to left included. Light and dark. Phone and desktop.
 
 The screen "Build progress" inside the CRM shows what comes next.
@@ -43,6 +50,7 @@ Node.js 22 (TypeScript runs without a build step), Fastify, PostgreSQL 17 with r
 |---|---|
 | `db/` | database changes, applied once each in order |
 | `server/` | the API, the worker for backups, messages and mailboxes, one file per area in `routes/` |
+| `server/pay/` | invoices, documents, plans, wallets, licences; `stripe.ts` and `paypal.ts` are the only places that talk to them |
 | `server/ai/` | agents, knowledge, prices and limits; `client.ts` is the only place that talks to the AI service |
 | `web/` | screens, styles, fonts, translations in `js/lang/` |
 | `scripts/` | restore the whole system, open a backup file by hand |

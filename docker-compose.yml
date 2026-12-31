@@ -15,6 +15,8 @@ x-app: &app
     GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
     GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
     MAIL_PRIVATE: ${MAIL_PRIVATE:-}
+    LICENCE_KEY: ${LICENCE_KEY:-}
+    LICENCE_SERVER: ${LICENCE_SERVER:-}
     TRUST_PROXY: "on"
   volumes: [data:/data]
   logging: &log { driver: json-file, options: { max-size: 10m, max-file: "5" } }

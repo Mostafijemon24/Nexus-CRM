@@ -101,9 +101,9 @@ export async function fillUp() {
     } catch (e: any) { if (e.unsure) continue; await tx(SYS, q => q.all('select wallet_card($1, $2)', [id, { error: String(e.message).slice(0, 200) }])); await write({ agency: w.agency_id, account: id }, 'The wallet could not be filled up', 'The card was not accepted. Texts, calls and AI answers stop when the wallet is empty. Please add money or change the card.', 'set-billing') }
   }
 }
-/** Once a month everybody gets the credit of their plan. What is left of the month before ends. */
+/** Once a month everybody who pays gets the credit of their plan. Not in the free days: anybody could sign up and spend the agency's money. What is left of the month before ends. */
 export async function credits() {
-  const l = await tx(SYS, q => q.all(`select s.agency_id, s.account_id, p.credit, w.credit as left from plan_subs s join plans p on p.id = s.plan_id join resell r on r.agency_id = s.agency_id and r.is_on left join wallets w on w.account_id = s.account_id where s.account_id is not null and s.status in ('Active', 'Trial') and (w.credit_on is null or w.credit_on <= current_date) and (p.credit > 0 or coalesce(w.credit, 0) > 0) limit 500`));
+  const l = await tx(SYS, q => q.all(`select s.agency_id, s.account_id, p.credit, w.credit as left from plan_subs s join plans p on p.id = s.plan_id join resell r on r.agency_id = s.agency_id and r.is_on left join wallets w on w.account_id = s.account_id where s.account_id is not null and s.status = 'Active' and (w.credit_on is null or w.credit_on <= current_date) and (p.credit > 0 or coalesce(w.credit, 0) > 0) limit 500`));
   for (const x of l) await tx(SYS, async q => { const m = new Date().toISOString().slice(0, 7); if (Number(x.left) > 0) await q.all(`select wallet_move($1, 'Plan credit ended', $2, null, $3, 'System')`, [x.account_id, -Number(x.left), 'end:' + m]); if (Number(x.credit) > 0) await q.all(`select wallet_move($1, 'Plan credit', $2, null, $3, 'System')`, [x.account_id, x.credit, 'credit:' + m]); await q.all(`select wallet_mark($1, null, null, (date_trunc('month', now()) + interval '1 month')::date)`, [x.account_id]) });
 }
 export async function lowWallets() {

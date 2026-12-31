@@ -37,6 +37,24 @@ Nothing to do on the server. The AI is Claude by Anthropic, and you use your own
 - When a model declines an answer for safety reasons, another Claude model may answer in its place. The ledger shows which one did.
 - Phone agents use the sub-account's Twilio number. In many countries people must be told that they talk to an AI, and must agree before an AI calls them. Ask a lawyer in your country before you let it call people.
 
+## Payments
+
+Nothing to do on the server. Money never passes through the CRM: it goes from the customer to the Stripe or PayPal account whose key is connected.
+
+- **A business that wants to be paid:** Payments, Providers and settings, in its sub-account. Stripe needs the secret key (Stripe, Developers, API keys). PayPal needs the client ID and the secret of an app with live access. Subscriptions work only with Stripe.
+- **An agency that sells plans:** Plans and reselling, Connect Stripe. This is the agency's own Stripe account.
+- **You, as the platform owner:** Plans and pricing, Connect Stripe. In Platform settings you decide whether agencies need a paid plan.
+
+Begin with test keys (`sk_test_`). Every page then says that no real money moves. Pay with the card 4242 4242 4242 4242, then connect the live key. The CRM must be open to the internet at its https address, because Stripe reports payments there.
+
+- Which taxes you must charge, and what an invoice must show, depends on the country. Ask your tax adviser.
+- A signature in the CRM is a simple electronic signature. Some contracts, for example about land, need another kind.
+- When you resell messages and calls, the prices come from Twilio some minutes after each one. The days are compared once Twilio has finished counting.
+
+## Licences
+
+Only for a copy that was bought from somebody: put `LICENCE_KEY` and `LICENCE_SERVER` in `.env`. It asks the seller's server once a day. If no answer comes for 7 days, everything can still be read, but not changed. If you sell copies yourself, make the keys under Licences.
+
 ## Pages on a client's own domain
 
 Nothing to do on the server. The client adds the domain in the CRM under Settings, Page domains, and puts the two records shown there at the company where the domain was bought (`CNAME` and `TXT`). After "Check now" the page opens there with its own certificate. A domain without `www` often cannot have a `CNAME`; use `www` and forward the short address to it.
