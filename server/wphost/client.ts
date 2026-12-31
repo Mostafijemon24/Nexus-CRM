@@ -1,5 +1,5 @@
 // The way from the CRM to a server with WordPress websites. Every request is signed; the CRM itself never touches Docker.
-import { createHash, createHmac } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream, mkdirSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { request as http, type IncomingMessage } from 'node:http';
@@ -7,7 +7,7 @@ import { request as https } from 'node:https';
 import { join, resolve } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { config } from '../config.ts';
-import { open, seal } from '../crypto.ts';
+import { macs, open, same, seal, sha } from '../crypto.ts';
 import { EMPTY, sign } from '../../hoster/sign.ts';
 import { outside } from '../mailbox.ts';
 
@@ -20,7 +20,8 @@ const keyOf = (s: Server) => s.is_local ? LOCAL.key : open(s.key_enc, 'wh-server
 const DIR = resolve(config.dataDir, 'wphost'); mkdirSync(DIR, { recursive: true, mode: 0o700 });
 export const tmp = (name: string) => { if (!/^[\w.-]{1,80}$/.test(name) || name === '..') throw new Error('This name is not right'); return join(DIR, name) };
 /** The key with which a website hands its emails to the CRM. It is made from the number of the website, so it does not have to be stored. */
-export const mailKey = (ref: string) => `${ref}-${createHmac('sha256', config.masterKey).update('wh-mail:' + ref).digest('hex').slice(0, 40)}`;
+const mailKeys = (ref: string) => macs('wh-mail:' + ref).map(m => `${ref}-${m.toString('hex').slice(0, 40)}`);
+export const mailKey = (ref: string) => mailKeys(ref)[0]!, isMailKey = (ref: string, key: string) => mailKeys(ref).some(k => same(sha(k), sha(key))), /** Says which key a website has, without the key. */ mark = (ref: string) => sha('mark:' + mailKey(ref)).toString('hex').slice(0, 16);
 
 async function open_(s: Server, method: string, path: string, o: { json?: unknown; file?: { path: string; hash: string }; ms?: number }): Promise<IncomingMessage> {
   const u = new URL(s.url), body = o.json === undefined ? null : Buffer.from(JSON.stringify(o.json)), size = o.file ? (await stat(o.file.path)).size : body?.length ?? 0, hash = o.file ? o.file.hash : body ? createHash('sha256').update(body).digest('hex') : EMPTY;

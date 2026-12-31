@@ -91,9 +91,10 @@ export async function add(at: At, o: New): Promise<{ s: Row; src: string }> {
   });
 }
 const serverRow = async (q: Q, i: string) => (await q.one<Server>('select * from wh_servers where id = $1', [i]))!;
+const mailOf = (a: any, ref: string) => ({ url: `${urlFor(agencyHost(a))}/wp-mail`, key: mailKey(ref) });
 /** What the server needs to know about the website from us. */
 export async function setup(s: Row, src: string) {
-  const a = await tx(SYS, q => q.one('select g.slug, g.custom_domain, g.domain_ok from agencies g where g.id = $1', [s.agency_id])); return { host: s.host, memory: s.memory, disk: s.disk, src, mail: { url: `${urlFor(agencyHost(a as any))}/wp-mail`, key: mailKey(s.ref) } };
+  const a = await tx(SYS, q => q.one('select g.slug, g.custom_domain, g.domain_ok from agencies g where g.id = $1', [s.agency_id])); return { host: s.host, memory: s.memory, disk: s.disk, src, mail: mailOf(a as any, s.ref) };
 }
 /** An application password for the CRM, so that posts and pages of this website can be written here as well. */
 export async function link(s: Row) {

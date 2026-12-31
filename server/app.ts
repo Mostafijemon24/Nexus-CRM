@@ -38,9 +38,11 @@ const WEB = fileURLToPath(new URL('../web/', import.meta.url));
 const PHONES = 'wss://rtc.telnyx.com wss://*.rtc.telnyx.com wss://client.plivo.com wss://client-fb.plivo.com https://stats.plivo.com https://nimbus.plivo.com ' + ['us', 'eu', 'ap'].flatMap(r => [`https://ws-${r}.vonage.com`, `wss://ws-${r}.vonage.com`, ...['', '-3', '-4'].map(n => `https://api-${r}${n}.vonage.com`)]).join(' ');
 const CSP = `default-src 'none'; script-src 'self' https://cdn.jsdelivr.net/npm/@vonage/client-sdk@2.11.4/dist/vonageClientSDK.min.js; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://eventgw.twilio.com wss://voice-js.roaming.twilio.com https://media.twiliocdn.com https://sdk.twilio.com ${PHONES}; media-src 'self' mediastream: blob: https://media.twiliocdn.com https://sdk.twilio.com https://cdn.plivo.com; form-action 'self'; base-uri 'none'; frame-src 'self' https://www.youtube-nocookie.com https://player.vimeo.com; manifest-src 'self'; worker-src 'self'; frame-ancestors 'none'`;
 
+/** An address for the log: without what was asked for, and without the secret part of a personal link. */
+export const logged = (url: string) => url.split('?')[0]!.replace(/[\w.~%-]{40,}/g, '…');
 export async function build() {
   // The proxy in front (Caddy) is the only one that can reach this port, so its X-Forwarded-For is trusted when TRUST_PROXY=on.
-  const app = Fastify({ trustProxy: process.env.TRUST_PROXY === 'on', bodyLimit: 1024 * 1024, routerOptions: { maxParamLength: 600 }, logger: config.test ? false : { level: 'info', redact: ['req.headers.cookie'], serializers: { req: (r: any) => ({ method: r.method, url: r.url.split('?')[0], host: r.host }) } } });
+  const app = Fastify({ trustProxy: process.env.TRUST_PROXY === 'on', bodyLimit: 1024 * 1024, routerOptions: { maxParamLength: 600 }, logger: config.test ? false : { level: 'info', redact: ['req.headers.cookie', 'err.detail', 'err.where', 'err.internalQuery'], serializers: { req: (r: any) => ({ method: r.method, url: logged(r.url), host: r.host }) } } });
   // Every address of the program, for the test that tries them all.
   const doors: [string, string][] = []; app.decorate('doors', doors); app.addHook('onRoute', o => { for (const m of [o.method].flat()) if (m !== 'HEAD' && m !== 'OPTIONS') doors.push([m, o.url]) });
   app.addHook('onRequest', async (r, p) => {
@@ -70,7 +72,7 @@ export async function build() {
   app.setNotFoundHandler((r, p) => p.status(404).send({ error: 'Not found' }));
   app.get('/healthz', async () => { await tx({ scope: 'auth' }, q => q.one('select 1')); return { ok: true } });
   // Caddy asks here before it gets a certificate for an address, so nobody can make it request certificates for random names.
-  app.get('/internal/domain', async (r, p) => { const q = r.query as any; if (!config.internalKey || !same(sha(String(q.key || '')), sha(config.internalKey))) return p.status(403).send(); const h = String(q.domain || '').toLowerCase(); if (h && [config.video.domain, config.video.turn].includes(h)) return p.status(200).send(); if (await findSite(h)) return p.status(200).send(); for (const f of HOSTS) if (await f(h)) return p.status(200).send(); return p.status(404).send() });
+  app.get('/internal/domain', async (r, p) => { const q = r.query as any; if (!config.internalKey || !same(sha(String(r.headers['x-key'] || q.key || '')), sha(config.internalKey))) return p.status(403).send(); const h = String(q.domain || '').toLowerCase(); if (h && [config.video.domain, config.video.turn].includes(h)) return p.status(200).send(); if (await findSite(h)) return p.status(200).send(); for (const f of HOSTS) if (await f(h)) return p.status(200).send(); return p.status(404).send() });
   for (const x of [auth, people, tenants, contacts, deals, tasks, calendar, backup, channels, inbox, calls, hooks, designs, flows, sends, ai, chat, money, billing, pay, open, connections, ...ROUTES]) await app.register(x);
   await app.register(files, { root: WEB, cacheControl: false, setHeaders: (res, path) => { res.header('cache-control', path.includes('/fonts/') ? 'public, max-age=31536000, immutable' : 'no-cache') } });
   for (const u of ['/book/:slug', '/booking/:token']) app.get(u, async (r, p) => { await site(r); const to = await servicesAt(r); return to ? p.redirect(to) : p.sendFile('book.html') });

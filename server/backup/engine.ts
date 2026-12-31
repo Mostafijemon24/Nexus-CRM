@@ -13,6 +13,7 @@ import { tx, type Q, type Scope } from '../db.ts';
 import { b32, open, seal } from '../crypto.ts';
 import { audit } from '../http.ts';
 import { mail } from '../mail.ts';
+import { barred } from '../law/hipaa.ts';
 import { planReminders } from '../calendar.ts';
 import { gunzipTo, lines, unlock, writeFile } from './file.ts';
 import { place } from './places.ts';
@@ -80,7 +81,7 @@ export async function queue(q: Q, w: Who, kind: string) {
 
 async function* accountRows(q: Q, cols: Record<string, string[]>, counts: Record<string, number>, only = TABLES) {
   yield JSON.stringify({ t: 'account', r: await q.one('select name, profile, timezone from accounts where id = app_account()') }) + '\n';
-  for (const t of only) { let last = '00000000-0000-0000-0000-000000000000'; counts[t] = 0; for (;;) { const rows = await q.all(`select row_to_json(x)::text as j, x.id from (select ${cols[t]!.map(c => `"${c}"`).join(', ')} from ${t} where id > $1 order by id limit ${BIG.has(t) ? 10 : /^(designs|forms|versions|mail_bodies|campaigns|workflows)$/.test(t) ? 100 : 2000}) x`, [last]); if (!rows.length) break; counts[t]! += rows.length; last = rows.at(-1)!.id; yield rows.map(r => `{"t":"${t}","r":${r.j}}`).join('\n') + '\n' } }
+  for (const t of only) { let last = '00000000-0000-0000-0000-000000000000'; counts[t] = 0; for (;;) { const rows = await q.all(`select row_to_json(x)::text as j, x.id from (select ${cols[t]!.map(c => t === 'lw_private' && c === 'value' ? 'lw_show(value) as value' : `"${c}"`).join(', ')} from ${t} where id > $1 order by id limit ${BIG.has(t) ? 10 : /^(designs|forms|versions|mail_bodies|campaigns|workflows)$/.test(t) ? 100 : 2000}) x`, [last]); if (!rows.length) break; counts[t]! += rows.length; last = rows.at(-1)!.id; yield rows.map(r => `{"t":"${t}","r":${r.j}}`).join('\n') + '\n' } }
 }
 async function* agencyRows(q: Q, counts: Record<string, number>) {
   yield JSON.stringify({ t: 'agency', r: await q.one('select name, slug, custom_domain, brand from agencies where id = app_agency()') }) + '\n';
@@ -121,7 +122,7 @@ export const openPlace = (p: any) => place(p.kind, JSON.parse(open(p.config_enc,
 async function send(b: Row, path: string, size: number) {
   const out: any[] = [], safe = b.name.normalize('NFKD').replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'copy', name = `nexus-backups/${b.level}/${safe}-${b.created_at.toISOString().slice(0, 16).replace(':', '')}-${b.id.slice(0, 8)}.nxb`;
   for (const p of await sys(q => placesFor(q, whoOf(b)))) {
-    let error: string | null = null; for (let i = 0; i < 3; i++) { try { out.push({ place: p.id, label: p.label, ref: await openPlace(p).put(name, path, size) }); error = null; break } catch (e) { error = message(e); if (i < 2) await new Promise(r => setTimeout(r, config.test ? 10 : 5000 * (i + 1))) } }
+    let error: string | null = b.level === 'account' ? await tx({ scope: 'account', agency: b.agency_id!, account: b.account_id! }, q => barred(q, b.account_id!, 'storage')) : null; for (let i = 0; i < 3 && !(i === 0 && error); i++) { try { out.push({ place: p.id, label: p.label, ref: await openPlace(p).put(name, path, size) }); error = null; break } catch (e) { error = message(e); if (i < 2) await new Promise(r => setTimeout(r, config.test ? 10 : 5000 * (i + 1))) } }
     if (error) out.push({ place: p.id, label: p.label, error }); await sys(q => q.all('update backup_places set error = $2 where id = $1', [p.id, error]));
   }
   return out;

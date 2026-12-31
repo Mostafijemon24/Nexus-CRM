@@ -44,6 +44,8 @@ export async function mayExport(q: Q, h: Hipaa, account: string, user: string, a
   return (await q.one(`select coalesce(sum(n), 0)::int as n from lw_views where account_id = $1 and user_id = $2 and what = 'Exported' and at > now() - interval '24 hours'`, [account, user]))!.n >= h.per_day ? `Each person can export ${h.per_day} times in 24 hours here. Try again tomorrow.` : null;
 }
 const ID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+/** For ways in that are no screen, such as the AI connector: written down when the account keeps health data. */
+export const wrote = (x: { agency: string; account: string; who: string; did: string; path: string; contact?: unknown; ip?: string }) => tx({ scope: 'account', agency: x.agency, account: x.account }, async q => { const c = ID.test(String(x.contact || '')) && String(x.contact).length === 36 ? String(x.contact) : null; if (await hipaaOf(q, x.account)) await q.all('select lw_seen($1, $2, null, $3, $4, $5, $6, $7, null, $8)', [x.agency, x.account, x.who, x.did, x.path, c, c, x.ip || null]) });
 /** Before an answer leaves: who saw what. When it cannot be written down, nothing is shown. */
 export async function seen(r: FastifyRequest, p: FastifyReply, body: any) {
   let s = (r as any).lw as Seen | undefined, path = r.url.split('?')[0]!; const key = (r as any).key, up = !s && /^\/api\/agency\/compliance\/(person\/([^/]+)\/([^/]+)|export\/([^/]+))$/.exec(path); if (p.statusCode >= 400 || (!s && !key && !up)) return body;

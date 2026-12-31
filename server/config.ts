@@ -1,4 +1,6 @@
 // All settings come from environment variables. See .env.example for what each one means.
+import { mkdirSync } from 'node:fs';
+if (process.env.TMPDIR) mkdirSync(process.env.TMPDIR, { recursive: true, mode: 0o700 }); // on the data volume: a restore needs more room than /tmp has
 const need = (k: string) => { const v = process.env[k]; if (!v) throw new Error(`${k} is not set. Copy .env.example to .env and fill it in.`); return v };
 const test = process.env.NODE_ENV === 'test';
 export const config = {
@@ -9,6 +11,7 @@ export const config = {
   adminUrl: process.env.DATABASE_ADMIN_URL || '', // owner of the tables: migrations and whole-system backup only
   appUrl: need('DATABASE_URL'), // role nexus_app, always behind row level security
   masterKey: need('MASTER_KEY'),
+  masterKeyOld: process.env.MASTER_KEY_OLD || '', // only while the key is being changed: scripts/new-master-key.sh
   internalKey: process.env.INTERNAL_KEY || '',
   dataDir: process.env.DATA_DIR || './data',
   smtp: process.env.SMTP_URL || '', mailFrom: process.env.MAIL_FROM || '',

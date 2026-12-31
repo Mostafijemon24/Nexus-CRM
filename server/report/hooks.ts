@@ -2,6 +2,7 @@
 import type { FastifyInstance } from 'fastify';
 import { createHmac } from 'node:crypto';
 import { call } from '../campaigns.ts';
+import { barred } from '../law/hipaa.ts';
 import { open, seal, token } from '../crypto.ts';
 import { tx, type Q } from '../db.ts';
 import { account, audit, fail, id, limit, text } from '../http.ts';
@@ -28,7 +29,7 @@ export async function addHook(q: Q, a: { agency: string; account: string }, h: {
 }
 async function one(s: any) {
   const a = { agency: s.agency_id, account: s.account_id }, scope = { scope: 'account', ...a } as const; let error: string | null = null, code: number | null = null; const began = Date.now();
-  const x = await tx(scope, async q => { const h = await q.one('select * from rp_hooks where id = $1', [s.hook_id]); if (!h) return null; const b = s.body || await body(q, s); if (!s.body) await q.all('update rp_sends set body = $2 where id = $1', [s.id, b]); return { h, b } }); if (!x) return;
+  const x = await tx(scope, async q => { const h = await q.one('select * from rp_hooks where id = $1', [s.hook_id]); if (!h) return null; const no = await barred(q, a.account, 'webhook'); if (no) { await q.all(`update rp_sends set status = 'Failed', error = $2 where id = $1`, [s.id, no]); return null } const b = s.body || await body(q, s); if (!s.body) await q.all('update rp_sends set body = $2 where id = $1', [s.id, b]); return { h, b } }); if (!x) return;
   try { const r = await call(x.h.url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-nexus-event': s.event, 'x-nexus-delivery': s.id, 'x-nexus-signature': signed(secretFor(x.h), x.b) }, body: x.b, ms: 10_000 }); code = r.status; if (r.status < 200 || r.status > 299) error = `The other side answered with ${r.status}` } catch (e) { error = String((e as Error).message || 'Unknown problem').slice(0, 300) }
   const wait = error && code !== 410 && !s.data?.test ? AGAIN[s.tries - 1] : undefined;
   await tx(scope, async q => {
