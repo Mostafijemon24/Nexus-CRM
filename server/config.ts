@@ -13,6 +13,7 @@ export const config = {
   dataDir: process.env.DATA_DIR || './data',
   smtp: process.env.SMTP_URL || '', mailFrom: process.env.MAIL_FROM || '',
   privateMail: test || process.env.MAIL_PRIVATE === 'on', // a mail server inside your own network
+  privateAi: test || process.env.AI_PRIVATE === 'on', // an AI model server inside your own network
   google: { id: process.env.GOOGLE_CLIENT_ID || '', secret: process.env.GOOGLE_CLIENT_SECRET || '' },
   // Only the automated tests may point these at a fake server.
   googleApi: (test && process.env.TEST_GOOGLE) || '', s3Api: (test && process.env.TEST_S3) || '', twilioApi: (test && process.env.TEST_TWILIO) || '', aiApi: (test && process.env.TEST_AI) || '', stripeApi: (test && process.env.TEST_STRIPE) || '', paypalApi: (test && process.env.TEST_PAYPAL) || '',

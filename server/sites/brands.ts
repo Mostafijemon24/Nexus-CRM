@@ -4,10 +4,11 @@ import { at, crud, j } from '../crud.ts';
 import { connection, service, told } from '../connections.ts';
 import { tx, type Q } from '../db.ts';
 import { audit, fail, limit, maybe, oneOf, text } from '../http.ts';
-import { good } from '../out.ts';
+import { good, OutError } from '../out.ts';
+import { picture, provider } from '../talk/providers.ts';
 import { maker } from '../routes/designs.ts';
 import { ask, ready } from '../ai/client.ts';
-import { putMedia } from './media.ts';
+import { kindOf, putMedia } from './media.ts';
 
 const FONTS = ['Modern', 'Friendly', 'Classic', 'Clear', 'Hanken Grotesk'], hex = (v: unknown, d = '') => /^#[0-9a-f]{6}$/i.test(String(v)) ? String(v).toLowerCase() : d, pic = (v: unknown) => /^\/a\/[0-9a-f-]{36}$/.test(String(v)) ? String(v) : '';
 export const PICTURES = 'openai_images', SIZES = ['1080x1080', '1080x1350', '1080x1920', '1200x628', '1920x1080', '1280x720'];
@@ -30,10 +31,12 @@ export async function brands(app: FastifyInstance) {
   /* Creator studio */
   crud(app, { path: 'web/creations', table: 'creations', what: 'a design', order: 'x.updated_at desc', search: ['x.name'], filter: { kind: 'x.kind = ?' }, max: 2000,
     read: b => { const d = b.data || {}; if (JSON.stringify(d).length > 400_000 || !Array.isArray(d.pages) || d.pages.length > 10) fail(400, 'This is too large to save. Put fewer pictures in it.'); return { name: text(b.name, 'a name', 120, 1, 'name'), kind: oneOf(b.kind, ['Graphic', 'Image', 'Video', 'Carousel'] as const, 'a type'), size: oneOf(b.size, SIZES, 'a size'), about: maybe(b.about, 'about', 1000) || '', data: j(d), updated_at: new Date() } },
-    extra: async (q, c) => ({ brands: await q.all('select id, name, data, is_default from brands order by is_default desc, lower(name)'), pictures: !!await q.one('select 1 from connections where kind = $1 and user_id is null', [PICTURES]), ai: await ready(q), business: { name: c.account.name } }) });
+    extra: async (q, c) => ({ brands: await q.all('select id, name, data, is_default from brands order by is_default desc, lower(name)'), pictures: !!await q.one('select 1 from connections where kind = $1 and user_id is null', [PICTURES]) || !!await q.one(`select 1 from md_keys() where kind in ('openai', 'gemini')`), ai: await ready(q), business: { name: c.account.name } }) });
   /** A picture from a description. The key belongs to the account, and so does the bill. */
   app.post('/api/accounts/:acc/web/picture', async r => {
-    const c = await maker(r), b = r.body as any, about = text(b?.about, 'what the picture should show', 1000, 3, 'about'), size = ['1024x1024', '1024x1536', '1536x1024'].includes(b?.size) ? b.size : '1024x1024'; await limit('picture:' + c.account.id, 30, 60); const u = await connection(at(c), PICTURES); if (!u?.row) return fail(409, 'Connect OpenAI pictures first, in Integrations');
+    const c = await maker(r), b = r.body as any, about = text(b?.about, 'what the picture should show', 1000, 3, 'about'), size = ['1024x1024', '1024x1536', '1536x1024'].includes(b?.size) ? b.size : '1024x1024'; await limit('picture:' + c.account.id, 30, 60); const u = await connection(at(c), PICTURES), [wide, tall] = [size === '1536x1024', size === '1024x1536'], keep = async (d: Buffer) => { const type = kindOf(d); if (!type || !/^image\/(png|jpeg|webp)$/.test(type) || d.length > 8e6) return fail(502, 'No picture came back'); const [w, h] = size.split('x').map(Number); return await tx(c.scope, async q => { const f = await putMedia(q, c, { name: about.slice(0, 80), type, data: d, size: d.length, wide: w, high: h }); await audit(q, r, c.me, 'Made a picture with AI', about.slice(0, 100), at(c)); return { url: '/a/' + f.id } }) };
+    // Without a key only for this, the keys for all AI work are used: the company that was chosen for pictures first.
+    if (!u?.row) { const first = await tx(c.scope, q => q.one(`select data->>'picture' as picture from talk_settings where account_id = app_account()`)), p = await provider(at(c), first?.picture === 'gemini' ? ['gemini', 'openai'] : ['openai', 'gemini']); if (!p) return fail(409, 'Connect OpenAI or Google Gemini first, in AI settings'); return await keep(await picture(at(c), p, about, wide ? 'wide' : tall ? 'tall' : 'square').catch(e => e instanceof OutError ? fail(502, e.message) : Promise.reject(e))) }
     const x = await u.call('https://api.openai.com/v1/images/generations', { json: { model: 'gpt-image-1', prompt: about, size, n: 1 }, headers: { authorization: 'Bearer ' + u.secret.key }, ms: 120_000 }).catch(e => fail(502, e.message)); if (!x.ok) { const m = String(x.json?.error?.message || 'OpenAI refused this').slice(0, 300); if (x.status === 401) await told(at(c), u.row.id, m); return fail(502, m) }
     const d = Buffer.from(String(x.json?.data?.[0]?.b64_json || ''), 'base64'); if (d.subarray(0, 4).toString('hex') !== '89504e47' || d.length > 8e6) return fail(502, 'OpenAI sent no picture'); const [w, h] = size.split('x').map(Number); return await tx(c.scope, async q => { const f = await putMedia(q, c, { name: about.slice(0, 80), type: 'image/png', data: d, size: d.length, wide: w, high: h }); await audit(q, r, c.me, 'Made a picture with AI', about.slice(0, 100), at(c)); return { url: '/a/' + f.id } });
   });

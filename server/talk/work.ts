@@ -1,7 +1,8 @@
 // Agents that work in the background. A job is one task in plain words, a flow has exact steps; both run in the same way, one step after the other, and every step is written down.
 import type { FastifyInstance } from 'fastify';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { AiError, ask, MODELS, ready, type Msg } from '../ai/client.ts';
+import { AiError, ask, ready, setup, type Msg } from '../ai/client.ts';
+import { choices, isModel } from '../models/pick.ts';
 import { person } from '../ai/jobs.ts';
 import { call } from '../campaigns.ts';
 import { config } from '../config.ts';
@@ -22,7 +23,7 @@ export const STARTS = ['manual', 'schedule', 'contact', 'message', 'stale'], OPS
 export function workDoc(kind: 'job' | 'flow', b: any) {
   const s = b?.start || {}, l = b?.limits || {}, both = {
     start: { on: STARTS.includes(s.on) ? s.on as string : 'manual', time: /^([01]\d|2[0-3]):[0-5]\d$/.test(s.time) ? s.time as string : '07:00', days: (Array.isArray(s.days) ? s.days : [1, 2, 3, 4, 5, 6, 7]).map(Number).filter((d: number) => d >= 1 && d <= 7) as number[], after: num(s.after, 1, 365, 14) },
-    approve: ['send', 'all', 'none'].includes(b?.approve) ? b.approve as string : 'send', model: MODELS[b?.model] ? b.model as string : '', limits: { day: Math.round(num(l.day, 1, 1000, 50)), turns: Math.round(num(l.turns, 1, 40, 12)), month: num(l.month, .1, 10000, 10) },
+    approve: ['send', 'all', 'none'].includes(b?.approve) ? b.approve as string : 'send', model: isModel(b?.model) ? b.model : '', limits: { day: Math.round(num(l.day, 1, 1000, 50)), turns: Math.round(num(l.turns, 1, 40, 12)), month: num(l.month, .1, 10000, 10) },
   }; if (kind === 'job') return { ...both, job: str(b?.job, 6000), tools: tools(b?.tools), know: b?.know === true, web: b?.web === true, mcp: ids(b?.mcp) };
   let n = 0; const read = (v: unknown, deep: number): Node[] => (Array.isArray(v) && deep < 6 ? v : []).slice(0, 50).flatMap((x: any): Node[] => {
     if (++n > 100) return fail(400, 'An agent can have up to 100 steps'); const i = /^[\w-]{1,20}$/.test(x?.id) ? x.id as string : randomBytes(4).toString('hex'), save = word(x?.save) ? { save: word(x.save) } : {}, two = () => ({ yes: read(x.yes, deep + 1), no: read(x.no, deep + 1) });
@@ -178,7 +179,7 @@ export async function workRoutes(app: FastifyInstance) {
   crud(app, { path: 'work-agents', table: 'work_agents', what: 'an agent', need: 'admin', search: ['x.name'], filter: { kind: 'x.kind = ?' }, select: VIEW, order: 'x.created_at desc', max: 200,
     read: (b, _q, c, old) => { const kind = old?.kind || (b.kind === 'flow' ? 'flow' : 'job'); if (old && Number(b.rev) !== old.rev) fail(409, 'Somebody else changed this in the meantime. Open it again to see the newest version.', 'rev'); return { name: text(b.name, 'name', 120), draft: j(workDoc(kind, b.draft)), ...(old ? { rev: old.rev + 1, updated_at: new Date() } : { kind, created_by: c.me.id }) } },
     show: (x, _q, c) => { const s = new Set<string>(); each(nodesOf(x.draft), n => { for (const t of n.tools || []) s.add(t); if (n.tool) s.add(n.tool); if (n.web) s.add('web'); if (n.know) s.add('search_knowledge'); for (const m of n.mcp || []) s.add(m) }); let k = 0; each(nodesOf(x.draft), () => k++); return { ...x, nodes: k, tools: s.size, changed: j(x.live) !== j(x.draft), live: undefined, ...(c.admin ? {} : { draft: { start: x.draft.start, approve: x.draft.approve, job: x.draft.job } }) } },
-    extra: async q => ({ ai: await ready(q), deeds: DEEDS.map(d => ({ name: d.name, title: d.title, about: d.about, props: d.props, change: !!d.change, sends: !!d.sends })), mcp: await q.all(`select id, label, jsonb_array_length(coalesce(config->'allowed', '[]')) as tools from connections where kind = 'mcp' order by created_at`), models: Object.entries(MODELS).map(([k, m]) => [k, m.name]) }) });
+    extra: async q => ({ ai: await ready(q), deeds: DEEDS.map(d => ({ name: d.name, title: d.title, about: d.about, props: d.props, change: !!d.change, sends: !!d.sends })), mcp: await q.all(`select id, label, jsonb_array_length(coalesce(config->'allowed', '[]')) as tools from connections where kind = 'mcp' order by created_at`), models: choices(await setup(q)).filter(m => m.in !== null).map(m => [m.id, m.name]) }) });
   const one = async (q: Q, r: any) => await q.one('select * from work_agents where id = $1 for update', [id(r.params.id)]) || fail(404, 'Not found');
   app.get(U + '/:id/check', async r => { const c = await account(r, 'admin'); return await tx(c.scope, async q => { const x = await one(q, r); return { problems: problems(x.draft, await known(q)), versions: await q.all('select v.version, v.at, u.name as who from work_versions v left join users u on u.id = v.user_id where v.agent_id = $1 order by v.version desc limit 100', [x.id]) } }) });
   app.post(U + '/:id/publish', async r => {

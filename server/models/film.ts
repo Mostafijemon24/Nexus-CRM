@@ -1,0 +1,43 @@
+// Films made by a model: what each one can do, what it costs, how to order one, and how to ask whether it is ready.
+import { config } from '../config.ts';
+import { out, OutError, why } from '../out.ts';
+import { outside } from '../mailbox.ts';
+import { RUNWAY } from './companies.ts';
+
+export type Order = { about: string; shape: string; seconds: number; quality: string; sound: boolean; picture: { type: string; data: Buffer } | null };
+export type Film = { name: string; about: string; company: 'gemini' | 'runway'; /** Lengths in seconds */ seconds: number[]; shapes: string[]; qualities: string[]; sound: 'always' | 'choice' | 'none'; picture: 'can' | 'must'; words: number; /** Dollars for a second. The key is the quality, with + when the sound is charged. */ price: Record<string, number>; least?: number; from: string; at: string };
+const upTo = (a: number, z: number) => Array.from({ length: z - a + 1 }, (_, i) => a + i), RW = { company: 'runway' as const, from: 'docs.dev.runwayml.com', at: '2026-12-31', words: 1000 };
+/** Models and limits: @google/genai 3.12 and ai.google.dev for Google, @runwayml/sdk 4.32 and Runway's price list for the others. Google charges by tokens; the dollars for a second follow from its own numbers. */
+export const FILMS: Record<string, Film> = {
+  'gemini:gemini-omni-1.2-flash': { name: 'Gemini Omni Flash', about: 'Films with sound, from words or from a picture.', company: 'gemini', seconds: upTo(3, 15), shapes: ['16:9', '9:16'], qualities: ['720p', '360p', '1080p'], sound: 'always', picture: 'can', words: 4000, price: { '360p': .023, '720p': .0695, '1080p': .104 }, from: 'ai.google.dev', at: '2026-12-31' },
+  'runway:gen4.5': { ...RW, name: 'Runway Gen-4.5', about: 'Calm, well led pictures without sound.', seconds: upTo(2, 10), shapes: ['16:9', '9:16', '1:1'], qualities: ['720p'], sound: 'none', picture: 'can', price: { '720p': .12 } },
+  'runway:gen4_turbo': { ...RW, name: 'Runway Gen-4 Turbo', about: 'Quick and cheaper. Needs a picture to start from.', seconds: upTo(2, 10), shapes: ['16:9', '9:16', '1:1'], qualities: ['720p'], sound: 'none', picture: 'must', price: { '720p': .05 }, least: .1 },
+  'runway:veo3.1_fast': { ...RW, name: 'Google Veo 3.1 Fast through Runway', about: 'With or without sound.', seconds: [4, 6, 8], shapes: ['16:9', '9:16'], qualities: ['720p', '1080p'], sound: 'choice', picture: 'can', price: { '720p': .1, '720p+': .15, '1080p': .1, '1080p+': .15 } },
+  'runway:veo3.1': { ...RW, name: 'Google Veo 3.1 through Runway', about: 'The best quality, at the highest price.', seconds: [4, 6, 8], shapes: ['16:9', '9:16'], qualities: ['720p', '1080p'], sound: 'choice', picture: 'can', price: { '720p': .2, '720p+': .4, '1080p': .2, '1080p+': .4 } },
+};
+/** sec: a price for one second that a person entered; it stands for the first quality, and the others move with it. */
+export const filmCost = (m: string, o: { seconds: number; quality: string; sound: boolean }, sec?: number) => { const f = FILMS[m]!, k = f.sound === 'choice' && o.sound ? o.quality + '+' : o.quality, base = f.price[f.sound === 'choice' ? f.qualities[0] + '+' : f.qualities[0]!]!; return Math.round(Math.max(f.least || 0, f.price[k]! * (sec === undefined ? 1 : sec / base) * o.seconds) * 1e4) / 1e4 };
+export type State = { state: 'working' } | { state: 'done'; get: () => Promise<Buffer>; cost?: number } | { state: 'failed'; why: string; paid: boolean };
+export class Refused extends Error { key: boolean; busy: boolean; constructor(m: string, key = false, busy = false) { super(m); this.key = key; this.busy = busy } }
+const G = 'https://generativelanguage.googleapis.com/v1beta', SIZE: Record<string, string> = { '16:9720p': '1280:720', '9:16720p': '720:1280', '1:1720p': '960:960', '16:91080p': '1920:1080', '9:161080p': '1080:1920' };
+const rw = (key: string) => ({ authorization: 'Bearer ' + key, 'x-runway-version': '2024-11-06' }), check = (r: Awaited<ReturnType<typeof out>>, who: string) => { if (!r.ok) throw new Refused(r.status === 401 ? `${who} does not accept this key` : why(r, `${who} refused this`), r.status === 401 || r.status === 402, r.status === 429 || r.status >= 500); return r.json };
+/** Orders a film. The answer is the number under which it is made. */
+export async function order(model: string, key: string, o: Order): Promise<{ id: string; cost?: number }> {
+  const f = FILMS[model]!, bare = model.slice(model.indexOf(':') + 1), pic = o.picture && `data:${o.picture.type};base64,${o.picture.data.toString('base64')}`;
+  if (f.company === 'gemini') {
+    const j = check(await out(G + '/interactions', { headers: { 'x-goog-api-key': key }, json: { model: bare, input: [{ type: 'text', text: o.about }, ...(o.picture ? [{ type: 'image', data: o.picture.data.toString('base64'), mime_type: o.picture.type }] : [])], response_format: { type: 'video', aspect_ratio: o.shape, duration: o.seconds + 's', resolution: o.quality, delivery: 'uri' }, background: true, generation_config: { video_config: { task: o.picture ? 'image_to_video' : 'text_to_video' } } }, ms: 90_000 }), 'Google'); if (!j?.id) throw new OutError('Google sent no number for this film'); return { id: String(j.id) };
+  }
+  const ratio = SIZE[o.shape + o.quality]!, text = !o.picture, j = check(await out(`${RUNWAY}/v1/${text ? 'text_to_video' : 'image_to_video'}`, { headers: rw(key), json: { model: bare, promptText: o.about, ...(text ? {} : { promptImage: pic }), ratio, duration: o.seconds, ...(f.sound === 'choice' ? { audio: o.sound } : {}) }, ms: 90_000 }), 'Runway'); if (!j?.id) throw new OutError('Runway sent no number for this film'); const c = Number(j.estimatedCost?.credits); return { id: String(j.id), ...(c > 0 ? { cost: c / 100 } : {}) };
+}
+const grab = async (url: string, headers: Record<string, string> = {}) => { let u: URL; try { u = new URL(url) } catch { throw new OutError('The address of the film is not correct') } if (u.protocol !== 'https:') throw new OutError('The address of the film is not correct'); if (!config.outApi) await outside(u.hostname, false).catch(() => { throw new OutError('The address of the film is not correct') }); const r = await out(url, { headers, ms: 180_000 }); if (!r.ok) throw new OutError('The film could not be fetched', r.status); return r.data };
+export async function look(model: string, key: string, id: string): Promise<State> {
+  if (FILMS[model]!.company === 'gemini') {
+    const j = check(await out(`${G}/interactions/${encodeURIComponent(id)}`, { headers: { 'x-goog-api-key': key }, ms: 120_000 }), 'Google'), s = String(j?.status || ''), v = (j?.steps || []).filter((x: any) => x.type === 'model_output').flatMap((x: any) => x.content || []).find((x: any) => x.type === 'video' && (x.data || x.uri));
+    if (v) { const n = Number((j.usage?.output_tokens_by_modality || []).find((x: any) => String(x.modality).toLowerCase() === 'video')?.tokens); return { state: 'done', ...(n > 0 ? { cost: n * 12 / 1e6 } : {}), get: async () => { if (v.data) return Buffer.from(v.data, 'base64'); const u = String(v.uri), own = new URL(u).host === 'generativelanguage.googleapis.com'; return await grab(own && !/alt=media/.test(u) ? u.replace(/(:download)?(\?.*)?$/, ':download?alt=media') : u, own ? { 'x-goog-api-key': key } : {}) } } }
+    if (/^(failed|cancelled|incomplete|budget_exceeded|completed)$/.test(s)) { const e = j.errors?.[0]?.message || (j.steps || []).find((x: any) => x.type === 'error')?.error?.message || (j.steps || []).flatMap((x: any) => x.content || []).find((x: any) => x.type === 'text')?.text; return { state: 'failed', why: String(e || 'Google could not make this film').slice(0, 300), paid: s === 'completed' || s === 'incomplete' } } return { state: 'working' };
+  }
+  const j = check(await out(`${RUNWAY}/v1/tasks/${encodeURIComponent(id)}`, { headers: rw(key) }), 'Runway'); if (j.status === 'SUCCEEDED' && j.output?.[0]) return { state: 'done', get: () => grab(String(j.output[0])) };
+  // What Runway charges for a film that it refused is not known for certain, so the full price counts.
+  if (/^(FAILED|CANCELLED|SUCCEEDED)$/.test(j.status)) return { state: 'failed', why: String(j.failure || 'Runway could not make this film').slice(0, 300), paid: /^SAFETY/.test(String(j.failureCode || '')) }; return { state: 'working' };
+}
+export async function cancel(model: string, key: string, id: string) { if (FILMS[model]!.company === 'gemini') await out(`${G}/interactions/${encodeURIComponent(id)}/cancel`, { method: 'POST', headers: { 'x-goog-api-key': key }, json: {} }); else await out(`${RUNWAY}/v1/tasks/${encodeURIComponent(id)}`, { method: 'DELETE', headers: rw(key) }) }
