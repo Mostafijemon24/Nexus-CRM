@@ -59,7 +59,7 @@ export default async function (app: FastifyInstance) {
       return { features: FEATURES, services: Object.entries(SERVICES).filter(([, s]) => s.level !== 'agency').map(([kind, s]) => ({ kind, name: s.name, about: s.about, icon: s.icon || null, approval: s.approval || null, off: rows.some(x => !x.account_id && x.kind === kind && !x.is_on) })), accounts: l.map(a => ({ id: a.id, name: a.name, plan: a.plan?.name || null, off: missing(a.plan), apps: Object.fromEntries(rows.filter(x => x.account_id === a.id).map(x => [x.kind, x.is_on])) })) } });
   });
   app.put('/api/agency/apps', async r => {
-    const c = await agency(r), b = r.body as any, on = b?.on === true, acc = b?.account ? id(b.account) : null, kind = String(b?.kind || ''), f = (FEATURES as readonly string[]).includes(kind); if (!f && !SERVICES[kind]) return fail(404, 'Not found');
+    const c = await agency(r), b = r.body as any, on = b?.on === true, acc = b?.account ? id(b.account) : null, kind = String(b?.kind || ''), f = (FEATURES as readonly string[]).includes(kind); if (!f && !Object.hasOwn(SERVICES, kind)) return fail(404, 'Not found');
     await tx(c.scope, async q => {
       if (acc && !await q.one('select 1 from accounts where id = $1', [acc])) return fail(404, 'Not found');
       if (!f) { if (!acc) { await q.all('delete from agency_apps where kind = $1', [kind]); if (!on) await q.all('insert into agency_apps (agency_id, kind, is_on) values ($1, $2, false)', [c.agency.id, kind]) } else await q.all('insert into agency_apps (agency_id, account_id, kind, is_on) values ($1, $2, $3, $4) on conflict (agency_id, account_id, kind) do update set is_on = excluded.is_on', [c.agency.id, acc, kind, on]) }

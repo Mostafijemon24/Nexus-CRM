@@ -24,7 +24,7 @@ export async function heard(q: Q, at: At, m: { contact: string; channel: Ch; vis
 
 const lines = async (q: Q, t: any): Promise<Line[]> => (await q.all(`select m.is_out, m.channel, m.body, m.subject, m.auto, m.at, u.name as who, (select string_agg(f.name, ', ') from files f where f.message_id = m.id) as files from messages m left join users u on u.id = m.user_id where m.contact_id = $1 and m.channel <> 'Call' and ($2::uuid is null or m.visitor_id = $2) and ($3 <> 'Chat' or m.visitor_id = $2) and m.status not in ('Scheduled', 'Cancelled', 'Failed') and not m.bulk order by m.at desc, m.id limit 30`, [t.contact_id, t.visitor_id, t.channel])).reverse().map(m => ({ r: m.is_out ? 'us' as const : 'them' as const, x: (m.channel === 'Email' ? unquote(m.body) : m.body).slice(0, 3000) + (m.files ? ` [files: ${m.files}]` : ''), who: m.is_out ? m.who ? `${m.who} from the team` : m.auto && m.auto !== 'AI agent' ? 'Automatic message' : 'You' : undefined }));
 /** Only what is new in an email, without the older mails below it. */
-export const unquote = (s: string) => { const i = s.search(/\n\s*(>|On .{5,200}wrote:|-{3,}\s*(Original|Forwarded)|_{10,}|From: .+\n)/i); return (i > 0 ? s.slice(0, i) : s).trim() };
+export const unquote = (s: string) => { const i = s.search(/\n[^\S\n]*(>|On .{5,200}wrote:|-{3,}\s*(Original|Forwarded)|_{10,}|From: .+\n)/i); return (i > 0 ? s.slice(0, i) : s).trim() };
 
 /** Writes and sends one answer. Several programs may try the same one; only the first gets it. */
 export async function turn(at: At, id: string): Promise<void> {

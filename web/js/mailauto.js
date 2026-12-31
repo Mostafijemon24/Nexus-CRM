@@ -1,7 +1,7 @@
 // Email automation: a row of emails that send themselves, with the time between them. Under the hood it is an automation like any other.
 const MSTART=['form','contact_new','tag_added','booked','visit','deal_stage','deal_status','date','quiet','replied','schedule'];
 const mcur=()=>WFL.mails?.find(m=>m.id===WFL.sel)||WFL.mails?.[0];
-WROOT.mail={get:mcur,snap:wsnapOnce,done:re=>{wtouch();if(re)return draw(true);const m=mcur(),e=$(`[data-mail="${m.id}"] b`);if(e)e.innerHTML=u(m.subject||'…');msee()}};
+WROOT.mail={get:mcur,snap:wsnapOnce,done:re=>{wtouch();if(re)return draw(true);const m=mcur(),e=$(`[data-mail="${esc(m.id)}"] b`);if(e)e.innerHTML=u(m.subject||'…');msee()}};
 WROOT.mtrig={get:()=>WFL.trig[0],snap:()=>{},done:()=>{wtouch();const b=$('#mstb');if(b)b.innerHTML=mstart()}};
 WROOT.mstop={get:()=>WFL.set,snap:()=>{},done:()=>wtouch()};
 /** A designed email with the sample names in it. */

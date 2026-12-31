@@ -2,7 +2,7 @@
 // Each company in this folder answers those requests in its own way: api() for what we ask, read() for what it tells us, write() for the instructions of a call.
 import { config } from '../config.ts';
 import { tx, type Q } from '../db.ts';
-import { outside } from '../mailbox.ts';
+import { fetchFrom } from '../campaigns.ts';
 import { out, OutError, type Out } from '../out.ts';
 import { secret, type At, type Channel, type NewFile } from '../talk.ts';
 import { el, plain, TwilioError, type Login } from '../twilio.ts';
@@ -56,9 +56,9 @@ export async function ask(name: string, url: string, o: Parameters<typeof out>[1
   throw new TwilioError(known || (n.text ? `${name}: ${String(n.text).slice(0, 220)}` : `${name} answered with an error (${r.status})`), r.status, Number(n.code) || 0);
 }
 /** A file at an address that the company gave us. */
-export async function fetchFile(url: string, headers: Record<string, string> = {}, max = 10e6): Promise<Buffer> { const u = new URL(url); if (u.protocol !== 'https:' || u.username) throw new Error('Unknown address'); if (!config.test) await outside(u.hostname, false); const r = await out(url, { headers, ms: 15_000 }); if (!r.ok) throw new Error('Not there'); if (r.data.length > max) throw new Error('Too large'); return r.data }
+export async function fetchFile(url: string, headers: Record<string, string> = {}, max = 10e6): Promise<Buffer> { const r = await fetchFrom(url, { headers, max }); if (!r.ok) throw new Error('Not there'); return r.data }
 /** A recording, or the part of it that the browser asked for. */
-export async function sound(url: string, headers: Record<string, string>, range?: string): Promise<Response> { const u = new URL(url); if (u.protocol !== 'https:') return new Response(null, { status: 404 }); if (!config.test) await outside(u.hostname, false); const r = await out(url, { headers: { ...headers, ...(range ? { range } : {}) }, ms: 60_000 }), h: Record<string, string> = { 'content-length': String(r.data.length) }; for (const k of ['content-range', 'accept-ranges']) if (r.headers.get(k)) h[k] = r.headers.get(k)!; return new Response(new Uint8Array(r.data), { status: r.status, headers: h }) }
+export async function sound(url: string, headers: Record<string, string>, range?: string): Promise<Response> { if (!/^https:/.test(url)) return new Response(null, { status: 404 }); const r = await fetchFrom(url, { headers: { ...headers, ...(range ? { range } : {}) }, ms: 60_000, max: 300e6 }), h: Record<string, string> = { 'content-length': String(r.data.length) }; for (const k of ['content-range', 'accept-ranges']) if (r.headers[k]) h[k] = String(r.headers[k]); return new Response(new Uint8Array(r.data), { status: r.status, headers: h }) }
 export const e = encodeURIComponent, bare = (p: string) => p.replace(/\D/g, ''), plus = (p: unknown) => { const s = String(p ?? ''); return /^\d{7,15}$/.test(s) ? '+' + s : s };
 
 /* ---- What has to be remembered about a running call ---- */

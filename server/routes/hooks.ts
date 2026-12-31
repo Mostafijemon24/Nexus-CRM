@@ -129,5 +129,7 @@ export default async function (app: FastifyInstance) {
     const x = await withPhones(at, await tx({ scope: 'account', ...at }, q => f!({ c, at, b, z: r.query as any, q, ...extra }))); return p.type(x ? 'text/xml; charset=utf-8' : 'text/plain').send(x);
   });
   /** Pictures that go out in a text message. Twilio fetches them here with a link that stops working after two days. */
-  app.get('/hooks/file/:token', async (r, p) => { const t = unsign((r.params as any).token); if (t?.k !== 'file') return fail(404, 'Not found'); const f = await tx({ scope: 'account', agency: t.g, account: t.c }, q => q.one('select type, data from files where id = $1', [t.f])); if (!f) return fail(404, 'Not found'); return p.type(f.type).header('cache-control', 'private').send(f.data) });
+  app.get('/hooks/file/:token', async (r, p) => { const t = unsign((r.params as any).token); if (t?.k !== 'file') return fail(404, 'Not found'); const f = await tx({ scope: 'account', agency: t.g, account: t.c }, q => q.one('select type, data from files where id = $1', [t.f])); if (!f) return fail(404, 'Not found'); // Whoever sent the file also named its kind. A page or a script of theirs must never run at our own address.
+    const t2 = String(f.type).split(';')[0]!.trim().toLowerCase(), ok = /^(image\/(?!svg)[\w.+-]+|audio\/[\w.+-]+|video\/[\w.+-]+|text\/(vcard|x-vcard|plain|csv|calendar)|application\/(pdf|zip|msword|rtf|vnd\.[\w.-]+))$/.test(t2);
+    return p.type(ok ? t2 : 'application/octet-stream').header('content-security-policy', "default-src 'none'; sandbox").header('content-disposition', ok ? 'inline' : 'attachment').header('cache-control', 'private').send(f.data) });
 }

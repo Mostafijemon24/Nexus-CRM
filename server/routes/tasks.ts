@@ -1,7 +1,7 @@
 // Tasks: what has to be done, by whom, and by when. Dates are in the time zone of the account.
 import type { FastifyInstance } from 'fastify';
 import { tx, type Q } from '../db.ts';
-import { account, fail, id, isId, maybe, oneOf, text } from '../http.ts';
+import { account, fail, id, isId, maybe, oneOf, own, text } from '../http.ts';
 import { contactOf, date, PEOPLE, personOf } from './deals.ts';
 
 type Acc = Awaited<ReturnType<typeof account>>;
@@ -17,7 +17,7 @@ export const tasksOf = (q: Q, who: string | null, zone: string, col: 'contact_id
 
 export default async function (app: FastifyInstance) {
   app.get(B, async r => {
-    const c = await account(r), z = r.query as any, v: unknown[] = [mine(c), c.account.timezone], w = [MINE, LISTS[z.list] || LISTS.open!], page = Math.min(Math.max(parseInt(z.page) || 1, 1), 2000), add = (s: string, x: unknown) => { v.push(x); w.push(s.replaceAll('?', '$' + v.length)) };
+    const c = await account(r), z = r.query as any, v: unknown[] = [mine(c), c.account.timezone], w = [MINE, own(LISTS, z.list) || LISTS.open!], page = Math.min(Math.max(parseInt(z.page) || 1, 1), 2000), add = (s: string, x: unknown) => { v.push(x); w.push(s.replaceAll('?', '$' + v.length)) };
     if (z.who === 'nobody') w.push('t.assignee_id is null'); else if (isId(z.who)) add('t.assignee_id = ?', z.who); if (['Low', 'Medium', 'High'].includes(z.priority)) add('t.priority = ?', z.priority);
     for (const x of String(z.q || '').toLowerCase().slice(0, 100).split(/\s+/).filter(Boolean).slice(0, 5)) add('(lower(t.title) like ? or k.search like ? or lower(d.name) like ?)', `%${x.replace(/[\\%_]/g, '\\$&')}%`);
     const order = z.list === 'done' ? 't.done_at desc' : `t.due_on nulls last, t.due_time nulls last, array_position(array['High', 'Medium', 'Low'], t.priority), t.created_at`;

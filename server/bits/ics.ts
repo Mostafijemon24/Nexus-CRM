@@ -38,7 +38,7 @@ function told(z: Part): Zone {
     for (const x of l) { if (x.start > w) continue; const r = line(x.p, 'RRULE'), all = [x.start, ...x.p.lines.filter(d => d.name === 'RDATE').flatMap(d => d.v.split(',').map(wall))]; if (r) all.push(...times(r.v, x.start, u => u - x.from, w - 800 * DAY, w)); for (const t of all) if (t <= w && t > best) { best = t; o = x.to } } if (known.size > 5000) known.clear(); known.set(k + (w % DAY), o) } return w - o };
 }
 const zoneOf = (cal: Part, id: string | undefined, own: Zone): Zone => {
-  if (!id) return own; const z = cal.parts.find(p => p.kind === 'VTIMEZONE' && line(p, 'TZID')?.v.trim() === id);
+  if (!id) return own; id = id.slice(0, 200); const z = cal.parts.find(p => p.kind === 'VTIMEZONE' && line(p, 'TZID')?.v.trim() === id);
   for (const n of [id, z && line(z, 'X-LIC-LOCATION')?.v.trim(), /([A-Z][A-Za-z_]+\/[A-Za-z_+\-/]+)$/.exec(id)?.[1]]) { const f = n && clock(n); if (f) return named(f) } return z ? told(z) : own;
 };
 

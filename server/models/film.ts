@@ -1,7 +1,6 @@
 // Films made by a model: what each one can do, what it costs, how to order one, and how to ask whether it is ready.
-import { config } from '../config.ts';
 import { out, OutError, why } from '../out.ts';
-import { outside } from '../mailbox.ts';
+import { fetchFrom } from '../campaigns.ts';
 import { RUNWAY } from './companies.ts';
 
 export type Order = { about: string; shape: string; seconds: number; quality: string; sound: boolean; picture: { type: string; data: Buffer } | null };
@@ -29,7 +28,7 @@ export async function order(model: string, key: string, o: Order): Promise<{ id:
   }
   const ratio = SIZE[o.shape + o.quality]!, text = !o.picture, j = check(await out(`${RUNWAY}/v1/${text ? 'text_to_video' : 'image_to_video'}`, { headers: rw(key), json: { model: bare, promptText: o.about, ...(text ? {} : { promptImage: pic }), ratio, duration: o.seconds, ...(f.sound === 'choice' ? { audio: o.sound } : {}) }, ms: 90_000 }), 'Runway'); if (!j?.id) throw new OutError('Runway sent no number for this film'); const c = Number(j.estimatedCost?.credits); return { id: String(j.id), ...(c > 0 ? { cost: c / 100 } : {}) };
 }
-const grab = async (url: string, headers: Record<string, string> = {}) => { let u: URL; try { u = new URL(url) } catch { throw new OutError('The address of the film is not correct') } if (u.protocol !== 'https:') throw new OutError('The address of the film is not correct'); if (!config.outApi) await outside(u.hostname, false).catch(() => { throw new OutError('The address of the film is not correct') }); const r = await out(url, { headers, ms: 180_000 }); if (!r.ok) throw new OutError('The film could not be fetched', r.status); return r.data };
+const grab = async (url: string, headers: Record<string, string> = {}) => { let r; try { r = await fetchFrom(url, { headers, ms: 180_000, max: 300e6 }) } catch (e: any) { throw new OutError(/web address|on the internet|not found|Invalid URL/.test(e.message) ? 'The address of the film is not correct' : 'The film could not be fetched') } if (!r.ok) throw new OutError('The film could not be fetched', r.status); return r.data };
 export async function look(model: string, key: string, id: string): Promise<State> {
   if (FILMS[model]!.company === 'gemini') {
     const j = check(await out(`${G}/interactions/${encodeURIComponent(id)}`, { headers: { 'x-goog-api-key': key }, ms: 120_000 }), 'Google'), s = String(j?.status || ''), v = (j?.steps || []).filter((x: any) => x.type === 'model_output').flatMap((x: any) => x.content || []).find((x: any) => x.type === 'video' && (x.data || x.uri));

@@ -18,7 +18,7 @@ const NAMES: Record<string, string> = { en: 'English', bn: 'বাংলা', hi
 export function safe(h: unknown): string {
   const st: string[] = []; let o = '', skip = ''; const BL = /^(h2|h3|p|ul|ol|li|blockquote|pre)$/, un = (s: string) => draw.txt(s.replace(/</g, '&lt;')), shut = () => { o += `</${st.pop()}>` };
   const to = (k: string) => { while (st.length && st.at(-1) !== k) shut(); }, ends = () => { while (st.length && !/^(li|blockquote|ul|ol)$/.test(st.at(-1)!)) shut() };
-  for (const m of String(h ?? '').slice(0, 400000).matchAll(/<!--[\s\S]*?(?:-->|$)|<(\/?)([a-z][a-z0-9]*)((?:"[^"]*"|'[^']*'|[^>"'])*)>|<|[^<]+/gi)) {
+  for (const m of String(h ?? '').slice(0, 400000).matchAll(/<!--[\s\S]*?(?:-->|$)|<(\/?)([a-z][a-z0-9]*)([^<>"']*(?:(?:"[^"]*"|'[^']*')[^<>"']*){0,60})>|<|[^<]+/gi)) {
     const end = m[1] === '/', a = m[3] || ''; let k = (m[2] || '').toLowerCase(); if (skip) { if (end && k === skip) skip = ''; continue } if (m[0].startsWith('<!--')) continue;
     if (!k) { const s = un(m[0]); if (!s) continue; if (!s.trim() && /^(ul|ol)$/.test(st.at(-1) || 'ul')) continue; if (!st.length) { o += '<p>'; st.push('p') } if (/^(ul|ol)$/.test(st.at(-1)!)) { o += '<li>'; st.push('li') } o += esc(s); continue }
     if (/^(script|style|iframe|svg|math|template|noscript|textarea|title|object|head)$/.test(k)) { if (!end && !/\/\s*$/.test(a)) skip = k; continue }
@@ -30,7 +30,7 @@ export function safe(h: unknown): string {
     if (k === 'a') { const u = draw.safeUrl(at('href')); if (u && !u.startsWith('{{') && !st.includes('a')) { if (!st.length) { o += '<p>'; st.push('p') } o += `<a href="${esc(u)}"${/^https?:/i.test(u) ? ' rel="noopener" target="_blank"' : ''}>`; st.push('a') } continue }
     if (/^[biu]$|^code$/.test(k) && !st.includes(k)) { if (!st.length) { o += '<p>'; st.push('p') } o += `<${k}>`; st.push(k) }
   }
-  while (st.length) shut(); return o.replace(/<(b|i|u|a|code)[^>]*><\/\1>/g, '').replace(/<(p|h2|h3|li|blockquote|pre|ul|ol)>(\s|<br>)*<\/\1>/g, '').slice(0, 300000);
+  while (st.length) shut(); return o.replace(/<(b|i|u|a|code)[^<>]*><\/\1>/g, '').replace(/<(p|h2|h3|li|blockquote|pre|ul|ol)>(\s|<br>)*<\/\1>/g, '').slice(0, 300000);
 }
 export const plain = (h: string) => draw.txt(h.replace(/<\/(p|h2|h3|li|blockquote|pre)>|<br>/g, '\n')).replace(/\n{3,}/g, '\n\n').trim();
 const slugOf = (s: string, or: string) => s.toLowerCase().normalize('NFKC').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 80) || or;

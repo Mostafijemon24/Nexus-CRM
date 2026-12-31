@@ -1,7 +1,7 @@
 // Agents that work in the background. A job is one task in plain words, a flow has exact steps; both run in the same way, one step after the other, and every step is written down.
 import type { FastifyInstance } from 'fastify';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { AiError, ask, ready, setup, type Msg } from '../ai/client.ts';
+import { AiError, ask, ready, setup, type Msg, bare } from '../ai/client.ts';
 import { choices, isModel } from '../models/pick.ts';
 import { person } from '../ai/jobs.ts';
 import { call } from '../campaigns.ts';
@@ -156,14 +156,17 @@ How you work:
     await q.all('update work_runs set cost = cost + $2, turns = turns + 1, tries = 0, chat = $3 where id = $1', [r.id, a.cost.toFixed(6), j([...chat, { role: 'assistant', content: a.blocks }])]);
     for (const b of a.blocks as any[]) if (b.type === 'server_tool_use') await note(q, r, 'Searched the web', String(b.input?.query || '')); else if (b.type === 'mcp_tool_use') await note(q, r, 'Used an outside tool', `${b.name} ${JSON.stringify(b.input)}`);
     if (a.stop === 'max_tokens') throw new AiError('failed', 'The answer became too long. Ask for something smaller.'); if (a.stop === 'pause_turn') return;
-    if (a.stop === 'tool_use') { const uses = (a.blocks as any[]).filter(b => b.type === 'tool_use').map((b): Use => { const D = list.includes(b.name) ? DEED.get(b.name) : null; return { id: b.id, name: b.name, input: b.input || {}, state: !D ? 'done' : needs(d, D, r.test) ? 'wait' : 'todo', ...(D ? {} : { out: 'This tool does not exist.' }) } }); return void await q.all('update work_runs set ask = $2 where id = $1', [r.id, { uses }]) }
+    if (a.stop === 'tool_use') { const uses = (a.blocks as any[]).filter(b => b.type === 'tool_use').map((b): Use => { const D = list.includes(b.name) ? DEED.get(b.name) : null; return { id: b.id, name: b.name, input: b.input || {}, state: !D ? 'done' : needs(d, D, r.test) || steered(d, r, D, b.input, a.blocks as any[]) ? 'wait' : 'todo', ...(D ? {} : { out: 'This tool does not exist.' }) } }); return void await q.all('update work_runs set ask = $2 where id = $1', [r.id, { uses }]) }
     await note(q, r, 'Answer', a.text); await q.all('update work_runs set data = $2 where id = $1', [r.id, { ...r.data, v: { ...r.data.v, [n.save || 'answer']: a.text.slice(0, 20000) } }]); await to(q, r, after(nodesOf(d), n.id));
   }); return true;
 }
 /** A test stores and sends nothing, so nobody has to approve anything. */
 const needs = (d: Work, D: { change?: true; sends?: true }, test: boolean) => !test && (d.approve === 'all' ? !!D.change : d.approve === 'send' ? !!D.sends : false);
+/** An agent that a customer's own words started may do more than the team wants when these words say so. What it sends then waits for a person if it goes to somebody else, or if the agent has looked at other people before. */
+const WIDE = /^(find_contacts|list_|numbers)/;
+const steered = (d: Work, r: Run, D: { sends?: true }, input: any, now: any[]) => !r.test && d.start.on === 'message' && !!r.data.text && !!D.sends && (input?.contact !== r.contact_id || [...r.chat.flatMap((m: any) => Array.isArray(m.content) ? m.content : []), ...now].some((b: any) => b.type === 'tool_use' && (WIDE.test(b.name) || b.name === 'read_contact' && b.input?.contact !== r.contact_id)));
 const clockWords = (z: string) => new Intl.DateTimeFormat('en-GB', { dateStyle: 'full', timeStyle: 'short', timeZone: z }).format(new Date()) + ` (${z}), date ${new Intl.DateTimeFormat('en-CA', { timeZone: z }).format(new Date())}`;
-async function about(q: Q, at: At, r: Run) { const p = r.contact_id ? await person(q, r.contact_id) : ''; return [r.data.text && `What started this:\n<message>\n${r.data.text}\n</message>`, p && `The contact (id=${r.contact_id}):\n<contact>\n${p}\n</contact>`, Object.keys(r.data.v).length && `From earlier steps:\n<results>\n${Object.entries(r.data.v).map(([k, y]) => `${k}: ${String(y).slice(0, 8000)}`).join('\n')}\n</results>`].filter(Boolean).join('\n\n') || 'There is no further information.' }
+async function about(q: Q, at: At, r: Run) { const p = r.contact_id ? await person(q, r.contact_id) : ''; return [r.data.text && `What started this:\n<message>\n${bare(r.data.text)}\n</message>`, p && `The contact (id=${r.contact_id}):\n<contact>\n${bare(p)}\n</contact>`, Object.keys(r.data.v).length && `From earlier steps:\n<results>\n${Object.entries(r.data.v).map(([k, y]) => `${k}: ${bare(String(y).slice(0, 8000))}`).join('\n')}\n</results>`].filter(Boolean).join('\n\n') || 'There is no further information.' }
 /** Uses a tool at most once: it is marked before it starts, so that after a crash it is not done a second time. */
 async function once(at: At, mine: Mine, r: Run, u: Use): Promise<string> {
   const D = DEED.get(u.name)!; if (u.state === 'doing' && D.change) return 'It is not known whether this was done, because the server was started again. Check it before you try again.';

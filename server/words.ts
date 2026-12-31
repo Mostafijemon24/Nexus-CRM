@@ -9,4 +9,4 @@ const NUM = /\d[\d.,:]*\d|\d/g;
 export const t = (lang: string, s: string) => { const b = book(lang), v = b[s]; if (v || !/\d/.test(s)) return v || s; const n = s.match(NUM) || []; let i = 0; return b[s.replace(NUM, '#')]?.replace(/#/g, () => n[i++] ?? '') || s; };
 export const langOf = (v: unknown, or = 'en') => LANGS.includes(String(v)) ? String(v) : or;
 const LOCALE: Record<string, string> = { en: 'en-GB', bn: 'bn-BD-u-nu-latn', ar: 'ar-u-nu-latn', ur: 'ur-u-nu-latn', hi: 'hi-u-nu-latn' };
-export const moment = (at: Date, zone: string, lang: string) => new Intl.DateTimeFormat(LOCALE[lang] || lang, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZoneName: 'short', timeZone: zone }).format(at);
+export const moment = (at: Date, zone: string, lang: string) => new Intl.DateTimeFormat(Object.hasOwn(LOCALE, lang) ? LOCALE[lang] : lang, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZoneName: 'short', timeZone: zone }).format(at);

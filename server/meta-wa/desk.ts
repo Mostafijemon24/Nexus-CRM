@@ -4,7 +4,7 @@ import type { FastifyInstance } from 'fastify';
 import { tx, type Q } from '../db.ts';
 import { account, audit, fail, id, isId, limit, maybe, oneOf, text } from '../http.ts';
 import { graph } from '../meta/graph.ts';
-import { out } from '../out.ts';
+import { fetchFrom } from '../campaigns.ts';
 import { channel, type At, type Channel } from '../talk.ts';
 import { signKeys, said } from './app.ts';
 import { at, insertNumbers, register, W } from './connect.ts';
@@ -77,7 +77,7 @@ export default async function (app: FastifyInstance) {
   // The picture lies at WhatsApp. The browser only gets it from here, because pages of this program load nothing from elsewhere.
   app.get(N + '/picture', async (r, p) => {
     const c = await account(r), n = await tx(c.scope, q => one(q, r)), u = String(n.profile?.picture || ''); let ok = false; try { const x = new URL(u); ok = x.protocol === 'https:' && /\.(whatsapp\.net|fbcdn\.net)$/.test(x.hostname) } catch {} if (!ok) return fail(404, 'Not found'); await limit('waread:' + c.account.id, 200, 10);
-    const f = await said(() => out(u)).catch(() => null), t = String(f?.headers.get('content-type') || '').split(';')[0]!; if (!f?.ok || !['image/jpeg', 'image/png', 'image/webp'].includes(t) || f.data.length > 6e6) return fail(404, 'Not found'); return p.header('cache-control', 'private, max-age=60').type(t).send(f.data);
+    const f = await fetchFrom(u, { max: 6e6 }).catch(() => null), t = f?.type || ''; if (!f?.ok || !['image/jpeg', 'image/png', 'image/webp'].includes(t)) return fail(404, 'Not found'); return p.header('cache-control', 'private, max-age=60').type(t).send(f.data);
   });
   app.put(N + '/profile', { bodyLimit: 8 * 1048576 }, async r => {
     const c = await account(r, 'admin'), b = r.body as any, w = [...new Set((Array.isArray(b?.websites) ? b.websites : []).slice(0, 2).map(web).filter(Boolean))], mail = maybe(b?.email, 'email', 128); if (mail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)) fail(400, 'This email address is not complete', 'email');
