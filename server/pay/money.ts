@@ -12,7 +12,7 @@ import { fromStripe, PayError, stripe, toStripe } from './stripe.ts';
 import { amountOf, paypal } from './paypal.ts';
 import { gate } from '../selling/gate.ts';
 
-export type Item = { product?: string | null; name: string; about?: string | null; qty: number; price: number; taxed: boolean; every?: number; unit?: string | null; trial?: number };
+export type Item = { product?: string | null; name: string; about?: string | null; qty: number; price: number; taxed: boolean; every?: number; unit?: string | null; trial?: number; /** The cost of sending: a coupon does not make it cheaper. */ ship?: true };
 export type Doc = { items: Item[]; discount?: { k: 'percent' | 'amount'; v: number } | null; taxes: { name: string; rate: number; included: boolean }[]; notes?: string | null; terms?: string | null };
 export const acc = (at: At) => ({ scope: 'account', ...at }) as const;
 export const show = (n: number, c: string, lang = 'en') => draw.mfmt(n, c, locale(lang));
@@ -95,7 +95,7 @@ export async function bookInvoice(q: Q, at: At, i: any, p: { provider: string; i
 export const FIND_TAX = `select name, rate::float8 as rate, included from taxes where usual order by created_at`;
 export async function coupon(q: Q, code: unknown, items: Item[], c: string) {
   const s = String(code || '').trim().toUpperCase(); if (!s) return null; const k = await q.one(`select * from coupons where code = $1 and is_on and (max_uses is null or used < max_uses) and (starts_on is null or starts_on <= current_date) and (ends_on is null or ends_on >= current_date)`, [s]);
-  if (!k || (k.kind === 'amount' && k.currency !== c)) return fail(400, 'This code is not valid.', 'code'); const fits = k.products.length ? items.filter(i => k.products.includes(i.product)) : items; if (!fits.length) return fail(400, 'This code is not for what you have chosen.', 'code');
+  if (!k || (k.kind === 'amount' && k.currency !== c)) return fail(400, 'This code is not valid.', 'code'); const fits = k.products.length ? items.filter(i => k.products.includes(i.product)) : items.filter(i => !i.ship); if (!fits.length) return fail(400, 'This code is not for what you have chosen.', 'code');
   const base = fits.reduce((n, i) => n + Math.round(i.qty * i.price), 0); return { id: k.id as string, code: s, always: k.always as boolean, percent: k.kind === 'percent' && !k.products.length ? k.value / 100 : null, off: k.kind === 'percent' ? Math.round(base * k.value / 10000) : Math.min(k.value, base) };
 }
 export const gift = async (q: Q, code: unknown, c: string) => { const s = String(code || '').trim().toUpperCase().replace(/\s/g, ''); if (!s) return null; return await q.one('select id, code, balance from gift_cards where code = $1 and is_on and currency = $2 and balance > 0 and (ends_on is null or ends_on >= current_date)', [s, c]) || fail(400, 'This gift card is not valid.', 'gift') };
@@ -127,7 +127,7 @@ export async function payOrder(at: At, h: Home, r: any, s: Awaited<ReturnType<ty
   const k = s.coupon; return await start(at, { what: 'order', ref: r.id, provider: o.provider, amount: s.due, tip: r.tip, currency: r.currency, name: `${h.name}: ${name}`, email: o.email, lang: o.lang, base: h.base, back, cancel: o.cancel, autoTax: o.autoTax && !s.taxRows.length,
     ...(sub ? { sub: { lines: [...(r.items as Item[]).map(i => ({ name: i.name, amount: i.price, qty: i.qty, every: i.every, unit: i.unit || undefined, taxes: i.taxed ? s.taxRows : [] })), ...(r.tip ? [{ name: t(o.lang || 'en', 'Tip'), amount: r.tip, qty: 1 }] : [])], trial: sub.trial, off: k ? { ...(k.percent ? { percent: k.percent } : { amount: k.off }), always: k.always } : undefined } } : {}) });
 }
-async function orderPaid(q: Q, at: At, id: string, p: Paid | null) {
+export async function orderPaid(q: Q, at: At, id: string, p: Paid | null) {
   const o = await q.one(`update orders set status = 'Paid', paid_at = now(), tax = tax + $2, total = total + $2 where id = $1 and status in ('Open', 'Left', 'Cancelled') returning *`, [id, p && !p.sub && p.tax ? p.tax : 0]); if (!o) return; const items = o.items as Item[], sub = items.find(isSub); if (!await q.one(`select 1 from products where id = any($1::uuid[]) and kind = 'Physical'`, [items.map(i => i.product).filter(isId)])) await q.all('update orders set fulfilled_at = now() where id = $1', [o.id]); // only goods wait to be sent
   // It was given back when the customer left, and now they have paid after all.
   if (o.gift && o.gift_id && !o.gift_held) await q.all('update gift_cards set balance = greatest(0, balance - $2) where id = $1', [o.gift_id, o.gift]);
@@ -139,12 +139,12 @@ async function orderPaid(q: Q, at: At, id: string, p: Paid | null) {
   if (o.coupon_id) await q.all('update coupons set used = used + 1 where id = $1', [o.coupon_id]);
 }
 /** After an hour without a payment. The gift card gets its money back, and automations can write to the customer. */
-export const leftOrders = () => tx(SYS, async q => { for (const o of await q.all(`select id, agency_id, account_id from orders where status = 'Open' and created_at < now() - interval '1 hour' limit 200`)) await tx(acc({ agency: o.agency_id, account: o.account_id }), async q => { const x = await q.one(`update orders set status = 'Left' where id = $1 and status = 'Open' returning gift, gift_id, gift_held`, [o.id]); if (x?.gift_held && x.gift_id) { await q.all('update gift_cards set balance = least(value, balance + $2) where id = $1', [x.gift_id, x.gift]); await q.all('update orders set gift_held = false where id = $1', [o.id]) } }) });
+export const leftOrders = () => tx(SYS, async q => { for (const o of await q.all(`select id, agency_id, account_id from orders where status = 'Open' and not on_site and created_at < now() - interval '1 hour' limit 200`)) await tx(acc({ agency: o.agency_id, account: o.account_id }), async q => { const x = await q.one(`update orders set status = 'Left' where id = $1 and status = 'Open' returning gift, gift_id, gift_held`, [o.id]); if (x?.gift_held && x.gift_id) { await q.all('update gift_cards set balance = least(value, balance + $2) where id = $1', [x.gift_id, x.gift]); await q.all('update orders set gift_held = false where id = $1', [o.id]) } }) });
 
 /* ---- Receipts ---- */
 export async function receipt(at: At, order: string, force = false) {
   await tx(acc(at), async q => {
-    const o = await q.one('select * from orders where id = $1', [order]), c = await conf(q); if (!o?.contact_id || (!c.receipts && !force)) return force ? fail(409, 'This order has no contact') : undefined; const h = await homeOf(q, at), w = (s: string) => t(h.lang, s);
+    const o = await q.one('select * from orders where id = $1', [order]), c = await conf(q); if (!o?.contact_id || ((!c.receipts || o.part) && !force)) return force ? fail(409, 'This order has no contact') : undefined; const h = await homeOf(q, at), w = (s: string) => t(h.lang, s);
     const why = await tell(q, at, o.contact_id, 'Email', { key: `receipt:${o.id}:${force ? Date.now() : 1}`, subject: `${w('Receipt')} ${o.number}: ${h.name}`, auto: 'Payments', text: [w('Thank you. We have received your payment.'), '', ...(o.items as Item[]).map(i => `${i.qty} × ${i.name}: ${show(Math.round(i.qty * i.price), o.currency, h.lang)}`), '', `${w('Total')}: ${show(o.total, o.currency, h.lang)}`, '', w('Your receipt:'), `${h.base}/order/${o.code}`, '', h.name].join('\n') }); if (why && force) fail(409, why);
   });
 }
