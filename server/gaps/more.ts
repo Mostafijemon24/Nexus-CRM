@@ -8,6 +8,7 @@ import { conf, sendInvoice } from '../pay/money.ts';
 import type { By } from '../meta/touch.ts';
 import { keep, settings } from './base.ts';
 import { date } from './work.ts';
+import { notify } from '../notify.ts';
 import { csvCell } from '../csv.ts';
 
 const A = '/api/accounts/:acc', mine = (c: Acc) => c.onlyMine ? c.me.id : null;
@@ -45,6 +46,16 @@ export async function moreRoutes(app: FastifyInstance) {
     const f = await q.one("insert into custom_fields (agency_id, account_id, key, label, type, position, calc) values ($1, $2, $3, $4, 'number', $5, $6) returning id, key", [c.agency.id, c.account.id, key, label, have.length, j({ a, op, b: z })]); await q.all("update contacts set custom = custom where custom <> '{}'"); await audit(q, r, c.me, 'Added a custom field', label, at(c)); return f;
   }) });
 
+  /* Steps of a task, its start, and what it waits for */
+  const taskOf = async (q: Q, c: Acc, i: unknown) => await q.one(`select t.id, t.title, t.steps, t.start_on::text, t.due_on::text, t.after_id, y.project_id from tasks t left join project_tasks y on y.task_id = t.id left join projects p on p.id = y.project_id where t.id = $1 and ($2::uuid is null or t.assignee_id = $2 or t.created_by = $2 or p.owner_id = $2 or exists (select 1 from project_tasks z join tasks m on m.id = z.task_id where z.project_id = y.project_id and m.assignee_id = $2))`, [id(i), mine(c)]) || fail(404, 'Not found');
+  app.get(A + '/task-extra/:id', async r => { const c = await account(r); return await tx(c.scope, async q => { const x = await taskOf(q, c, (r.params as any).id); return { ...x, others: x.project_id ? await q.all('select t.id, t.title from project_tasks y join tasks t on t.id = y.task_id where y.project_id = $1 and t.id <> $2 and (t.done_at is null or t.id = $3) order by y.position limit 500', [x.project_id, x.id, x.after_id]) : [] } }) });
+  app.put(A + '/task-extra/:id', async r => { const c = await account(r), b = (r.body || {}) as any; return await tx(c.scope, async q => { const x = await taskOf(q, c, (r.params as any).id);
+    if (b.steps !== undefined) { const l = Array.isArray(b.steps) ? b.steps : []; if (l.length > 100) fail(400, 'Up to 100 steps are possible'); await q.all('update tasks set steps = $2 where id = $1', [x.id, j(l.map((s: any) => ({ text: text(s?.text, 'a step', 300, 1, 'step'), done: s.done === true })))]) }
+    if (b.start_on !== undefined) { const d = date(b.start_on, 'start_on'); if (d && x.due_on && d > x.due_on) fail(400, 'The start comes after the end', 'start_on'); await q.all('update tasks set start_on = $2 where id = $1', [x.id, d]) }
+    if (b.after_id !== undefined) { const a = b.after_id ? id(b.after_id) : null; if (a) { if (!x.project_id || !await q.one('select 1 from project_tasks where task_id = $1 and project_id = $2', [a, x.project_id])) fail(400, 'Choose a task of this project', 'after_id'); if (await q.one('with recursive u as (select id, after_id from tasks where id = $1 union select t.id, t.after_id from tasks t join u on t.id = u.after_id) select 1 from u where id = $2', [a, x.id])) fail(400, 'These tasks would wait for each other', 'after_id') } await q.all('update tasks set after_id = $2 where id = $1', [x.id, a]) }
+    return {};
+  }) });
+
   /* The audit log as a file, the newest 50,000 lines */
   const sheet = (l: any[], place: boolean) => '\ufeff' + [['When', 'Who', 'Action', 'Item', ...(place ? ['Place'] : []), 'IP address'], ...l.map(x => [new Date(x.at).toISOString(), x.who || 'System', x.action, x.item, ...(place ? [x.place] : []), x.ip])].map(x => x.map(csvCell).join(',')).join('\r\n'), LOG = 'select l.at, l.who, l.action, l.item, host(l.ip) as ip, a.name as place from audit_log l left join accounts a on a.id = l.account_id order by l.id desc limit 50000';
   app.get(A + '/audit.csv', async (r, p) => { const c = await account(r, 'admin'); await limit('audit-file:' + c.account.id, 10, 60); const l = await tx(c.scope, async q => { const x = await q.all(LOG); await audit(q, r, c.me, 'Exported the audit log', undefined, at(c)); return x }); return p.type('text/csv; charset=utf-8').header('content-disposition', 'attachment; filename="audit-log.csv"').send(sheet(l, false)) });
@@ -77,4 +88,8 @@ export async function moreRoutes(app: FastifyInstance) {
 export async function partRound() {
   const l = await tx({ scope: 'system' }, q => q.all(`select p.id, p.invoice_id, p.agency_id, p.account_id from gp_parts p join invoices i on i.id = p.invoice_id and i.due_on = p.due_on join accounts a on a.id = p.account_id and a.status = 'Active' where p.told_at is null and p.no > 1 and i.status in ('Sent', 'Partial') and p.due_on between (now() at time zone a.timezone)::date and (now() at time zone a.timezone)::date + 3 and extract(hour from now() at time zone a.timezone) >= 9 limit 500`));
   for (const x of l) await tx({ scope: 'account', agency: x.agency_id, account: x.account_id }, async q => { if (!await q.one('update gp_parts set told_at = now() where id = $1 and told_at is null returning id', [x.id])) return; const c = await conf(q); await q.all('savepoint send'); try { await sendInvoice(q, { agency: x.agency_id, account: x.account_id }, x.invoice_id, { by: c.remind_by as By, auto: 'Payments' }) } catch { await q.all('rollback to savepoint send') } }).catch(e => console.error('instalment:', e.message));
+}
+/** What a task waited for is done: the person who does it hears that they can begin. */
+export async function taskRound() {
+  for (const x of await tx({ scope: 'system' }, q => q.all('select task_id, agency_id, account_id from gp_begin limit 200'))) { const p = { agency: x.agency_id, account: x.account_id }; await tx({ scope: 'account', ...p }, async q => { if (!await q.one('delete from gp_begin where task_id = $1 returning task_id', [x.task_id])) return; const t = await q.one('select t.title, t.assignee_id, y.project_id from tasks t join tasks a on a.id = t.after_id and a.done_at is not null left join project_tasks y on y.task_id = t.id where t.id = $1 and t.done_at is null', [x.task_id]); if (t?.assignee_id) await notify(q, p, { kind: 'task_free', title: 'You can begin with a task', text: t.title, go: t.project_id ? 'ca-project/' + t.project_id : 'tasks', to: [t.assignee_id] }) }).catch(e => console.error('task:', e.message)) }
 }

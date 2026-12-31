@@ -129,3 +129,18 @@ create function gp_freed() returns trigger language plpgsql as $$ begin
     insert into gp_free (agency_id, account_id, calendar_id, starts_at) values (old.agency_id, old.account_id, old.calendar_id, old.starts_at) on conflict (calendar_id, starts_at) do update set next_at = now(); end if; return null; end $$;
 create trigger gp_freed_new after insert on appointments for each row when (new.calendar_id is not null and new.contact_id is not null) execute function gp_freed();
 create trigger gp_freed after update of status, starts_at on appointments for each row when (old.calendar_id is not null) execute function gp_freed();
+
+/* Small steps inside a task, the day it starts, and the task that has to be finished before. */
+alter table tasks add column steps jsonb not null default '[]', add column start_on date, add column after_id uuid;
+alter table tasks add constraint tasks_after foreign key (after_id, account_id) references tasks (id, account_id) on delete set null (after_id); create index on tasks (after_id) where after_id is not null;
+create function gp_steps_on() returns trigger language plpgsql as $$ begin -- the next one of a task that repeats begins with open steps
+  update tasks set steps = (select coalesce(jsonb_agg(s || '{"done":false}'), '[]') from jsonb_array_elements(new.steps) s) where id = new.next_id and steps = '[]'; return null; end $$;
+create trigger gp_steps_on after update of next_id on tasks for each row when (new.next_id is not null and new.steps <> '[]') execute function gp_steps_on();
+create table gp_begin ( -- tasks that can begin now, until the person has heard it
+  task_id uuid primary key, agency_id uuid not null, account_id uuid not null,
+  foreign key (account_id, agency_id) references accounts (id, agency_id) on delete cascade, foreign key (task_id, account_id) references tasks (id, account_id) on delete cascade);
+select tenant('gp_begin', true);
+create function gp_begin_on() returns trigger language plpgsql as $$ begin
+  if new.done_at is null then delete from gp_begin b using tasks t where t.id = b.task_id and t.after_id = new.id;
+  else insert into gp_begin (task_id, agency_id, account_id) select id, agency_id, account_id from tasks where after_id = new.id and done_at is null on conflict do nothing; end if; return null; end $$;
+create trigger gp_begin_on after update of done_at on tasks for each row when ((old.done_at is null) <> (new.done_at is null)) execute function gp_begin_on();
