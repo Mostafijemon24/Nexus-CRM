@@ -15,6 +15,7 @@ import { came } from '../registry.ts';
 import { bookCode, bookLink, need } from '../rooms/core.ts';
 import { videoFor } from '../rooms/livekit.ts';
 import { contactOf, date, PEOPLE } from './deals.ts';
+import { sure } from '../ends/day.ts';
 
 type Acc = Awaited<ReturnType<typeof account>>;
 const K = '/api/accounts/:acc/calendars', B = '/api/accounts/:acc/appointments', TIME = /^([01]\d|2[0-3]):[0-5]\d$/, STATUS = ['Confirmed', 'Showed', 'No-show', 'Cancelled'] as const;
@@ -75,7 +76,8 @@ export default async function (app: FastifyInstance) {
   app.post(B, async r => {
     const c = await account(r), b = r.body as any; return await tx(c.scope, async q => {
       const k = await calendar(q, isId(b?.calendar_id) ? b.calendar_id : '00000000-0000-0000-0000-000000000000') || fail(400, 'Choose a calendar', 'calendar_id'), contact = await contactOf(q, c, b.contact_id) || fail(400, 'Choose a contact from the list', 'contact_id'), who = c.onlyMine ? c.me.id : isId(b.user_id) ? b.user_id : null;
-      if (c.onlyMine && !k.people.includes(c.me.id)) fail(403, 'You are not in this calendar'); return { id: (await book(q, at(c), k, { start: await local(q, b.day, b.time, c.account.timezone), contact, who, source: 'By hand', note: maybe(b.note, 'note', 5000), by: c.me.id, tell: !!b.tell })).id };
+      if (c.onlyMine && !k.people.includes(c.me.id)) fail(403, 'You are not in this calendar'); const start = await local(q, b.day, b.time, c.account.timezone); await sure(q, c, b, { starts: start, who: who ? [who] : k.people, any: !who && k.kind === 'any' });
+      return { id: (await book(q, at(c), k, { start, contact, who, source: 'By hand', note: maybe(b.note, 'note', 5000), by: c.me.id, tell: !!b.tell })).id };
     });
   });
   app.post('/api/accounts/:acc/blocks', async r => {
@@ -86,7 +88,7 @@ export default async function (app: FastifyInstance) {
     });
   });
   app.put(B + '/:id', async r => { const c = await account(r), b = r.body as any; await tx(c.scope, async q => { const a = await one(q, c, id((r.params as any).id)); if (b?.note !== undefined) await q.all('update appointments set note = $2 where id = $1', [a.id, maybe(b.note, 'note', 5000)]); if (b?.title !== undefined && !a.calendar_id) await q.all('update appointments set title = $2 where id = $1', [a.id, text(b.title, 'title', 120)]); if (b?.status && a.calendar_id) await setStatus(q, at(c), a as any, oneOf(b.status, STATUS, 'a status'), !!b.tell) }); return {} });
-  app.post(B + '/:id/move', async r => { const c = await account(r), b = r.body as any; await tx(c.scope, async q => { const a = await one(q, c, id((r.params as any).id)), who = isId(b?.user_id) && !c.onlyMine ? b.user_id : c.onlyMine ? c.me.id : null; await move(q, at(c), a as any, await local(q, b.day, b.time, c.account.timezone), who, !!b.tell) }); return {} });
+  app.post(B + '/:id/move', async r => { const c = await account(r), b = r.body as any; await tx(c.scope, async q => { const a = await one(q, c, id((r.params as any).id)), who = isId(b?.user_id) && !c.onlyMine ? b.user_id : c.onlyMine ? c.me.id : null, start = await local(q, b.day, b.time, c.account.timezone); if (a.calendar_id) await sure(q, c, b, { starts: start, who: who ? [who] : (await q.all('select user_id from appointment_people where appointment_id = $1', [a.id])).map(x => x.user_id) }); await move(q, at(c), a as any, start, who, !!b.tell) }); return {} });
   app.delete(B + '/:id', async r => { const c = await account(r); await tx(c.scope, async q => { const a = await one(q, c, id((r.params as any).id)); if (a.calendar_id && !c.admin) fail(403, 'Only an admin of this account can do this'); await q.all('delete from appointments where id = $1', [a.id]); if (a.calendar_id) await audit(q, r, c.me, 'Deleted a booking', a.title, at(c)) }); return {} });
 
   /* Read this calendar in Google, Outlook or on a phone */

@@ -30,3 +30,4 @@ import './wavoice.ts';
 import './bits.ts';
 import './profile.ts';
 import './carriers.ts';
+import './ends.ts';
