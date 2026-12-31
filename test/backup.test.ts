@@ -107,5 +107,5 @@ test('pages, forms and automations come back, but nothing starts by itself', asy
 test('WhatsApp numbers come back where they are connected, and never into another account', async () => {
   const [ch] = await sys(`insert into channels (agency_id, account_id, kind, config, secret_enc, hook) select agency_id, id, 'whatsapp', '{"waba":"1"}', '', encode(gen_random_bytes(24), 'hex') from accounts where id = $1 returning id, agency_id`, [acc]); await sys(`insert into wa_numbers (agency_id, account_id, channel_id, ext_id, phone, away) values ($1, $2, $3, '77', '+15550001111', 'Closed now')`, [ch.agency_id, acc, ch.id]);
   const b = await manual(); await sys('delete from wa_numbers'); eq((await restore(b.id, { mode: 'missing' })).status, 'Completed'); eq((await sys('select away from wa_numbers'))[0]?.away, 'Closed now');
-  const j = await restore(b.id, { mode: 'copy' }); eq(j.status, 'Completed', j.error); eq((await sys('select account_id from wa_numbers')).length, 1);
+  const j = await restore(b.id, { mode: 'copy' }, A.b, '/api/agency/backup'); eq(j.status, 'Completed', j.error); eq((await sys('select account_id from wa_numbers')).length, 1);
 });
