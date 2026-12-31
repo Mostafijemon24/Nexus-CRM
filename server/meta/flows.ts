@@ -16,13 +16,13 @@ const said = (status: 'Done' | 'Skipped' | 'Waiting', text: string, x: object = 
 /* ---- Starts ---- */
 /** The names of starts as people know them. Each one is one of the general events with a channel. */
 export const names: typeof SAME = {
-  wa_ad: { t: 'meta_ad', channel: 'WhatsApp' }, wa_msg: { t: 'replied', channel: 'WhatsApp' }, fb_msg: { t: 'replied', channel: 'Facebook' }, ig_msg: { t: 'replied', channel: 'Instagram' }, wa_tap: { t: 'meta_tap', channel: 'WhatsApp' }, fb_tap: { t: 'meta_tap', channel: 'Facebook' }, ig_tap: { t: 'meta_tap', channel: 'Instagram' },
+  wa_ad: { t: 'meta_ad', channel: 'WhatsApp' }, wa_msg: { t: 'replied', channel: 'WhatsApp', fits: (_n, d) => !d.filled }, fb_msg: { t: 'replied', channel: 'Facebook' }, ig_msg: { t: 'replied', channel: 'Instagram' }, wa_tap: { t: 'meta_tap', channel: 'WhatsApp' }, fb_tap: { t: 'meta_tap', channel: 'Facebook' }, ig_tap: { t: 'meta_tap', channel: 'Instagram' },
   fb_comment: { t: 'comment', channel: 'Facebook' }, ig_comment: { t: 'comment', channel: 'Instagram' }, fb_comment_dm: { t: 'replied', channel: 'Facebook', fits: (_n, d) => !!d.after_comment }, wa_failed: { t: 'not_delivered', channel: 'WhatsApp' }, wa_read: { t: 'opened', channel: 'WhatsApp' },
 };
 Object.assign(SAME, names); for (const [k, x] of Object.entries(names)) STARTS[k] = x.t;
-/** Reads what the start may ask for and the event does not say: our number or page, the button, the template, the comment before it. */
+/** Reads what the start may ask for and the event does not say: whether this is a filled in form (its text is ours, so key words never fit and the form would be sent again and again), our number or page, the button, the template, the comment before it. */
 SEEN.push(async (q, k, d, contact) => {
-  if (d.message && ['replied', 'meta_tap', 'meta_ad', 'not_delivered', 'opened'].includes(k)) { const m = await q.one('select channel, ours, extra, at, id from messages where id = $1', [d.message]); if (!m) return; d.channel ??= m.channel; d.ours = m.ours; if (m.extra?.tap) d.tap ??= m.extra.tap.id; if (m.extra?.tap?.title) d.title ??= m.extra.tap.title; if (m.extra?.template) d.template = m.extra.template.id;
+  if (d.message && ['replied', 'meta_tap', 'meta_ad', 'not_delivered', 'opened'].includes(k)) { const m = await q.one('select channel, ours, extra, at, id from messages where id = $1', [d.message]); if (!m) return; d.channel ??= m.channel; d.ours = m.ours; if (m.extra?.flow) d.filled = true; if (m.extra?.tap) d.tap ??= m.extra.tap.id; if (m.extra?.tap?.title) d.title ??= m.extra.tap.title; if (m.extra?.template) d.template = m.extra.template.id;
     if (k === 'replied' && (m.channel === 'Facebook' || m.channel === 'Instagram')) d.after_comment = (await q.one(`select p.id from post_comments p where p.contact_id = $1 and p.channel = $2 and p.dm_at > $3::timestamptz - interval '7 days' and p.dm_at <= $3 and not exists (select 1 from messages i where i.contact_id = $1 and i.channel = $2 and not i.is_out and i.id <> $4 and i.at between p.dm_at and $3) limit 1`, [contact, m.channel, m.at, m.id]))?.id; }
   if (d.comment && k === 'comment') { const c = await q.one('select channel, ours from post_comments where id::text = $1 or ext_id = $1 limit 1', [String(d.comment)]); if (c) { d.ours = c.ours; d.channel ??= c.channel } }
 });
@@ -86,7 +86,7 @@ WAITS.answer = async (c: any) => {
 export const OUTER = {
   async answer(q: Q, at: At, o: { comment: string; text: string; auto: string }): Promise<{ id: string } | { why: string }> { return await (await part('./social.ts', 'answerComment', 'Answers to comments'))(q, at, o) },
   async private(q: Q, at: At, o: { comment: string; text: string; auto: string }): Promise<{ id: string } | { why: string }> { return await (await part('./social.ts', 'privateAnswer', 'Private answers to comments'))(q, at, o) },
-  async form(q: Q, at: At, o: { contact: string; form: string; text: string; auto: string; flow_id: string; step: string; run_id: string }): Promise<{ id: string } | { why: string }> { return await (await part('./forms.ts', 'sendForm', 'WhatsApp forms'))(q, at, o) },
+  async form(q: Q, at: At, o: { contact: string; form: string; text: string; label?: string; data?: any; auto: string; flow_id: string; step: string; run_id: string }): Promise<{ id: string } | { why: string }> { return await (await part('./forms.ts', 'sendForm', 'WhatsApp forms'))(q, at, o) },
 };
 async function part(file: string, name: string, what: string): Promise<(...a: any[]) => Promise<any>> { let m: any = null; try { m = await import(file) } catch (e: any) { if (e.code !== 'ERR_MODULE_NOT_FOUND') throw e } if (typeof m?.[name] !== 'function') throw new Fail(409, `${what} cannot be sent by this version of the program yet`); return m[name] }
 /** Hands the work over and rests until it is done. */
@@ -130,7 +130,7 @@ for (const x of ['wa_send', 'fb_send', 'ig_send', 'net_ask', 'form_send', 'comme
 export const steps: Record<string, (c: any) => Promise<any>> = {
   wa_send: c => send(c, 'WhatsApp'), fb_send: c => send(c, 'Facebook'), ig_send: c => send(c, 'Instagram'), net_ask: ask, net_block: block, comment_reply: c => comment(c, 'answer'), comment_dm: c => comment(c, 'private'),
   async wa_window({ q, r, n, m }: Ctx) { const net: Net = isNet(n.net) ? n.net : 'WhatsApp', w = await wayTo(q, r.contact_id, net), o = !('why' in w) && freeNow(w), l = o ? n.yes : n.no; return said('Done', o ? 'Free answers are possible now' : 'Free answers are not possible now', { next: l?.[0]?.id ?? after(m, n.id) }) },
-  async form_send({ q, at, r, n, v }: Ctx) { const w = await wayTo(q, r.contact_id, 'WhatsApp'); if ('why' in w) return said('Skipped', w.why); if (!freeNow(w)) return said('Skipped', 'The time for a free answer is over, so nothing was sent'); const x = await OUTER.form(q, at, { contact: r.contact_id, form: n.form, text: merge(n.text, await v()).trim(), auto: 'Automation', flow_id: r.workflow_id, step: n.id, run_id: r.id }); return 'why' in x ? said('Skipped', x.why) : said('Done', 'WhatsApp form sent', {}, x.id) },
+  async form_send({ q, at, r, n, v }: Ctx) { const w = await wayTo(q, r.contact_id, 'WhatsApp'); if ('why' in w) return said('Skipped', w.why); if (!freeNow(w)) return said('Skipped', 'The time for a free answer is over, so nothing was sent'); const x = await OUTER.form(q, at, { contact: r.contact_id, form: n.form, text: merge(n.text, await v()).trim(), label: String(n.label || ''), data: r.data, auto: 'Automation', flow_id: r.workflow_id, step: n.id, run_id: r.id }); return 'why' in x ? said('Skipped', x.why) : said('Done', 'WhatsApp form sent', {}, x.id) },
 };
 const text = (n: any) => String(n.text || '').trim() ? null : 'Write a message first';
 /** What is still missing in a step that sends. */
@@ -142,6 +142,6 @@ export const wrong: Record<string, (n: any) => string | null> = { wa_send: sendi
 /** For the builder: what is connected and what can be chosen. */
 export async function flowChoices(q: Q) {
   const c = await waChoices(q), wa = c.on, me = await channel(q, 'meta'), pages = ((me?.config.pages || []) as any[]).filter(p => p.on);
-  return { wa, fb: pages.length > 0, ig: pages.some(p => p.ig), pages: pages.flatMap(p => [{ id: p.id, name: p.name, net: 'Facebook' }, ...(p.ig ? [{ id: p.ig, name: '@' + (p.ig_name || p.name), net: 'Instagram' }] : [])]), forms: wa ? await q.all(`select id, name, status from wa_flows order by lower(name)`) : [], leads: me ? await q.all('select id, name from lead_forms order by lower(name)') : [],
+  return { wa, fb: pages.length > 0, ig: pages.some(p => p.ig), pages: pages.flatMap(p => [{ id: p.id, name: p.name, net: 'Facebook' }, ...(p.ig ? [{ id: p.ig, name: '@' + (p.ig_name || p.name), net: 'Instagram' }] : [])]), forms: wa ? await q.all(`select id, name from wa_flows where ext_id is not null and status in ('PUBLISHED', 'THROTTLED') order by lower(name)`) : [], leads: me ? await q.all('select id, name from lead_forms order by lower(name)') : [],
     posts: me ? await q.all(`select channel as net, post as id, max(url) as url, count(*)::int as n, (array_agg(text order by at desc))[1] as last from post_comments where post is not null group by 1, 2 order by max(at) desc limit 50`) : [], numbers: c.numbers, templates: c.templates };
 }
