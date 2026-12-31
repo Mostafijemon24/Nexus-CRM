@@ -6,6 +6,8 @@ RUN mkdir -p /pg/lib && cp /usr/lib/postgresql/17/bin/pg_dump /pg/pg_dump.bin \
 
 FROM node:22-trixie-slim
 COPY --from=pg /pg /opt/pg
+# ffmpeg puts videos together. It is the package of Debian.
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/* && ffmpeg -version | head -1
 RUN ln -s /opt/pg/pg_dump /usr/local/bin/pg_dump && pg_dump --version
 WORKDIR /app
 COPY package.json package-lock.json ./
