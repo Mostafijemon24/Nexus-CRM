@@ -6,19 +6,21 @@ import { open, seal, sign, unsign } from '../crypto.ts';
 import { tx, type Q, type Scope } from '../db.ts';
 import { fail } from '../http.ts';
 import { EVENTS, fromStripe, PayError, stripe, toStripe } from './stripe.ts';
+import { seeSquare } from '../native/square.ts';
 import { amountOf, fromPayPal, pass, paypal, TAKES, type PayPalLogin } from './paypal.ts';
 
 export type Place = { agency?: string | null; account?: string | null };
-export type Desk = { id: string; agency_id: string | null; account_id: string | null; kind: 'Stripe' | 'PayPal'; config: any; secret_enc: string; hook: string; error: string | null; seen_at: Date | null; created_at: Date };
-export type Try = { id: string; agency_id: string | null; account_id: string | null; what: string; ref: string | null; provider: 'Stripe' | 'PayPal'; provider_id: string | null; amount: number; tip: number; currency: string; status: string; data: any; created_at: Date };
+export type Desk = { id: string; agency_id: string | null; account_id: string | null; kind: 'Stripe' | 'PayPal' | 'Square'; config: any; secret_enc: string; hook: string; error: string | null; seen_at: Date | null; created_at: Date };
+export type Try = { id: string; agency_id: string | null; account_id: string | null; what: string; ref: string | null; provider: 'Stripe' | 'PayPal' | 'Square'; provider_id: string | null; amount: number; tip: number; currency: string; status: string; data: any; created_at: Date };
 /** What the provider says about a payment that worked. */
-export type Paid = { provider: 'Stripe' | 'PayPal'; id: string; method: string; amount: number; tax: number; live: boolean; customer: string | null; card: string | null; sub: any | null };
+export type Paid = { provider: 'Stripe' | 'PayPal' | 'Square'; id: string; method: string; amount: number; tax: number; live: boolean; customer: string | null; card: string | null; sub: any | null };
 export const SYS: Scope = { scope: 'system' };
 export const scopeOf = (p: Place): Scope => p.account ? { scope: 'account', agency: p.agency!, account: p.account } : p.agency ? { scope: 'agency', agency: p.agency } : { scope: 'platform' };
 export const placeOf = (r: { agency_id: string | null; account_id: string | null }): Place => ({ agency: r.agency_id, account: r.account_id });
 export const secretOf = (d: Pick<Desk, 'id' | 'secret_enc'>) => JSON.parse(open(d.secret_enc, 'pay:' + d.id));
-export const desks = (q: Q) => q.all<Desk>('select * from pay_logins order by kind desc');
-export const deskOf = async (p: Place, kind?: string) => (await tx(scopeOf(p), desks)).find(d => !kind || d.kind === kind);
+/** The ways to pay online. Square is only for cards in person and is asked for by its name. */
+export const desks = (q: Q) => q.all<Desk>(`select * from pay_logins where kind <> 'Square' order by kind desc`);
+export const deskOf = async (p: Place, kind?: string) => kind === 'Square' ? await tx(scopeOf(p), q => q.one<Desk>(`select * from pay_logins where kind = 'Square'`)) || undefined : (await tx(scopeOf(p), desks)).find(d => !kind || d.kind === kind);
 export const paypalOf = (d: Desk): PayPalLogin => ({ id: d.config.id, secret: secretOf(d).secret, live: !!d.config.live });
 /** Which ways to pay a customer can choose from. PayPal does not know every currency and does no subscriptions here. */
 export const waysFor = (l: Desk[], currency: string, sub = false) => l.filter(d => d.kind === 'Stripe' || (!sub && TAKES.has(currency))).map(d => d.kind);
@@ -89,7 +91,8 @@ const later = (t: Try) => { const m = (Date.now() - +t.created_at) / 60000; retu
 export async function settle(p: Place, id: string): Promise<{ done: boolean; back: string | null; what: string | null }> {
   const t = await tx(scopeOf(p), q => q.one<Try>('select * from pay_tries where id = $1', [id])); if (!t) return { done: false, back: null, what: null }; const end = (done: boolean) => ({ done, back: t.data.back || null, what: t.what }); if (t.status === 'Done') return end(true); if (!t.provider_id) return end(false);
   const d = await deskOf(p, t.provider); if (!d) return end(false); let paid: Paid | null = null, bad: string | null = null;
-  if (d.kind === 'Stripe' && t.provider_id.startsWith('pi_')) {
+  if (d.kind === 'Square') { const s = await seeSquare(d, t); paid = s.paid || null; bad = s.bad || null; if (s.more) await tx(scopeOf(p), q => q.all('update pay_tries set data = data || $2::jsonb where id = $1', [t.id, s.more])) }
+  else if (d.kind === 'Stripe' && t.provider_id.startsWith('pi_')) {
     // A card that was held to a phone or a reader: there is no payment page, only the payment itself.
     const key = secretOf(d).key; let s = await stripe(key, 'GET', '/payment_intents/' + t.provider_id, { expand: ['latest_charge'] }); if (/^requires_(payment_method|confirmation|action)$/.test(s.status) && Date.now() - +t.created_at > 30 * 60_000) { if (t.data.reader) await stripe(key, 'POST', `/terminal/readers/${t.data.reader}/cancel_action`).catch(() => {}); s = await stripe(key, 'POST', `/payment_intents/${t.provider_id}/cancel`).catch(() => s) }
     const m = s.latest_charge?.payment_method_details, c = m?.card_present || m?.interac_present;

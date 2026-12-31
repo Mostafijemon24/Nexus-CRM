@@ -13,7 +13,7 @@ import { notice } from '../pages.ts';
 import { personFor } from '../talk.ts';
 import { LANGS, t } from '../words.ts';
 import { desks, placeOf, readDone, secretOf, settle, start, SYS, type Desk } from '../pay/desk.ts';
-import { acc, accountNews, cardPage, cart, changeSub, conf, invoice, isSub, makeOrder, openOf, payOrder, quote, type Item } from '../pay/money.ts';
+import { acc, accountNews, cardPage, cart, changeSub, conf, given, invoice, isSub, makeOrder, openOf, payOrder, quote, type Item } from '../pay/money.ts';
 import { againText, invoicePage, joinPage, linkPage, lookOf, orderPage, paperPage, portalDoor, portalPage, say, sumRows, sumsHtml } from '../pay/pages.ts';
 import { note, sign, signersOf } from '../pay/papers.ts';
 import { open, planNews, ready, room } from '../pay/plans.ts';
@@ -21,6 +21,7 @@ import { signedBy } from '../pay/stripe.ts';
 import { answer } from '../pay/licence.ts';
 import { came } from '../registry.ts';
 import { terminalNews } from '../native/terminal.ts';
+import { signedSquare, squareNews } from '../native/square.ts';
 import { active, html, missing, placeOf as where } from './public.ts';
 import { pass, slug as goodSlug } from './auth.ts';
 
@@ -119,7 +120,9 @@ export default async function (app: FastifyInstance) {
   await app.register(async a => {
     a.removeAllContentTypeParsers(); a.addContentTypeParser('*', { parseAs: 'string', bodyLimit: 1024 * 1024 }, (_r, s, done) => done(null, s));
     a.post('/hooks/pay/:hook', async (r, p) => {
-      const h = String((r.params as any).hook), d = /^[0-9a-f]{40}$/.test(h) ? await tx({ scope: 'auth' }, q => q.one<Desk>('select * from pay_logins where hook = $1', [h])) : null; if (!d) return p.status(404).send({}); const raw = String(r.body || ''), s = secretOf(d); if (!s.hook || !signedBy(s.hook, String(r.headers['stripe-signature'] || ''), Buffer.from(raw))) return p.status(400).send({ error: 'The signature is not right' });
+      const h = String((r.params as any).hook), d = /^[0-9a-f]{40}$/.test(h) ? await tx({ scope: 'auth' }, q => q.one<Desk>('select * from pay_logins where hook = $1', [h])) : null; if (!d) return p.status(404).send({}); const raw = String(r.body || '');
+      if (d.kind === 'Square') { if (!signedSquare(d, raw, String(r.headers['x-square-hmacsha256-signature'] || ''))) return p.status(400).send({ error: 'The signature is not right' }); const e = JSON.parse(raw); await squareNews(d, String(e.type), e.data, given); await tx(SYS, q => q.all('update pay_logins set seen_at = now(), error = null where id = $1', [d.id])); return {} }
+      const s = secretOf(d); if (!s.hook || !signedBy(s.hook, String(r.headers['stripe-signature'] || ''), Buffer.from(raw))) return p.status(400).send({ error: 'The signature is not right' });
       const e = JSON.parse(raw), o = e.data?.object || {}; if (await tx(SYS, q => q.one('select 1 from pay_news where login_id = $1 and event = $2', [d.id, e.id]))) return {}; const at = placeOf(d), first = o.parent?.subscription_details?.metadata?.try || (o.object === 'subscription' ? o.metadata?.try : null);
       if (String(e.type).startsWith('checkout.session.')) { if (isId(o.client_reference_id)) await settle(at, o.client_reference_id) } else if (await terminalNews(d, String(e.type), o)) { /* a card held to a phone or a reader */ } else { if (isId(first)) await settle(at, first).catch(() => {}); await (d.account_id ? accountNews(d, e.type, o) : planNews(d, e.type, o)) }
       await tx(SYS, async q => { await q.all('insert into pay_news (login_id, event) values ($1, $2) on conflict do nothing', [d.id, e.id]); await q.all('update pay_logins set seen_at = now(), error = null where id = $1', [d.id]) }); return {};
