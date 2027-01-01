@@ -1,4 +1,4 @@
-// Reads the HTML of another page or email and turns it into parts of our own. Nothing of the HTML itself is kept: words, colours, sizes and pictures are read from it, and the design is written new.
+// Reads the HTML of another page or email and turns it into parts of our own. Nothing of the HTML itself is kept: words, colors, sizes and pictures are read from it, and the design is written new.
 import { within } from '../within.ts';
 import { draw } from '../draw.ts';
 

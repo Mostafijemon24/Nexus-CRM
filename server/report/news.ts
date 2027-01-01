@@ -15,7 +15,7 @@ import { good } from '../out.ts';
 import { NAMES, once, saveSet, setOf, WHAT, withBase } from './settings.ts';
 
 const SYS = { scope: 'system' } as const, acc = (a: At) => ({ scope: 'account', ...a }) as const;
-export const KINDS = { 'message.new': 'New message from a customer', 'call.missed': 'Missed call', 'booking.new': 'New booking', 'booking.cancelled': 'Booking cancelled', 'form.new': 'Form answered', 'deal.won': 'Deal won', 'payment.in': 'Payment received', 'invoice.late': 'Invoice overdue', 'task.given': 'A task is given to you', 'task.due': 'A task is due today', 'flow.failed': 'Automation failed', 'link.broken': 'A connection does not work any more', 'limit.near': 'A spending limit is near or reached' };
+export const KINDS = { 'message.new': 'New message from a customer', 'call.missed': 'Missed call', 'booking.new': 'New booking', 'booking.cancelled': 'Booking canceled', 'form.new': 'Form answered', 'deal.won': 'Deal won', 'payment.in': 'Payment received', 'invoice.late': 'Invoice overdue', 'task.given': 'A task is given to you', 'task.due': 'A task is due today', 'flow.failed': 'Automation failed', 'link.broken': 'A connection does not work any more', 'limit.near': 'A spending limit is near or reached' };
 /** On from the start by email too: things that stay broken until somebody acts. */
 const MAIL = ['flow.failed', 'link.broken', 'limit.near'];
 const admins = (q: Q, a: At) => q.all(`select user_id as id from memberships where (account_id = $1 and role = 'admin') or (account_id is null and role in ('owner', 'admin') and agency_id = $2 and not exists (select 1 from memberships m where m.account_id = $1 and m.role = 'admin'))`, [a.account, a.agency]).then(l => l.map(x => x.id as string));

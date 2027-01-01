@@ -81,7 +81,7 @@ export default async function guest(app: FastifyInstance) {
 
   const B = '/api/public/video/:code';
   app.post(B + '/join', async r => {
-    const d = await door(r), m = d.m, b = (r.body || {}) as any, boss = await leader(r, d); await limit('video-in:' + r.ip, 300, 10); if (m.off) fail(409, 'This meeting was cancelled'); if (m.ended_at && !boss) fail(409, 'This meeting is over'); const name = boss?.name || text(b.name, 'your name', 80, 1, 'name'), device = /^[\w-]{8,40}$/.test(String(b.device)) ? String(b.device) : null, lang = langOf(b.lang);
+    const d = await door(r), m = d.m, b = (r.body || {}) as any, boss = await leader(r, d); await limit('video-in:' + r.ip, 300, 10); if (m.off) fail(409, 'This meeting was canceled'); if (m.ended_at && !boss) fail(409, 'This meeting is over'); const name = boss?.name || text(b.name, 'your name', 80, 1, 'name'), device = /^[\w-]{8,40}$/.test(String(b.device)) ? String(b.device) : null, lang = langOf(b.lang);
     const p = await tx(d.scope, async q => {
       await q.all('select pg_advisory_xact_lock(hashtext($1))', ['vr-in:' + m.id]); let x = await person(q, m, b.key); if (b.key && !x) return fail(404, 'Not found'); if (!x && boss) x = (await q.one(`select * from vr_people where meeting_id = $1 and run = $2 and user_id = $3 order by created_at desc limit 1`, [m.id, m.run, boss.id])) || null;
       if (!x && m.kind === 'Webinar' && !boss) return fail(404, 'Not found'); if (x && x.run === m.run && ['Removed', 'Refused'].includes(x.state)) return fail(403, 'You cannot join this meeting any more');

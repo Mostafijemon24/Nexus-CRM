@@ -1,4 +1,4 @@
-// Customer care: help desk, help centre, satisfaction, customer health, projects, field service, timesheets.
+// Customer care: help desk, help center, satisfaction, customer health, projects, field service, timesheets.
 import { merge } from '../fill.ts';
 import { account, isId } from '../http.ts';
 import { tx } from '../db.ts';
@@ -17,7 +17,7 @@ const who = async (q: any, r: any, v: unknown) => v === 'owner' || !v ? (await q
 
 register({
   parts: {
-    'Help desk': ['care_settings', 'tickets', 'ticket_posts', 'ticket_files', 'ticket_links', 'ticket_macros', 'ticket_views'], 'Help centre': ['help_centers', 'help_topics', 'help_articles', 'help_versions', 'help_searches'], 'Satisfaction and health': ['surveys', 'survey_answers', 'health_scores', 'health_days'],
+    'Help desk': ['care_settings', 'tickets', 'ticket_posts', 'ticket_files', 'ticket_links', 'ticket_macros', 'ticket_views'], 'Help center': ['help_centers', 'help_topics', 'help_articles', 'help_versions', 'help_searches'], 'Satisfaction and health': ['surveys', 'survey_answers', 'health_scores', 'health_days'],
     'Projects': ['projects', 'project_stages', 'milestones', 'project_tasks', 'project_notes', 'project_files'], 'Field service and time': ['field_areas', 'field_jobs', 'field_parts', 'field_files', 'time_people', 'time_entries', 'time_weeks'],
   },
   skip: ['care_mail'], // a waiting list that is empty again after some seconds

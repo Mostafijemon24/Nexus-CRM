@@ -1,4 +1,4 @@
-// The pages of the help desk, the help centre and surveys: forms with files, suggestions while writing, votes.
+// The pages of the help desk, the help center and surveys: forms with files, suggestions while writing, votes.
 (()=>{const q=(s,r=document)=>r.querySelector(s),sendC=async(url,body)=>{const r=await fetch(url,{method:'POST',headers:{'content-type':'application/json','x-nexus':'1'},body:JSON.stringify(body)}).catch(()=>null),j=r?await r.json().catch(()=>({})):{error:'No connection. Try again in a moment.'};if(!r?.ok)throw Object.assign(new Error(j.error||'Error '+r?.status),{field:j.field});return j};
 const read=f=>new Promise((ok,no)=>{const r=new FileReader;r.onload=()=>ok({name:f.name,type:f.type,data:String(r.result).split(',')[1]||''});r.onerror=no;r.readAsDataURL(f)});
 document.addEventListener('submit',async e=>{const f=e.target;if(!f.dataset.care)return;e.preventDefault();if(f._busy)return;const b=q('button.go',f),p=q('.bad',f);f._busy=b.disabled=true;p.hidden=true;let stay=false;for(const x of f.querySelectorAll('[aria-invalid]'))x.removeAttribute('aria-invalid');

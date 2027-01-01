@@ -43,7 +43,7 @@ const markOf = (c: Card) => sha(JSON.stringify(c)).toString('hex');
 
 /* ---- Pictures ---- */
 const light = (hex: string) => { const [r, g, b] = rgb(hex); return r * .299 + g * .587 + b * .114 > 150 }, flat = (w: number, h: number, c: [number, number, number]): Pic => { const d = new Uint8Array(w * h * 4); for (let i = 0; i < d.length; i += 4) d.set([...c, 255], i); return { w, h, d } };
-/** Without a logo: the colour of the card with a small card drawn on it. */
+/** Without a logo: the color of the card with a small card drawn on it. */
 function plain(hex: string, n = 256): Pic { const p = flat(n, n, rgb(hex)), c = light(hex) ? [11, 14, 24] : [255, 255, 255]; for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const u = x / n, v = y / n; if (u > .2 && u < .8 && v > .3 && v < .7 && !(v > .4 && v < .49)) p.d.set([...c, 255] as any, (y * n + x) * 4) } return p }
 export const PICS = new Map<string, Record<string, Buffer>>(), logoOf = (c: { logo: string }) => c.logo ? readPng(Buffer.from(c.logo, 'base64')) : null, box = (p: Pic, w: number, h: number) => { const k = Math.min(w / p.w, h / p.h, 1), r = resize(p, Math.max(1, Math.round(p.w * k)), Math.max(1, Math.round(p.h * k))); return r }, square = (p: Pic | null, n: number, hex: string) => { if (!p) return resize(plain(hex), n, n); const m = Math.max(p.w, p.h), q = new Uint8Array(m * m * 4), ox = (m - p.w) >> 1, oy = (m - p.h) >> 1; for (let y = 0; y < p.h; y++) q.set(p.d.subarray(y * p.w * 4, (y + 1) * p.w * 4), ((y + oy) * m + ox) * 4); return place({ w: m, h: m, d: q }, n, n, Math.round(n * .84), rgb(hex)) };
 function pics(c: { logo: string; color: string }): Record<string, Buffer> {
@@ -125,7 +125,7 @@ export default async function (app: FastifyInstance) {
   }
   const B = '/api/accounts/:acc/phone-wallet';
   app.put(B + '/look', { bodyLimit: 1_500_000 }, async r => {
-    const c = await account(r, 'admin'), b = r.body as any, color = String(b?.color || ''); if (color && !HEX.test(color)) fail(400, 'Choose a colour', 'color'); let logo = String(b?.logo || '').replace(/^data:image\/png;base64,/, ''); if (logo) { const p = logo.length < 1_400_000 ? readPng(Buffer.from(logo, 'base64'), 1200) : null; if (!p) return fail(400, 'This picture cannot be used. Choose another one.', 'logo'); logo = writePng(p).toString('base64') }
+    const c = await account(r, 'admin'), b = r.body as any, color = String(b?.color || ''); if (color && !HEX.test(color)) fail(400, 'Choose a color', 'color'); let logo = String(b?.logo || '').replace(/^data:image\/png;base64,/, ''); if (logo) { const p = logo.length < 1_400_000 ? readPng(Buffer.from(logo, 'base64'), 1200) : null; if (!p) return fail(400, 'This picture cannot be used. Choose another one.', 'logo'); logo = writePng(p).toString('base64') }
     const d: Doc = { on: { loyalty: b?.on?.loyalty !== false, ticket: b?.on?.ticket !== false, gift: b?.on?.gift !== false }, name: maybe(b?.name, 'name', 40) || '', color, terms: maybe(b?.terms, 'text', 500) || '', logo }; await tx(c.scope, async q => { await q.all('insert into mz_wallet_look (agency_id, account_id, doc) values ($1, $2, $3) on conflict (account_id) do update set doc = excluded.doc', [c.agency.id, c.account.id, d]); await q.all(`update mz_passes set looked_at = 'epoch'`); await audit(q, r, c.me, 'Changed the look of the wallet cards', '', atOf(c)) }); return {};
   });
   /** For the team: the link of one card, to send it to the customer. */

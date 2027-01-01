@@ -3,13 +3,13 @@
 // A part (section or block) can also have: st {d,t,m} its look on computers, tablets and phones, hv its look under the mouse, an movement, show conditions,
 // cls and css of its own, name (for the list of layers) and g (the number of a part that is used on many pages).
 const pxId=v=>/^[\w-]{1,40}$/.test(v||'')?v:'',pxLen=v=>{v=String(v??'').trim();return/^-?\d{1,4}(\.\d{1,2})?$/.test(v)?v+'px':/^(auto|-?\d{1,4}(\.\d{1,2})?(px|%|vh|vw|em|rem))$/.test(v)?v:''};
-/** A colour: #rrggbb, #rrggbbaa, or a name of the design ($c main, $c2 second, $ink text, $paper page, $0 to $11 own colours), so that changing the colour of the design changes it everywhere. */
+/** A color: #rrggbb, #rrggbbaa, or a name of the design ($c main, $c2 second, $ink text, $paper page, $0 to $11 own colors), so that changing the color of the design changes it everywhere. */
 const pxCol=(v,th)=>{if(typeof v!=='string')return'';if(v[0]==='$'){const k=v.slice(1);v=/^(c|c2|ink|paper|bg)$/.test(k)?th[k]||th.c:/^\d{1,2}$/.test(k)?th.pal?.[+k]?.c:''}return/^#([0-9a-f]{6}|[0-9a-f]{8})$/i.test(v||'')?v:''};
 const pxHex=(v,th)=>pxCol(v,th).slice(0,7),pxRef=o=>o.bg?.[0]==='$'||o.col?.[0]==='$'||o.bg2?.[0]==='$';
 const pxDeep=(o,th)=>pxRef(o)?{...o,...(o.bg?.[0]==='$'?{bg:pxHex(o.bg,th)}:{}),...(o.col?.[0]==='$'?{col:pxHex(o.col,th)}:{}),...(o.bg2?.[0]==='$'?{bg2:pxHex(o.bg2,th)}:{})}:o;
 const pxFam=(n,th)=>{const f=(Array.isArray(th?.fonts)?th.fonts:[]).findIndex(f=>f?.n===n&&/^\/media\/[0-9a-f-]{36}$/.test(f.src||''));return f>-1?`pxf${f},${DFONT['Hanken Grotesk']}`:ff(n)};
 const pxFonts=th=>(Array.isArray(th?.fonts)?th.fonts:[]).slice(0,8).map((f,i)=>/^\/media\/[0-9a-f-]{36}$/.test(f?.src||'')?`@font-face{font-family:pxf${i};src:url(${f.src});font-display:swap}`:'').join('');
-/* What can be set. n: number with limits, l: a length, c: a colour, o: one of a list. B: the box itself, T: its text, P: its place. */
+/* What can be set. n: number with limits, l: a length, c: a color, o: one of a list. B: the box itself, T: its text, P: its place. */
 const PXN=(g,p,a,b,u='px')=>({g,p,n:1,a,b,u}),PXO=(g,p,...o)=>({g,p,o}),PXS={
 mt:PXN('P','margin-top',-400,800),mb:PXN('P','margin-bottom',-400,800),ml:{g:'P',p:'margin-left',l:1},mr:{g:'P',p:'margin-right',l:1},pt:PXN('B','padding-top',0,600),pb:PXN('B','padding-bottom',0,600),pl:PXN('B','padding-left',0,600),pr:PXN('B','padding-right',0,600),
 w:{g:'P',p:'width',l:1},mw:{g:'P',p:'max-width',l:1},h:{g:'B',p:'height',l:1},mh:{g:'B',p:'min-height',l:1},

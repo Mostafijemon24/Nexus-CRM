@@ -6,7 +6,7 @@ import { GRAPH } from '../meta/graph.ts';
 /** One version for everything that goes to Meta. The changes of v24 to v27 were checked for every address used here: nothing that is used has gone. */
 export const FB = GRAPH, LI = 'https://api.linkedin.com/rest', ADS = 'https://googleads.googleapis.com/v26', PLACES = 'https://places.googleapis.com/v1', THREADS = 'https://graph.threads.net/v1.0', BSKY = 'https://bsky.social/xrpc';
 export const LIH = { 'linkedin-version': '202607', 'x-restli-protocol-version': '2.0.0' };
-const GOOGLE = 'Google shows a warning to people outside your organisation until your program is verified.';
+const GOOGLE = 'Google shows a warning to people outside your organization until your program is verified.';
 
 service('gr_facebook', { name: 'Facebook and Instagram', about: 'Publish posts, read numbers and comments, and read and answer recommendations of your page. Instagram needs a business account that is linked to the page.', icon: 'facebook',
   oauth: { provider: 'facebook', scope: 'pages_show_list,pages_read_engagement,pages_manage_posts,pages_manage_engagement,pages_read_user_content,read_insights,instagram_basic,instagram_content_publish,instagram_manage_comments,instagram_manage_insights' },

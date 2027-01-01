@@ -8,7 +8,7 @@ import { LI } from '../grow/services.ts';
 export const TT = 'https://business-api.tiktok.com/open_api/v1.3', DM = 'https://datamanager.googleapis.com/v1', UB = 'https://uberall.com/api', YX = 'https://api.yextapis.com/v2/accounts/me', FSQ = 'https://places-api.foursquare.com', YELP = 'https://api.yelp.com/v3', YXV = '20250204';
 /** Phone numbers as hashes need this version at LinkedIn. */
 export const LIV = { 'linkedin-version': '202611', 'x-restli-protocol-version': '2.0.0' };
-const GOOGLE = 'Google shows a warning to people outside your organisation until your program is verified.', enc = encodeURIComponent;
+const GOOGLE = 'Google shows a warning to people outside your organization until your program is verified.', enc = encodeURIComponent;
 
 /* ---- LinkedIn ---- */
 /** The number of something new stands only in a header. */

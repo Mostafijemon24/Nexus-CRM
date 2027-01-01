@@ -126,7 +126,7 @@ export default async function (app: FastifyInstance) {
   mailedRoutes(app);
   app.get('/join/ready', async (r, p) => { const s = await site(r), l = langIn(r); if (s.kind === 'pages') return missing(p); return html(p, notice(l, 'Your account is ready', s.kind === 'agency' ? 'Log in with your email and the password you chose.' : 'We have sent you an email with the address of your agency. You can also log in here to find it.', `<p><a class="b" href="/" style="color:#fff;text-decoration:none">${esc(t(l, 'Log in'))}</a></p>`)) });
 
-  /* News from Stripe, and copies of this program that ask whether their licence is good. The text is checked as it came, so it must not be read before. */
+  /* News from Stripe, and copies of this program that ask whether their license is good. The text is checked as it came, so it must not be read before. */
   await app.register(async a => {
     a.removeAllContentTypeParsers(); a.addContentTypeParser('*', { parseAs: 'string', bodyLimit: 1024 * 1024 }, (_r, s, done) => done(null, s));
     a.post('/hooks/pay/:hook', async (r, p) => {

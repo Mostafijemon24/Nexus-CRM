@@ -1,5 +1,5 @@
 // A running call: pause of the recording, hold, asking a colleague, three people, and passing it on.
-// A call starts as two connected phones. Only when somebody has to wait or a third person joins it is moved to a room: first the side that was dialled, then the other one, which comes to our server by itself as soon as it is alone.
+// A call starts as two connected phones. Only when somebody has to wait or a third person joins it is moved to a room: first the side that was dialed, then the other one, which comes to our server by itself as soon as it is alone.
 import type { FastifyInstance } from 'fastify';
 import { at as atOf, type Acc } from '../crud.ts';
 import { config } from '../config.ts';

@@ -9,7 +9,7 @@ import { ask, ready, type Msg } from './client.ts';
 import { business, type Pic } from './make.ts';
 import { NAMES } from './agent.ts';
 
-/** What the browser sends along: the open design, the id of the selected part, and small facts such as the colours of the logo. */
+/** What the browser sends along: the open design, the id of the selected part, and small facts such as the colors of the logo. */
 export type Asked = { q: Q; at: At; design: any; sel: string; only: boolean; extra: any };
 export type BuildKind = {
   /** How the AI is told what it may change and how a change is written down. */

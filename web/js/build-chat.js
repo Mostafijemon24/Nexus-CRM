@@ -4,7 +4,7 @@
 //   title, hints       hints: examples to press, in plain English
 //   design()           the design as it is now
 //   sel()              {id, label} of the selected part, or null
-//   extra()            small facts for the AI, may be a promise (colours of the logo)
+//   extra()            small facts for the AI, may be a promise (colors of the logo)
 //   mark(), back(m)    remember the state, and go back to it: one mark for each answer
 //   apply(ops, only)   makes the changes as ONE step for undo. Gives back {done: number, left: [plain sentences]}
 // }). The builder calls bcSel() when another part is selected and bcClose() when it closes.

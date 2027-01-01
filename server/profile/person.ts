@@ -11,7 +11,7 @@ import { t } from '../words.ts';
 import { first, keep, line, linkRow, readLinks, readWeek, sheet, slugIn, slugOf, tel, text, web, weekLines } from './base.ts';
 
 export type Person = { id: string; name: string; email: string; data: any; photo: string | null; cover: string | null; card_slug: string | null; card_on: boolean };
-/** Only colours on which white text, and which on white, can be read by everybody. */
+/** Only colors on which white text, and which on white, can be read by everybody. */
 export const ACCENTS = ['#2f5bff', '#1f4fd1', '#0b63ce', '#6d3fd4', '#a3288f', '#b3261e', '#a34700', '#3a4256'];
 const READ = `select u.id, u.name, u.email, u.is_platform, coalesce(p.data, '{}') as data, coalesce(p.look, '{}') as look, p.photo, p.cover, p.card_slug, coalesce(p.card_on, false) as card_on from users u left join pf_people p on p.user_id = u.id`;
 export const personOf = (q: Q, id: string) => q.one<Person>(`${READ} where u.id = $1`, [id]);

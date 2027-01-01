@@ -2,6 +2,18 @@
 
 The newest version stands at the top. The screen Updates of the platform shows this file.
 
+## 1.3.2 (2027-01-01)
+Videos
+- The short tour is filmed again in the new design: 12 chapters in American English, with chapter names on the picture and a camera that follows the work.
+
+Language
+- All English words of the program, its emails and its documents are in American spelling. With English as the language, times are shown with AM and PM unless another form is chosen in the business profile.
+- The booking block of the page builder and the form builder shows its example times in the form of the account.
+
+Repaired
+- The small label of a chart no longer stays on the screen when another screen opens.
+- The hours at the side of the calendar stay on one line.
+
 ## 1.3.1 (2027-01-01)
 Videos
 - Every video and every voice of the guide is in American English. The short tour has the same voice as the full guide, and its text follows the voice word for word.
@@ -54,7 +66,7 @@ New functions
 - Calls: waiting line with music and call back, listening in, whispering and joining, results with a report, blocked callers, a screen for the wall.
 - Brand: tab icon, dark logo, own names in the menu, emails in the look of the agency, news for all accounts.
 - Calendar: a time for several people, links that work once, waiting list, front desk with a page to check in.
-- Contracts, suppliers and purchases, instalments, equipment of customers, timeline of projects, calculated fields, a board for contacts.
+- Contracts, suppliers and purchases, installments, equipment of customers, timeline of projects, calculated fields, a board for contacts.
 - Support access: a person of the agency can work in the login of a client for up to an hour, with a reason, a clear bar, a log for both sides, and with keys, money and logins closed.
 - Groups inside a video meeting. Tours, hints and checklists on the website of a client. A browser extension with your name and icon.
 - Google Sheets in automations and for forms, exchange rates in reports, barcodes and labels, cards for Apple Wallet and Google Wallet, link pages for social profiles, a click map, Lottie animations.
@@ -98,7 +110,7 @@ New functions
 - Funnels, websites, surveys, quizzes, blogs, webinars, QR codes, media storage, online stores, restaurants and events.
 - Courses, communities, certificates, customer portal, loyalty points.
 - Social planner, ad manager, reviews, listings, partners, search visibility.
-- Help desk, help centre, satisfaction surveys, projects, jobs on site and time.
+- Help desk, help center, satisfaction surveys, projects, jobs on site and time.
 - Services, rentals, rooms, two-way Google and Outlook calendars, goals, commissions and sales sequences.
 - Companies, own record types, duplicates, bulk actions, lead scoring, team chat.
 - Managed agents, agent studio, agent tests, power dialer, call menus, voice intelligence.
@@ -106,13 +118,13 @@ New functions
 - Big files of an account are sent to the connected backup places too.
 
 ## 0.6 (2026-12-31)
-- Agencies: launchpad, prospecting with website check, template library, training, partner programme, reports for clients, phone and email of the agency, contracts, trial features, and keys for other programs.
+- Agencies: launchpad, prospecting with website check, template library, training, partner program, reports for clients, phone and email of the agency, contracts, trial features, and keys for other programs.
 - Platform: addresses and certificates, outside services, server, monitoring with alerts, limits and blocked addresses.
 - Agencies choose which apps and services their clients may use.
 
 ## 0.5
 - Payments, invoices, documents, products and subscriptions.
-- Plans for agencies and clients, wallets, reselling of texts, calls and AI, licences for bought copies.
+- Plans for agencies and clients, wallets, reselling of texts, calls and AI, licenses for bought copies.
 
 ## 0.4
 - AI agents for chat and phone, knowledge, and help with texts.

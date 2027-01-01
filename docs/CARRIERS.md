@@ -35,7 +35,7 @@ Good to know:
 
 - Hold, asking a colleague first, three people in one call, pausing a recording and AI phone agents do not work with Vonage. A call can be passed on.
 - Vonage deletes recordings after 30 days. Download the ones that you want to keep.
-- The phone in the browser uses the program of Vonage. It has a commercial licence, so the browser loads it from cdn.jsdelivr.net and only accepts the exact file that was checked. A firewall must allow this address.
+- The phone in the browser uses the program of Vonage. It has a commercial license, so the browser loads it from cdn.jsdelivr.net and only accepts the exact file that was checked. A firewall must allow this address.
 
 ## Texts to the USA
 

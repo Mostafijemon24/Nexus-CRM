@@ -53,8 +53,8 @@ export async function start(p: Place, o: Start) {
   if (!o.sub && o.amount <= 0) fail(400, 'There is nothing to pay');
   const id = randomUUID(), done = `${o.base}/done/${sign({ k: 'try', t: id, g: p.agency || null, c: p.account || null }, 40 * 86400_000)}`, cancel = o.cancel || o.back, C = o.currency, c = C.toLowerCase();
   await tx(scopeOf(p), async q => {
-    // The order may have been cancelled a moment ago, because the customer began again. The lock makes closeTries wait for this page.
-    if (o.what === 'order' && !await q.one(`select 1 from orders where id = $1 and status = 'Open' for share`, [o.ref])) fail(409, 'This order was cancelled');
+    // The order may have been canceled a moment ago, because the customer began again. The lock makes closeTries wait for this page.
+    if (o.what === 'order' && !await q.one(`select 1 from orders where id = $1 and status = 'Open' for share`, [o.ref])) fail(409, 'This order was canceled');
     await q.all('insert into pay_tries (id, agency_id, account_id, what, ref, provider, amount, tip, currency, data) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)', [id, p.agency || null, p.account || null, o.what, o.ref || null, d.kind, o.amount, o.tip || 0, C, { ...o.data, back: o.back }]);
   });
   const keepId = (pid: string) => tx(scopeOf(p), q => q.all('update pay_tries set provider_id = $2 where id = $1', [id, pid]));

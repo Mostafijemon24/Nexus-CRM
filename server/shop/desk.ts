@@ -1,4 +1,4 @@
-// What the team does with a shop: stores, products with sizes and colours, collections, shipping, reviews, left carts and orders.
+// What the team does with a shop: stores, products with sizes and colors, collections, shipping, reviews, left carts and orders.
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { at, crud, j, type Acc } from '../crud.ts';
 import { tx, type Q } from '../db.ts';
@@ -21,7 +21,7 @@ export const seo = (b: any) => ({ seo_title: maybe(b.seo_title, 'seo_title', 120
 /** An address that opens the page even while it is not public. */
 export function preview(app: FastifyInstance, path: string, table: Table, first: string) { app.get(`${B}/${path}/:id/look`, async r => { const c = await team(r); return await tx(c.scope, async q => { const x = await q.one(`select id, slug from ${table} where id = $1 and deleted_at is null`, [id((r.params as any).id)]) || fail(404, 'Not found'); return { url: `/${first}/${x.slug}?look=${encodeURIComponent(lookKey(x.id))}` } }) }) }
 /** Money that was taken at the counter, by bank transfer or on delivery. */
-export async function byHand(q: Q, c: Acc, order: string, how: unknown) { const o = await q.one('select id, total, status from orders where id = $1 for update', [order]) || fail(404, 'Not found'); if (!['Open', 'Left'].includes(o.status)) fail(409, 'This order is already paid or was cancelled'); await orderPaid(q, at(c), o.id, { provider: 'Manual' as any, id: 'hand:' + o.id, method: oneOf(how || 'Cash', ['Cash', 'Card', 'Bank transfer', 'Other'] as const, 'how it was paid'), amount: o.total, tax: 0, live: true, customer: null, card: null, sub: null }) }
+export async function byHand(q: Q, c: Acc, order: string, how: unknown) { const o = await q.one('select id, total, status from orders where id = $1 for update', [order]) || fail(404, 'Not found'); if (!['Open', 'Left'].includes(o.status)) fail(409, 'This order is already paid or was canceled'); await orderPaid(q, at(c), o.id, { provider: 'Manual' as any, id: 'hand:' + o.id, method: oneOf(how || 'Cash', ['Cash', 'Card', 'Bank transfer', 'Other'] as const, 'how it was paid'), amount: o.total, tax: 0, live: true, customer: null, card: null, sub: null }) }
 /** Gives back everything that was paid for an order. */
 export async function allBack(c: { agency: string; account: string }, order: string, user: string | null, reason: string | null) { const l = await tx({ scope: 'account', ...c }, q => q.all(`select id from payments where order_id = $1 and status in ('Paid', 'Partly refunded') and amount > refunded order by at`, [order])); if (!l.length) fail(409, 'There is nothing left to give back'); for (const p of l) await refund(c, p.id, { reason, user }) }
 export const baseOf = async (q: Q, c: Acc) => { const h = await homeOf(q, at(c)); return { base: h.base, currency: currencyOf(h), zone: h.timezone, lang: h.lang } };
@@ -114,7 +114,7 @@ export default async function desk(app: FastifyInstance) {
         if (first) await emit(q, at(c), 'sh_order', o.contact_id, { order: o.order_id, status: 'Sent', hook: { ...hook, tracking: no || '', carrier: carrier || '' } }); await log(q, r, c, 'Sent an order', o.number);
       } else if (act === 'return') { may(['Sent']); await set(`state = 'Returned', returned_at = now()`); if (b.restock) for (const h of await q.all(`update sh_holds set state = 'Back' where order_id = $1 and state = 'Taken' returning *`, [o.order_id])) await q.all('select sh_give($1, $2, $3)', [h.product_id, h.variant_id, h.qty]); await emit(q, at(c), 'sh_order', o.contact_id, { order: o.order_id, status: 'Returned', hook }); await log(q, r, c, 'Took an order back', o.number) }
       else if (act === 'paid') { await byHand(q, c, o.order_id, b.method); await log(q, r, c, 'Marked an order as paid', o.number)  }
-      else if (act === 'cancel') { may(['Waiting', 'Packed']); if (o.status !== 'Open') fail(409, 'This order is paid. Give the money back instead.'); await q.all(`update orders set status = 'Cancelled' where id = $1`, [o.order_id]); await set(`state = 'Cancelled'`); await log(q, r, c, 'Cancelled an order', o.number) }
+      else if (act === 'cancel') { may(['Waiting', 'Packed']); if (o.status !== 'Open') fail(409, 'This order is paid. Give the money back instead.'); await q.all(`update orders set status = 'Cancelled' where id = $1`, [o.order_id]); await set(`state = 'Cancelled'`); await log(q, r, c, 'Canceled an order', o.number) }
       else if (act === 'note') await set('note = $2', [maybe(b.note, 'note', 1000)]); else fail(404, 'Not found');
     }); return {};
   });

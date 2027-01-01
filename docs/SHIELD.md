@@ -2,7 +2,7 @@
 
 The protection is on from the first start. You do not have to set anything up. This page explains what it does, what it cannot do, and how to put a large network in front of your server.
 
-The facts about Cloudflare were read on 31 December 2026 in its [documentation](https://github.com/cloudflare/cloudflare-docs).
+The facts about Cloudflare were read on December 31, 2026 in its [documentation](https://github.com/cloudflare/cloudflare-docs).
 
 ## 1. What the server stops by itself
 
@@ -58,7 +58,7 @@ Read this first:
 Steps:
 
 1. Make an account at Cloudflare and add your domain. Cloudflare shows two name servers. Enter them where you bought the domain.
-2. Under **DNS** set the records of the CRM to **DNS only** (grey cloud) first. Check that the CRM still opens.
+2. Under **DNS** set the records of the CRM to **DNS only** (gray cloud) first. Check that the CRM still opens.
 3. Under **SSL/TLS** choose **Full (strict)**. The server already has its own certificate.
 4. In the CRM open **Security > Settings > In front of the server > Set up**. Choose Cloudflare. A long secret word is already filled in. Copy it. Do not save yet.
 5. In Cloudflare open **Rules > Overview > Create rule > Request Header Transform Rule**. Choose all incoming requests. Then **Set static**, header name `x-nexus-edge`, and as value the secret word. Press **Deploy**.

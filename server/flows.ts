@@ -91,7 +91,7 @@ async function onEvent(q: Q, at: At, e: any) {
     const doc = await docOf(q, r); if (!doc) { await end(q, r.id, 'Stopped', 'This version is gone'); continue } const mine = d.appointment && r.about === d.appointment;
     if (k === 'replied' && doc.set.stop_reply) { await end(q, r.id, 'Stopped', 'They replied'); continue }
     if (k === 'booked' && doc.set.stop_book && r.about !== d.appointment) { await end(q, r.id, 'Stopped', 'They booked a time'); continue }
-    if (k === 'visit' && mine && d.status === 'Cancelled' && doc.set.stop_cancel !== false && r.data.status !== 'Cancelled') { await end(q, r.id, 'Stopped', 'The booking was cancelled'); continue }
+    if (k === 'visit' && mine && d.status === 'Cancelled' && doc.set.stop_cancel !== false && r.data.status !== 'Cancelled') { await end(q, r.id, 'Stopped', 'The booking was canceled'); continue }
     const m = index(doc), goal = every(doc).find(n => n.t === 'goal' && STARTS[n.ev] === k && fits({ ...n, t: n.ev }, k, d) && n.id !== r.step && !(r.data.goals || []).includes(n.id));
     if (goal) { await q.all(`update workflow_runs set step = $2, wait = null, wake_at = now(), n = n + 1, data = data || $3 where id = $1`, [r.id, goal.id, { goals: [...(r.data.goals || []), goal.id] }]); await log(q, r, r.n + 1, goal, { status: 'Done', text: 'Reached this goal' }); continue }
     const w = r.wait && r.step ? m.get(r.step)?.node : null; if (!w || r.wait.for === 'window') continue;

@@ -16,10 +16,10 @@ const E = 'America/New_York', C = 'America/Chicago', M = 'America/Denver', P = '
 for (const [z, l] of Object.entries({ [E]: 'CT DE DC GA ME MD MA NH NJ NY NC OH PA RI SC VT VA WV MI FL IN KY TN', [C]: 'AL AR IL IA LA MN MS MO OK WI TX KS NE ND SD FL IN KY TN MI', [M]: 'CO MT NM UT WY ID TX KS NE ND SD OR', [P]: 'CA NV WA OR ID', 'America/Phoenix': 'AZ', 'America/Anchorage': 'AK', 'Pacific/Honolulu': 'HI', 'America/Puerto_Rico': 'PR' })) for (const s of l.split(' ')) ZONE[s] = ZONE[s] ? ZONE[s] + ' ' + z : z;
 export const zonesIn = (state: string) => (ZONE[state] || '').split(' ').filter(Boolean);
 
-/** First three digits of a postcode, from and to. */
+/** First three digits of a ZIP code, from and to. */
 const ZIP: [number, number, string][] = [[6, 9, 'PR'], [10, 27, 'MA'], [28, 29, 'RI'], [30, 38, 'NH'], [39, 49, 'ME'], [50, 59, 'VT'], [60, 69, 'CT'], [70, 89, 'NJ'], [100, 149, 'NY'], [150, 196, 'PA'], [197, 199, 'DE'], [200, 205, 'DC'], [206, 219, 'MD'], [220, 246, 'VA'], [247, 268, 'WV'], [270, 289, 'NC'], [290, 299, 'SC'], [300, 319, 'GA'], [320, 349, 'FL'], [350, 369, 'AL'], [370, 385, 'TN'], [386, 397, 'MS'], [398, 399, 'GA'], [400, 427, 'KY'], [430, 459, 'OH'], [460, 479, 'IN'], [480, 499, 'MI'], [500, 528, 'IA'], [530, 549, 'WI'], [550, 567, 'MN'], [570, 577, 'SD'], [580, 588, 'ND'], [590, 599, 'MT'], [600, 629, 'IL'], [630, 658, 'MO'], [660, 679, 'KS'], [680, 693, 'NE'], [700, 714, 'LA'], [716, 729, 'AR'], [730, 732, 'OK'], [733, 733, 'TX'], [734, 749, 'OK'], [750, 799, 'TX'], [800, 816, 'CO'], [820, 831, 'WY'], [832, 838, 'ID'], [840, 847, 'UT'], [850, 865, 'AZ'], [870, 884, 'NM'], [885, 885, 'TX'], [889, 898, 'NV'], [900, 961, 'CA'], [967, 968, 'HI'], [970, 979, 'OR'], [980, 994, 'WA'], [995, 999, 'AK']];
 const NAME = new Map(Object.entries(STATES).map(([k, v]) => [v.toLowerCase(), k]));
-/** Reads a state from the fields of a contact: a field for the state, a postcode, or the end of an address such as "Austin, TX 78701". */
+/** Reads a state from the fields of a contact: a field for the state, a ZIP code, or the end of an address such as "Austin, TX 78701". */
 export function stateIn(custom: Record<string, unknown> | null | undefined): string | null {
   let zip: string | null = null; for (const [k, v] of Object.entries(custom || {})) {
     const s = typeof v === 'string' ? v.trim() : typeof v === 'number' ? String(v) : ''; if (!s) continue; if (/(^|_)(state|region|province)$/.test(k)) { const x = STATES[s.toUpperCase()] ? s.toUpperCase() : NAME.get(s.toLowerCase()); if (x) return x }

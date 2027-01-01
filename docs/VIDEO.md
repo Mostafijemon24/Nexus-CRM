@@ -1,6 +1,6 @@
 # Video meetings and webinars on your own server
 
-The facts about LiveKit were read on 31 December 2026 in its [program](https://github.com/livekit/livekit), its [recorder](https://github.com/livekit/egress) and its [documentation](https://docs.livekit.io). LiveKit is open source (Apache 2.0) and costs no licence fee.
+The facts about LiveKit were read on December 31, 2026 in its [program](https://github.com/livekit/livekit), its [recorder](https://github.com/livekit/egress) and its [documentation](https://docs.livekit.io). LiveKit is open source (Apache 2.0) and costs no license fee.
 
 ## 1. Choose where the video runs
 

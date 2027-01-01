@@ -1,12 +1,12 @@
 # Motion
 
-How things move in Nexus CRM. The look (colours, corners, spacing, letters) is still the one from `web/css/app.css`; motion only adds to it. It lives in `web/css/motion.css` and `web/js/motion.js`.
+How things move in Nexus CRM. The look (colors, corners, spacing, letters) is still the one from `web/css/app.css`; motion only adds to it. It lives in `web/css/motion.css` and `web/js/motion.js`.
 
 ## Five rules
 1. One kind of element has one movement, everywhere. A button never gets a second one.
 2. Motion says something: where you are, what was pressed, what worked, what did not. Nothing moves only to be looked at.
 3. Short. Small signs take 0.2 to 0.3 seconds, windows 0.3 to 0.5. Nobody waits for a movement; a click counts at once.
-4. Colours, corners and shadows come from the tokens (`--pri`, `--ok`, `--bad`, `--r2`, `--sh`). The curves are `--mo-out`, `--mo-io`, `--mo-back` and `--mo-spring`.
+4. Colors, corners and shadows come from the tokens (`--pri`, `--ok`, `--bad`, `--r2`, `--sh`). The curves are `--mo-out`, `--mo-io`, `--mo-back` and `--mo-spring`.
 5. Somebody who asked their device for less movement gets none: everything appears at once, and "hold" becomes a plain click.
 
 ## Which element has which movement

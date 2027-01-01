@@ -8,7 +8,7 @@ const own=(sel,f)=>document.addEventListener('submit',async e=>{const x=e.target
 for(const f of $$('form[data-auto]'))f.addEventListener('change',()=>f.requestSubmit());
 document.addEventListener('click',e=>{const b=e.target.closest('[data-pic]');if(b){const i=$('#so-big');i.src=b.dataset.pic}});
 
-/* A product with sizes and colours */
+/* A product with sizes and colors */
 const buy=$('form.so-buy'),VS=buy&&json($('[data-variants]',buy)?.textContent);
 if(VS){const go=$('button.go',buy),price=$('[data-price]'),yes=go.textContent,no=go.dataset.no,show=()=>{const k=$$('.so-pick',buy).map(x=>$('input:checked',x)?.value),v=VS.find(x=>x.k.every((y,i)=>y===k[i]));buy.elements.variant.value=v?.id||'';go.disabled=!v||v.no;go.textContent=v?v.no?v.n:yes:no;$('[data-stock]',buy).textContent=v&&!v.no?v.n:'';if(v){const s=$('s',price);price.textContent=v.p;if(s)price.append(' ',s)}if(v?.i)$('#so-big').src=v.i};if(VS.some(v=>!v.no)&&VS[0].no){const v=VS.find(x=>!x.no);v.k.forEach((y,i)=>{const r=$$(`[name="o${i}"]`,buy).find(x=>x.value===y);if(r)r.checked=true})}buy.addEventListener('change',e=>{if(/^o\d$/.test(e.target.name)){hide($('[data-in]',buy),true);show()}});go.textContent===no||show()}
 own('form.so-buy',async f=>{const r=await send(f.dataset.api,values(f));for(const c of $$('[data-count]'))c.textContent=r.count;hide($('[data-in]',f),false)});

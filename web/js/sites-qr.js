@@ -23,7 +23,7 @@ let i=0;for(let r=n-1;r>=1;r-=2){if(r===6)r=5;for(let k=0;k<n;k++)for(let j=0;j<
 const turn=k=>{for(let y=0;y<n;y++)for(let x=0;x<n;x++)if(!fix[y][x]&&QRM[k](x,y)===0)m[y][x]=!m[y][x]};if(mask<0){let best=1e9;for(let k=0;k<8;k++){turn(k);form(k);const c=qrCost(m);if(c<best){best=c;mask=k}turn(k)}}turn(mask);form(mask);return m};
 /** Difference in brightness between the code and what is behind it. Cameras need about 4, and the code must be the darker one. */
 const qrClear=(dark,light)=>{const k=h=>{const c=[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255).map(v=>v<=.03928?v/12.92:((v+.055)/1.055)**2.4);return .2126*c[0]+.7152*c[1]+.0722*c[2]};const a=k(dark),b=k(light);return a<b?(b+.05)/(a+.05):0};
-/** o: { c, bg, eye (colour of the corners), dots, logo (address or data of a picture), quiet } */
+/** o: { c, bg, eye (color of the corners), dots, logo (address or data of a picture), quiet } */
 const qrSVG=(text,o={})=>{const hexa=(h,d)=>/^#[0-9a-f]{6}$/i.test(h||'')?h:d,c=hexa(o.c,'#000000'),bg=hexa(o.bg,'#ffffff'),eye=hexa(o.eye,c),m=qrMatrix(text,o.logo?'H':o.level||'M'),n=m.length,q=4,W=n+q*2,L=o.logo?Math.max(3,Math.floor(n*.22)|1):0,a=(n-L)/2,hole=(x,y)=>L&&x>=a&&x<a+L&&y>=a&&y<a+L,isEye=(x,y)=>(x<7&&y<7)||(x>=n-7&&y<7)||(x<7&&y>=n-7);let d='',dots='';
 for(let y=0;y<n;y++)for(let x=0;x<n;x++){if(!m[y][x]||isEye(x,y)||hole(x,y))continue;if(o.dots)dots+=`M${x+q+.5} ${y+q+.05}a.45 .45 0 1 0 .01 0z`;else{let k=1;while(x+k<n&&m[y][x+k]&&!isEye(x+k,y)&&!hole(x+k,y))k++;d+=`M${x+q} ${y+q}h${k}v1h-${k}z`;x+=k-1}}
 const R=o.dots?2:0,ring=[[0,0],[n-7,0],[0,n-7]].map(([x,y])=>`<path fill="${eye}" fill-rule="evenodd" d="${qrBox(x+q,y+q,7,R)}${qrBox(x+q+1,y+q+1,5,R*.7)}"/><path fill="${eye}" d="${qrBox(x+q+2,y+q+2,3,R*.5)}"/>`).join('');

@@ -1,6 +1,6 @@
 import type { Agency } from '../http.ts';
 
-/** How an email of the program looks: name, colour and logo of the agency or the business. */
+/** How an email of the program looks: name, color and logo of the agency or the business. */
 export type Skin = { name: string; color: string; logo?: string | null; foot?: string[] };
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`), HEX = /^#[0-9a-f]{6}$/i, RTL = /[\u0590-\u08ff]/;
 /** The text of an email in the look of its sender. The logo travels in the email when it is a picture of ours, because mail programs do not show pictures inside the HTML. */

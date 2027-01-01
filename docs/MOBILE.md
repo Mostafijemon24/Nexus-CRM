@@ -1,6 +1,6 @@
 # The mobile app: from zero to the App Store and Google Play
 
-Facts about prices and rules were checked on 31 December 2026 on the pages of Apple and Google that are linked here. Look again before you pay, because they can change.
+Facts about prices and rules were checked on December 31, 2026 on the pages of Apple and Google that are linked here. Look again before you pay, because they can change.
 
 ## 1. The app without a store (ready today)
 
@@ -47,7 +47,7 @@ Agency, **Mobile app**:
 
 1. **App name** and **short name**. Do not use names or logos of other companies.
 2. **Icon:** a square PNG picture, best 1024 pixels wide.
-3. **Splash colour:** the colour while the app starts.
+3. **Splash color:** the color while the app starts.
 4. **Support link** and **Privacy address:** two real pages on your website. Both stores open them.
 5. **App ID**, like `com.yourcompany.crm`. It can never be changed after the first upload.
 6. Set the four states of the list yourself while you go on.
@@ -158,7 +158,7 @@ When Apple says no, read the number of the rule and answer in the same place. Co
 
 Most changes need no new version. The app opens your CRM, so it is up to date by itself.
 
-You need a new upload when the name, icon, colour or address changes, when the CRM gets new parts for the phone, such as the calls and cards of step 6, when a store asks for a newer version of Android or iOS, or when a new Capacitor comes out. Download the project again, put the files into the same repository and run the workflow with a higher version number.
+You need a new upload when the name, icon, color or address changes, when the CRM gets new parts for the phone, such as the calls and cards of step 6, when a store asks for a newer version of Android or iOS, or when a new Capacitor comes out. Download the project again, put the files into the same repository and run the workflow with a higher version number.
 
 After the first release, enter the two store addresses in the CRM. Your clients then see the buttons for the stores.
 

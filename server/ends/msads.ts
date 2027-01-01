@@ -82,7 +82,7 @@ export async function msMake(call: ReturnType<typeof msFor>, acc: Acc, cur: stri
 
 /* ---- Results ---- */
 const KIND: Record<string, string> = { lead: 'SubmitLeadForm', stage: 'Other', booked: 'BookAppointment', showed: 'Other', won: 'Purchase', paid: 'Purchase' };
-/** The goals that take results from outside. tagged: Microsoft adds the number of the click to the address; without it nobody is recognised. */
+/** The goals that take results from outside. tagged: Microsoft adds the number of the click to the address; without it nobody is recognized. */
 export async function msGoals(call: ReturnType<typeof msFor>) {
   const l = (await call('ConversionGoals/QueryByIds', { ConversionGoalIds: null, ConversionGoalTypes: 'OfflineConversion' })).ConversionGoals || [], a = (await call('AccountProperties/Query', { AccountPropertyNames: ['MSCLKIDAutoTaggingEnabled'] })).AccountProperties || [];
   return { list: l.filter((x: any) => x?.Name && x.Status !== 'Deleted' && x.Status !== 'Paused').map((x: any) => ({ id: String(x.Name), name: String(x.Name) })), tagged: /^true$/i.test(String(a.find((x: any) => x?.Name === 'MSCLKIDAutoTaggingEnabled')?.Value)) };

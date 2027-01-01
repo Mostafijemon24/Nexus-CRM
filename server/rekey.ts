@@ -53,7 +53,7 @@ export async function rekey(look = false): Promise<Done> {
       const { mark } = await import('./wphost/client.ts'), n = (await all(SITES)).filter(s => s.mail_mark !== mark(s.ref)).length; if (n) changed['hosted websites'] = n;
     } else {
       const n = await (await import('./law/proof.ts')).resealLog(q); if (n) changed['lw_seals.mac'] = n;
-      // A bought copy tells the seller which server it is. That mark must not change, or the licence looks as if it was used twice.
+      // A bought copy tells the seller which server it is. That mark must not change, or the license looks as if it was used twice.
       const old = config.masterKeyOld.split(/[\s,]+/).filter(Boolean)[0]; if (old) await c.query(`insert into settings (key, value) values ('server_mark', to_jsonb($1::text)) on conflict (key) do nothing`, [createHash('sha256').update(baseHost + old).digest('hex').slice(0, 32)]);
     }
     await c.query(look ? 'rollback' : 'commit'); return { changed, lost };

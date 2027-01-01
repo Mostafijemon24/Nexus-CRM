@@ -36,7 +36,7 @@ The Android run gives you a file ending in `.aab`. Upload it in the Play Console
 
 ## What is in here
 
-- `app.json`: name, colours and address. `pictures/`: icons and splash pictures in all sizes. `store/`: texts, privacy answers and a note for the review.
+- `app.json`: name, colors and address. `pictures/`: icons and splash pictures in all sizes. `store/`: texts, privacy answers and a note for the review.
 - `plugins/nexus` (only for a team): calls through the Voice packages of Twilio, chips and sharing. `share` in it becomes the part "Share" of the iPhone app.
 - `scripts/setup.mjs`: puts all of this into the Android and iPhone projects.
 

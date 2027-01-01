@@ -7,7 +7,7 @@ export const canMail = () => !!t;
 let last: { error: string | null; at: string | null } = { error: null, at: null };
 /** How the last email went, for the owner of the server. */
 export const mailState = () => last;
-export type MailExtra = { from?: string; replyTo?: string; ics?: { name: string; text: string }; files?: { name: string; type: string; data: Buffer }[]; /** Name, logo and colour of the sender. The text is always sent too. */ skin?: Skin };
+export type MailExtra = { from?: string; replyTo?: string; ics?: { name: string; text: string }; files?: { name: string; type: string; data: Buffer }[]; /** Name, logo and color of the sender. The text is always sent too. */ skin?: Skin };
 /** Invitations, resets, backup alerts and messages about bookings. Returns false when it could not be sent. */
 export async function mail(to: string, subject: string, text: string, from?: string | MailExtra) {
   const x: MailExtra = typeof from === 'string' ? { from } : { ...from };

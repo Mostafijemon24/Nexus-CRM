@@ -12,7 +12,7 @@ import { maker } from '../routes/designs.ts';
 import { personFor } from '../talk.ts';
 
 const API = 'https://sheets.googleapis.com/v4/spreadsheets', SYS = { scope: 'system' } as const, KIND = 'mz_sheets', MOST = 20000, DEEP = 5;
-service(KIND, { name: 'Google Sheets', about: 'Automations add, change and find rows, new rows start automations, and answers of forms go into a sheet.', icon: 'table', oauth: { provider: 'google', scope: 'https://www.googleapis.com/auth/spreadsheets' }, check: async () => ({ label: 'Google Sheets' }), approval: 'Google shows a warning to people outside your organisation until your program is verified.' });
+service(KIND, { name: 'Google Sheets', about: 'Automations add, change and find rows, new rows start automations, and answers of forms go into a sheet.', icon: 'table', oauth: { provider: 'google', scope: 'https://www.googleapis.com/auth/spreadsheets' }, check: async () => ({ label: 'Google Sheets' }), approval: 'Google shows a warning to people outside your organization until your program is verified.' });
 
 type Tab = { id: number; title: string; columns: string[] };
 /** An answer that can come right later is worth another try. */

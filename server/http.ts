@@ -63,8 +63,8 @@ export async function session(r: FastifyRequest): Promise<Me | null> {
 }
 export const me = async (r: FastifyRequest): Promise<Me> => { const m = await session(r); return m && m.step === 'ok' ? m : fail(401, 'Please log in') };
 
-/** A bought copy whose licence is not confirmed any more: everything can be read, nothing can be changed. */
-export const licensed = async (r: FastifyRequest) => { if (r.method !== 'GET' && await locked()) fail(402, 'The licence of this system could not be confirmed. Ask the owner of the system.') };
+/** A bought copy whose license is not confirmed any more: everything can be read, nothing can be changed. */
+export const licensed = async (r: FastifyRequest) => { if (r.method !== 'GET' && await locked()) fail(402, 'The license of this system could not be confirmed. Ask the owner of the system.') };
 export async function platform(r: FastifyRequest) {
   const s = await site(r), m = await me(r);
   if (s.kind !== 'platform' || !m.is_platform) fail(403, 'You do not have access to this');

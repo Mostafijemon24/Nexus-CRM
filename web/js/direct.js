@@ -7,8 +7,8 @@ const drBtn=(c,l)=>{const h=document.createElement('button');h.type='button';h.c
 const drPlus=()=>{const h=drBtn('drp','Add something below');h.dataset.act='drq';h.innerHTML=ic('plus');return h};
 /** Puts the handles on the selected part. Runs after every drawing. */
 const drAfter=()=>{if(drP)return drTip();if(ST.route==='build'){const e=!DS.prev&&DS.sel&&!DS.many?.size&&$('#dcv .sel'),f=e&&pgFind(DS.sel);if(!f||$('.drh',e))return;
-if(f.sec){if(!f.b.pop)e.append(drBtn('drt','Space above. Pull, or use the arrow keys.'),drBtn('drb','Space below. Pull, or use the arrow keys.'))}else e.append(drBtn('drw','Width. Pull, or use the arrow keys.'),drBtn('drb','Space below. Pull, or use the arrow keys.'));e.append(drPlus())}
-else if(ST.route==='form'&&ftabNow()==='Build'){const e=$('#fgrid>.sel'),f=fcur();if(!e||!f||$('.drh',e))return;if(f.t!=='line'&&$('#fgrid').clientWidth>440)e.append(drBtn('drw','Width. Pull, or use the arrow keys.'));e.append(drPlus());drWrite(e,f)}};
+if(f.sec){if(!f.b.pop)e.append(drBtn('drt','Space above. Drag, or use the arrow keys.'),drBtn('drb','Space below. Drag, or use the arrow keys.'))}else e.append(drBtn('drw','Width. Drag, or use the arrow keys.'),drBtn('drb','Space below. Drag, or use the arrow keys.'));e.append(drPlus())}
+else if(ST.route==='form'&&ftabNow()==='Build'){const e=$('#fgrid>.sel'),f=fcur();if(!e||!f||$('.drh',e))return;if(f.t!=='line'&&$('#fgrid').clientWidth>440)e.append(drBtn('drw','Width. Drag, or use the arrow keys.'));e.append(drPlus());drWrite(e,f)}};
 /* ---- Pulling ---- */
 const drTip=()=>{let t=$('#drtip');if(!drP){t?.remove();return}if(!t){t=document.createElement('div');t.id='drtip';t.dataset.noTr='';document.body.append(t)}t.textContent=drP.say;t.style.left=Math.min(innerWidth-70,drP.x+14)+'px';t.style.top=Math.max(4,drP.y-40)+'px'};
 const drPut=(b,k,v)=>{const d=pgDev(),L=(b.st||={})[d]||={};if(v==='')delete L[k];else L[k]=v};

@@ -1,4 +1,4 @@
-// Pictures for the app stores: reads a PNG, makes it bigger or smaller, puts it on a colour, and writes a PNG again. Only with what Node brings.
+// Pictures for the app stores: reads a PNG, makes it bigger or smaller, puts it on a color, and writes a PNG again. Only with what Node brings.
 import { crc32, deflateRawSync, deflateSync, inflateSync } from 'node:zlib';
 
 export type Pic = { w: number; h: number; /** red, green, blue, see-through: four bytes for each point */ d: Uint8Array };
@@ -45,7 +45,7 @@ export function place(p: Pic, w: number, h: number, size: number, bg: [number, n
 export function corners(p: Pic, part = .22): Pic {
   const d = p.d.slice(), r = Math.min(p.w, p.h) * part; for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) { const dx = Math.max(r - x - .5, x + .5 - (p.w - r), 0), dy = Math.max(r - y - .5, y + .5 - (p.h - r), 0), o = r - Math.hypot(dx, dy); if (dx && dy && o < 1) d[(y * p.w + x) * 4 + 3] = Math.round(d[(y * p.w + x) * 4 + 3]! * Math.max(0, o)) } return { ...p, d };
 }
-/** The colour behind an icon: the one of its corner, or null when the corner is see-through. */
+/** The color behind an icon: the one of its corner, or null when the corner is see-through. */
 export const edge = (p: Pic): [number, number, number] | null => { const i = (2 * p.w + 2) * 4; return p.d[i + 3]! > 250 ? [p.d[i]!, p.d[i + 1]!, p.d[i + 2]!] : null };
 
 /** Many files in one zip. */

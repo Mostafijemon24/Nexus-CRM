@@ -4,7 +4,7 @@ An all-in-one CRM for agencies and their clients. It runs on your own server, un
 
 **What works today (steps 1 to 9)**
 
-- Three levels: platform owner, agencies, sub-accounts. Each agency has its own address, name, colour and logo, and can use its own domain.
+- Three levels: platform owner, agencies, sub-accounts. Each agency has its own address, name, color and logo, and can use its own domain.
 - Logins with roles, invitations, password reset, two-step login and a list of devices.
 - Contacts: search, tags, owner, notes, custom fields, CSV import and export, duplicate check, and deleted contacts can be brought back.
 - Deals: any number of pipelines, a board to drag deals on, a list with filters, reasons for lost deals, export, and a forecast.
@@ -34,13 +34,13 @@ An all-in-one CRM for agencies and their clients. It runs on your own server, un
 - Payment links, orders, subscriptions, products with stock, coupons, gift cards, a page for customers with everything they bought, and a code to scan for customers who stand in front of you. The money goes straight to the business; the CRM never holds it.
 - Plans: an agency sells the CRM under its own name with free days, limits and parts that can be left out. The account is made by itself after the payment, with a ready set-up from a snapshot. The platform owner sells plans to agencies in the same way.
 - Wallets: an agency pays for messages, calls and AI, and charges its clients with its own margin. Every use is one line in a ledger that nobody can change, and each day the total is compared with the bill of Twilio.
-- White label: name, colour, logo, login page, sender of emails, menu, own links, own CSS.
-- Licences for copies on other servers.
+- White label: name, color, logo, login page, sender of emails, menu, own links, own CSS.
+- Licenses for copies on other servers.
 - Websites with a menu, a blog, a map for search engines and own redirects; funnels with an extra offer, split tests, surveys, quizzes, QR codes, countdown timers, brand boards and a media library. An existing WordPress website is connected with an application password.
 - An online store with stock, delivery and digital goods; a restaurant with a menu, orders, table bookings and a screen for the kitchen; events with tickets that are scanned at the door; webinars.
 - Courses with lessons that open one after another, quizzes, tasks and certificates; communities, a portal for customers, points, levels and rewards.
 - Social posts for Facebook, Instagram, Google, LinkedIn, TikTok, YouTube, Pinterest, Threads, Bluesky and X; ads at Google and Meta; reviews and answers to them; video testimonials; partners with commissions; a check of the website for search engines and AI assistants.
-- A help desk with tickets, targets for answers, a help centre and satisfaction surveys; projects, jobs at the customer's place, timesheets.
+- A help desk with tickets, targets for answers, a help center and satisfaction surveys; projects, jobs at the customer's place, timesheets.
 - Services, rooms and rentals with deposits, calendars in both directions with Google and Microsoft, goals, commissions, sales sequences, quotes that need approval.
 - Companies, own record types, duplicates, bulk actions with undo, lead scores, visitors of the website, team chat.
 - A power dialer, call scripts, call menus ("press 1 for ..."), and summaries and scores of recorded calls. Managed agents that do a job in the background, a studio for agents, tests for agents, and MCP in both directions.
@@ -69,7 +69,7 @@ Node.js 22 (TypeScript runs without a build step), Fastify, PostgreSQL 17 with r
 |---|---|
 | `db/` | database changes, applied once each in order |
 | `server/` | the API, the worker for backups, messages and mailboxes, one file per area in `routes/` |
-| `server/pay/` | invoices, documents, plans, wallets, licences; `stripe.ts` and `paypal.ts` are the only places that talk to them |
+| `server/pay/` | invoices, documents, plans, wallets, licenses; `stripe.ts` and `paypal.ts` are the only places that talk to them |
 | `server/people/`, `selling/`, `talk/`, `sites/`, `shop/`, `members/`, `grow/`, `care/`, `report/`, `agencies/` | one folder for each part of the product. `mods/` tells the program what each of them adds: tables for the backup, steps of automations, notices, background work |
 | `server/meta/`, `meta-wa/`, `meta-call/`, `meta-social/` | WhatsApp, Messenger, Instagram; `meta/graph.ts` is the only place that sends for them |
 | `server/carriers/`, `line/`, `voice-bridge/`, `wavoice/`, `rooms/` | phone companies, numbers, live sound, video meetings |

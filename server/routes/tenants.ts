@@ -24,7 +24,7 @@ export const logo = (v: unknown, field = 'logo') => {
 const web = (v: unknown, field: string) => { const s = String(v ?? '').trim(); if (!s) return null; try { const u = new URL(s); if (/^https?:$/.test(u.protocol) && s.length <= 500) return u.href } catch {} return fail(400, 'Enter a full web address', field) };
 /** Everything an agency shows under its own name. What was not sent stays as it is. */
 function brandOf(b: any, old: any) {
-  const has = (k: string) => b[k] !== undefined, L = b.login || {}, colour = (v: unknown, f: string) => !v ? null : COLOR.test(String(v)) ? String(v).toLowerCase() : fail(400, 'Choose a colour', f), n = { ...old };
+  const has = (k: string) => b[k] !== undefined, L = b.login || {}, colour = (v: unknown, f: string) => !v ? null : COLOR.test(String(v)) ? String(v).toLowerCase() : fail(400, 'Choose a color', f), n = { ...old };
   if (has('sender')) n.sender = maybe(b.sender, 'sender', 80); if (has('support')) n.support = b.support ? email(b.support, 'support') : null; if (has('terms')) n.terms = web(b.terms, 'terms'); if (has('privacy')) n.privacy = web(b.privacy, 'privacy'); if (has('hide')) n.hide = !!b.hide; if (has('join')) n.join = maybe(b.join, 'join', 500);
   if (has('login')) n.login = readLogin({ ...old?.login, ...L }); if (has('css')) n.css = maybe(b.css, 'css', 20000);
   if (has('menu')) n.menu = [...new Set((Array.isArray(b.menu) ? b.menu : []).map(String).filter((x: string) => /^[a-z-]{2,30}$/.test(x)))].slice(0, 60);
@@ -53,7 +53,7 @@ export default async function (app: FastifyInstance) {
   // Agency
   app.get('/api/agency', async r => { const c = await agency(r); const a = await tx(c.scope, q => q.one('select id, name, slug, custom_domain, domain_ok, domain_token, brand from agencies where id = $1', [c.agency.id])); return { ...a, base: baseHost, address: `${a.slug}.${baseHost}` } });
   app.put('/api/agency', async r => {
-    const c = await agency(r), b = r.body as any, name = text(b?.name, 'name', 80), color = String(b.color || '#2f5bff'); if (!COLOR.test(color)) fail(400, 'Choose a colour', 'color');
+    const c = await agency(r), b = r.body as any, name = text(b?.name, 'name', 80), color = String(b.color || '#2f5bff'); if (!COLOR.test(color)) fail(400, 'Choose a color', 'color');
     const brand = { ...brandOf(b, c.agency.brand), color: color.toLowerCase(), logo: b.logo === undefined ? c.agency.brand.logo || null : logo(b.logo) };
     await tx(c.scope, async q => { const may = await tops(q), was = c.agency.brand as any; for (const [k, l] of [['brand', ['color', 'logo', 'dark', 'icon']], ['login', ['login']], ['css', ['css']]] as const) if (!may[k]) for (const f of l) (brand as any)[f] = was[f] ?? null; await q.all('update agencies set name = $2, brand = $3 where id = $1', [c.agency.id, name, brand]); await audit(q, r, c.me, 'Changed the brand', name, { agency: c.agency.id }) }); return {};
   });

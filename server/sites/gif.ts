@@ -4,7 +4,7 @@ const SEG: Record<string, string> = { 0: 'abcdef', 1: 'bc', 2: 'abged', 3: 'abgc
 const FONT: Record<string, number[]> = { D: [30, 17, 17, 17, 17, 17, 30], H: [17, 17, 17, 31, 17, 17, 17], M: [17, 27, 21, 21, 17, 17, 17], S: [15, 16, 16, 14, 1, 1, 30] };
 type Pic = { x: number; y: number; w: number; h: number; px: Uint8Array };
 const canvas = (w: number, h: number, fill: number) => { const px = new Uint8Array(w * h).fill(fill), box = (x: number, y: number, bw: number, bh: number, c: number, r = 0) => { for (let j = Math.max(0, y); j < Math.min(h, y + bh); j++) for (let i = Math.max(0, x); i < Math.min(w, x + bw); i++) { if (r) { const dx = Math.max(x + r - i - .5, i + .5 - (x + bw - r), 0), dy = Math.max(y + r - j - .5, j + .5 - (y + bh - r), 0); if (dx * dx + dy * dy > r * r) continue } px[j * w + i] = c } }; return { px, box } };
-/** Colours are numbers of the palette: 0 behind, 1 box, 2 numbers, 3 words. */
+/** Colors are numbers of the palette: 0 behind, 1 box, 2 numbers, 3 words. */
 function digit(box: ReturnType<typeof canvas>['box'], n: string, x: number, y: number, w: number, h: number, t: number) { const m = Math.round((h - t) / 2), at: Record<string, [number, number, number, number]> = { a: [x, y, w, t], b: [x + w - t, y, t, m + t], c: [x + w - t, y + m, t, h - m], d: [x, y + h - t, w, t], e: [x, y + m, t, h - m], f: [x, y, t, m + t], g: [x, y + m, w, t] }; for (const s of SEG[n]!) box(...at[s]!, 2) }
 const letter = (box: ReturnType<typeof canvas>['box'], c: string, x: number, y: number, k: number) => FONT[c]!.forEach((r, j) => { for (let i = 0; i < 5; i++) if (r >> (4 - i) & 1) box(x + i * k, y + j * k, k, k, 3) });
 

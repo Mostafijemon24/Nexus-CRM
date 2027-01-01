@@ -107,7 +107,7 @@ export async function run(c: Ctx, name: string, z: any): Promise<string> {
         }
         case 'list_visits': { const l = await mine(q); return l.length ? l.map(a => `id=${a.id}: ${a.calendar}, ${when(a.starts_at)}`).join('\n') : 'There is no booking ahead.' }
         case 'move_visit': case 'cancel_visit': {
-          const a = (await mine(q)).find(x => x.id === z.id); if (!a) return 'This booking was not found. Use list_visits.'; if (name === 'cancel_visit') { await setStatus(q, at, a, 'Cancelled'); await tellTeam(q, at, a.id, 'cancelled'); await note(q, 'Cancelled', `${a.calendar}, ${when(a.starts_at)}`); return 'Cancelled.' }
+          const a = (await mine(q)).find(x => x.id === z.id); if (!a) return 'This booking was not found. Use list_visits.'; if (name === 'cancel_visit') { await setStatus(q, at, a, 'Cancelled'); await tellTeam(q, at, a.id, 'cancelled'); await note(q, 'Cancelled', `${a.calendar}, ${when(a.starts_at)}`); return 'Canceled.' }
           const s = new Date(String(z.start)), full = await calendar(q, a.calendar_id); if (isNaN(+s) || !full) return 'Use the start value from find_times.'; if (!(await slots(q, full, T, dayIn(s, T), dayIn(s, T), { rules: true, except: a.id })).some(x => +x === +s)) return 'This time is not free. Use find_times again.'; await move(q, at, a, s, null, true); await tellTeam(q, at, a.id, 'moved'); await note(q, 'Moved', `${a.calendar}, ${when(s)}`); return `Moved to ${when(s)}.`;
         }
         case 'save_details': {
