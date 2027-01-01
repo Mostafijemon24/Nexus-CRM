@@ -1,0 +1,95 @@
+/* Motion of the CRM. One kind of element has one movement, everywhere. The rules are in docs/MOTION.md. Colours, corners and shadows come from the tokens in app.css. */
+:root{--mo-out:cubic-bezier(.16,1,.3,1);--mo-io:cubic-bezier(.76,0,.24,1);--mo-back:cubic-bezier(.34,1.56,.64,1);
+--mo-spring:linear(0,.009,.035 2.1%,.141,.281 6.7%,.723 12.9%,.938 16.7%,1.017,1.077,1.121,1.149 24.3%,1.159,1.163,1.161,1.154 29.9%,1.129 32.8%,1.051 39.6%,1.017 43.1%,.991,.977 51%,.974 53.8%,.975 57.1%,.997 69.8%,1.003 76.9%,1.004 83.8%,1);
+--mo-1:.16s;--mo-2:.28s;--mo-3:.5s;
+--mo-tick:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3.2 8.4 3.2 3.1 6.4-7'/%3E%3C/svg%3E");
+--mo-glass:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%237b829a' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.8-3.8'/%3E%3C/svg%3E")}
+
+/* Buttons: a ripple from the finger. Those that send something turn into a ring and then into a tick. */
+:where(.btn,.iconbtn,.f){position:relative}
+.mo-rip{position:absolute;inset:0;overflow:hidden;border-radius:inherit;pointer-events:none}
+.mo-rip::after{content:"";position:absolute;left:var(--x);top:var(--y);width:var(--d);height:var(--d);margin:calc(var(--d)/-2) 0 0 calc(var(--d)/-2);border-radius:50%;background:currentColor;opacity:0;animation:mo-rip .6s var(--mo-out)}
+@keyframes mo-rip{from{transform:scale(.1);opacity:.24}to{transform:scale(1);opacity:0}}
+.btn.mo-busy,.btn.mo-done{color:transparent!important;pointer-events:none}.btn.mo-busy:disabled{opacity:.85}.btn.mo-busy>*,.btn.mo-done>*{visibility:hidden}
+.btn.mo-busy::after,.btn.mo-done::after{content:"";position:absolute;inset:0;margin:auto;width:18px;height:18px;visibility:visible}
+.btn.mo-busy::after{border:2.5px solid var(--mo-ink);border-right-color:transparent;border-radius:50%;animation:mo-turn .7s linear infinite,mo-in var(--mo-2)}
+.btn.mo-done::after{width:20px;height:20px;background:var(--mo-ink);-webkit-mask:var(--mo-tick) center/contain no-repeat;mask:var(--mo-tick) center/contain no-repeat;animation:mo-draw .38s var(--mo-out) both}
+.btn{--mo-ink:var(--ink)}.btn.pri{--mo-ink:var(--pri-ink)}.btn.danger{--mo-ink:var(--bad)}
+@keyframes mo-turn{to{transform:rotate(1turn)}}@keyframes mo-in{from{opacity:0}}@keyframes mo-draw{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0)}}
+/* What cannot be taken back is held down. */
+.btn.mo-hold{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:manipulation;transition:scale .2s}
+.btn.mo-hold::before{content:"";position:absolute;inset:-1px;border-radius:inherit;background:var(--bad);opacity:.24;clip-path:inset(0 100% 0 0);transition:clip-path .25s var(--mo-out);pointer-events:none}[dir=rtl] .btn.mo-hold::before{clip-path:inset(0 0 0 100%)}
+.btn.mo-hold.on{scale:.97}.btn.mo-hold.on::before{clip-path:inset(0)!important;transition:clip-path .9s linear}
+.mo-hint{margin-inline-end:auto;align-self:center;color:var(--muted);font-size:13px;animation:mo-up var(--mo-2) var(--mo-out)}
+
+/* Tabs, steps and menus: one mark that slides to where you are. */
+:where(.seg,.nav){isolation:isolate}.mo-slide{position:relative}
+.mo-slide::after{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;background:var(--pri-soft);pointer-events:none;transform-origin:0 0;animation:mo-slide .36s var(--mo-past,0s) var(--mo-out)}
+:is(.seg,.nav) .mo-slide{background:none!important}
+:is(.tabs,.subnav) .mo-slide{border-bottom-color:transparent!important}:is(.tabs,.subnav) .mo-slide::after{inset:auto 0 -2px;height:2px;z-index:1;border-radius:0;background:var(--pri)}.subnav .mo-slide::after{bottom:-3px;height:3px}
+.mbobar .mo-slide .i{animation:mo-pop .42s var(--mo-spring)}.mbobar .mo-slide::after{content:none}
+@keyframes mo-slide{from{transform:translate(var(--fx),var(--fy)) scale(var(--fw),var(--fh))}to{transform:none}}
+
+/* Going to another screen: the grey shapes hand over to what was loaded. */
+.mo-in>*{animation:mo-up .34s var(--mo-out) backwards}.view.flush.mo-in>*{animation-name:mo-in}.mo-in>.sk{animation:none}
+@keyframes mo-up{from{opacity:0;transform:translateY(8px)}}
+.mo-ghost{position:fixed;z-index:1;pointer-events:none;overflow:hidden;animation:mo-gone .26s ease-out forwards}@keyframes mo-gone{to{opacity:0}}
+img.mo-img{filter:blur(14px);opacity:.35}img.mo-clear{transition:filter .45s var(--mo-out),opacity .3s}
+
+/* Fields */
+.pwbox{position:relative}.pwbox .in{padding-inline-end:44px}.pwbox .iconbtn{position:absolute;top:1px;inset-inline-end:1px;height:calc(var(--h) - 2px);min-height:0;min-width:0;width:38px;color:var(--muted)}.pwbox .iconbtn:hover{background:none;color:var(--ink)}
+.pweye{display:block;width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.pweye .l{stroke-dasharray:1;stroke-dashoffset:0;transition:stroke-dashoffset .3s var(--mo-io)}.pweye circle{transform-origin:12px 12px;transition:transform .35s var(--mo-back);transform:scale(.72)}[aria-pressed=true]>.pweye .l{stroke-dashoffset:1}[aria-pressed=true]>.pweye circle{transform:none}
+.pwbar{display:grid;grid-template-columns:repeat(4,1fr) minmax(76px,auto);gap:5px;align-items:center;margin-top:8px;font-size:13px;color:var(--muted)}.pwbar i{height:4px;border-radius:4px;background:var(--line);position:relative;overflow:hidden}.pwbar i::after{content:"";position:absolute;inset:0;border-radius:inherit;background:var(--pc,var(--bad));transform:scaleX(0);transform-origin:left;transition:transform .35s var(--mo-out),background .25s}[dir=rtl] .pwbar i::after{transform-origin:right}.pwbar i.on::after{transform:none}.pwbar b{font-weight:600;text-align:end;color:var(--pc,var(--muted))}.pwbar[data-n="2"]{--pc:var(--warn)}.pwbar[data-n="3"],.pwbar[data-n="4"]{--pc:var(--ok)}.pwbar[data-n="1"]{--pc:var(--bad)}
+.otp{position:relative;max-width:316px}.otp>span{position:absolute;inset:0 0 auto;height:48px;display:grid;grid-template-columns:repeat(6,1fr);gap:8px;pointer-events:none;direction:ltr}.otp i{display:grid;place-items:center;border:1px solid var(--line-strong);border-radius:var(--r2);background:var(--surface);font-style:normal;font-weight:650;font-size:20px;font-variant-numeric:tabular-nums}.otp i.now{border-color:var(--pri);box-shadow:0 0 0 1px var(--pri)}.otp:has(.in.err) i{border-color:var(--bad)}.otp i.on{border-color:var(--pri)}.otp i.dg{animation:mo-digit .4s var(--mo-back) backwards;animation-delay:calc(var(--i)*55ms)}
+.otp .in{min-height:48px}.otp:not(.free) .in{opacity:0}.otp.free>span{display:none}@keyframes mo-digit{from{scale:.7;color:transparent}50%{scale:1.1}}
+.in.mo-ok{border-color:var(--ok)!important;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%231a9d5c' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3.2 8.4 3.2 3.1 6.4-7'/%3E%3C/svg%3E");background-repeat:no-repeat;background-size:17px;background-position:calc(100% - 10px) 50%;animation:mo-okin .5s var(--mo-out)}[dir=rtl] .in.mo-ok{background-position:10px 50%}@keyframes mo-okin{from{background-size:0}}
+@keyframes mo-pop{from{transform:scale(.5)}}
+@keyframes mo-shake{20%{transform:translateX(-7px)}40%{transform:translateX(6px)}60%{transform:translateX(-4px)}80%{transform:translateX(2px)}}.mo-shake{animation:mo-shake .4s ease-out}.errmsg,.ferr{animation:mo-up var(--mo-2) var(--mo-out)}
+.in[type=search]{background-image:var(--mo-glass);background-repeat:no-repeat;background-size:17px;background-position:10px 50%;padding-inline-start:34px;transition:padding .3s var(--mo-out),background-position .3s var(--mo-out)}[dir=rtl] .in[type=search]{background-position:calc(100% - 10px) 50%}
+.in[type=search]:focus{background-position:-24px 50%;padding-inline-start:12px}[dir=rtl] .in[type=search]:focus{background-position:calc(100% + 24px) 50%}
+.mo-cnt{position:absolute;inset-inline-end:0;top:1px;font-size:13px;line-height:20px;color:var(--muted);font-variant-numeric:tabular-nums;pointer-events:none;background:inherit}.mo-cnt.near{color:var(--warn)}.mo-cnt.full{color:var(--bad)}.mo-tick{display:inline-block;animation:mo-tick .22s var(--mo-out)}@keyframes mo-tick{from{transform:translateY(-.5em);opacity:0}}
+@media(min-width:861px){.searchbtn{transition:width .4s var(--mo-out),border-color .2s}.searchbtn:hover,.searchbtn:focus-visible{width:min(420px,100%);border-color:var(--line-strong)}}
+.sw input{transition:background .25s}.sw input::after{transition:transform .45s var(--mo-spring),width .2s var(--mo-out)}.sw input:active::after{width:20px}.sw input:checked:active::after{transform:translateX(12px)}
+/* Boxes to tick and round ones keep their size and place. Only the mark is ours, so that it can be drawn. */
+@media not (forced-colors:active){:where(input[type=checkbox]:not(.sw input,.fview *),input[type=radio]:not(.fview *)){-webkit-appearance:none;appearance:none;display:inline-grid;place-content:center;flex:none;border:1.5px solid var(--line-strong);border-radius:4px;background:var(--surface);cursor:pointer;vertical-align:-3px;transition:background .2s,border-color .2s,scale .3s var(--mo-back)}:where(input[type=radio]:not(.fview *)){border-radius:50%}
+:where(input[type=checkbox]:not(.sw input,.fview *),input[type=radio]:not(.fview *))::before{content:"";width:13px;height:13px;background:var(--pri-ink);-webkit-mask:var(--mo-tick) center/contain no-repeat;mask:var(--mo-tick) center/contain no-repeat;clip-path:inset(0 100% 0 0);transition:clip-path .28s var(--mo-out)}
+:where(input[type=radio]:not(.fview *))::before{width:7px;height:7px;border-radius:50%;-webkit-mask:none;mask:none;clip-path:none;transform:scale(0);transition:transform .35s var(--mo-back)}
+:where(input[type=checkbox]:not(.sw input,.fview *),input[type=radio]:not(.fview *)):where(:checked){background:var(--pri);border-color:var(--pri)}:where(input[type=checkbox]:not(.sw input,.fview *)):where(:checked)::before{clip-path:inset(0)}:where(input[type=radio]:not(.fview *)):where(:checked)::before{transform:none}
+:where(input[type=checkbox]:not(.sw input,.fview *),input[type=radio]:not(.fview *)):where(:active){scale:.86}:where(input[type=checkbox]:not(.sw input,.fview *),input[type=radio]:not(.fview *)):where(:disabled){opacity:.5;cursor:not-allowed}}
+
+/* Layers */
+.pop{transform-origin:var(--ox,20px) var(--oy,0);animation:mo-drop .2s var(--mo-out)}.pop .mi,.pop .rpnews>*{animation:mo-item .26s var(--mo-out) backwards}@keyframes mo-drop{from{opacity:0;transform:scale(.94) translateY(var(--od,-6px))}}@keyframes mo-item{from{opacity:0;transform:translateY(-5px)}}
+:is(.mo-in .mo-list,#lnlog .list)>*{animation:mo-item .28s var(--mo-out) backwards}
+:is(.pop .mi,.rpnews>*,:is(.mo-list,#lnlog .list)>*,.mo-open .mbotiles>*):nth-child(2){animation-delay:.02s}:is(.pop .mi,.rpnews>*,:is(.mo-list,#lnlog .list)>*,.mo-open .mbotiles>*):nth-child(3){animation-delay:.04s}:is(.pop .mi,.rpnews>*,:is(.mo-list,#lnlog .list)>*,.mo-open .mbotiles>*):nth-child(4){animation-delay:.06s}:is(.pop .mi,.rpnews>*,:is(.mo-list,#lnlog .list)>*,.mo-open .mbotiles>*):nth-child(5){animation-delay:.08s}:is(.pop .mi,.rpnews>*,:is(.mo-list,#lnlog .list)>*,.mo-open .mbotiles>*):nth-child(6){animation-delay:.1s}:is(.pop .mi,.rpnews>*,:is(.mo-list,#lnlog .list)>*,.mo-open .mbotiles>*):nth-child(7){animation-delay:.12s}:is(.pop .mi,.rpnews>*,:is(.mo-list,#lnlog .list)>*,.mo-open .mbotiles>*):nth-child(n+8){animation-delay:.14s}
+.mo-open .mbotiles>*{animation:mo-item .28s var(--mo-out) backwards}
+.mo-open>.scrim{animation:mo-in .2s ease-out}.mo-open .modal:not(.cmd){animation:mo-modal .5s var(--mo-spring),mo-in .16s ease-out}@keyframes mo-modal{from{transform:translate(var(--mx,0),var(--my,12px)) scale(.9)}}
+.mo-open .drawer{animation:mo-side .34s var(--mo-out)}@keyframes mo-side{from{transform:translateX(100%)}}@media(max-width:860px){.mo-hint{flex:1 0 100%;text-align:center}.mo-open .scrim>.modal:not(.cmd){animation:mo-sheet .34s var(--mo-out)}}@keyframes mo-sheet{from{transform:translateY(60%);opacity:0}}
+.mo-open .cmd{animation:mo-cmd .3s var(--mo-out)}@keyframes mo-cmd{from{opacity:0;transform:translateY(-14px) scale(.97);filter:blur(6px)}}.mo-open .cmd .res{animation:mo-res .36s .04s var(--mo-out) backwards}@keyframes mo-res{from{clip-path:inset(0 0 100% 0)}to{clip-path:inset(0)}}
+.mo-bye{pointer-events:none;z-index:50;animation:mo-gone .16s ease-in forwards}.mo-bye .drawer{animation:mo-sideout .18s ease-in forwards}@keyframes mo-sideout{to{transform:translateX(40%)}}.mo-bye .modal{animation:mo-down .16s ease-in forwards}@keyframes mo-down{to{transform:scale(.97)}}
+.toast{animation:mo-toast .4s var(--mo-spring),mo-in .16s}@keyframes mo-toast{from{transform:translateY(18px) scale(.94)}}.toast.mo-off{animation:mo-gone .2s ease-in forwards}
+.toast.mo-yes{gap:9px}.toast .mo-ok1{width:20px;height:20px;flex:none;border-radius:50%;background:#2fb674;position:relative;animation:mo-pop .45s .06s var(--mo-spring) backwards}.toast .mo-ok1::after{content:"";position:absolute;inset:3px;background:#0b1a12;-webkit-mask:var(--mo-tick) center/contain no-repeat;mask:var(--mo-tick) center/contain no-repeat;animation:mo-draw .32s .22s var(--mo-out) both}
+.mo-bit{position:absolute;left:50%;top:50%;width:7px;height:7px;margin:-3.5px;border-radius:2px;background:var(--b);animation:mo-bit .8s var(--mo-out) forwards}@keyframes mo-bit{from{transform:none;opacity:1}to{transform:translate(var(--bx),var(--by)) rotate(200deg) scale(.3);opacity:0}}
+
+/* Cards that open something rise a little. Cards to read and fill in stay where they are. */
+@media(hover:hover){.dcard,.deal,.gpk,.mbotiles button,.plans>.card,.m2kind,.mbkinds label{transition:translate var(--mo-2) var(--mo-out),box-shadow var(--mo-2)}:is(.dcard,.deal,.gpk,.mbotiles button,.plans>.card,.m2kind,.mbkinds label):hover{translate:0 -2px;box-shadow:0 6px 18px rgb(18 24 60/.1)}.deal.drag,.gpk.drag{translate:none;box-shadow:none}}
+:is(.deal,.gpk,.cajob).drag{scale:.97;transition:scale .2s var(--mo-out),opacity .2s}.lane{transition:background .2s,outline-color .2s}.lane.over{background:color-mix(in oklab,var(--sunken),var(--pri-soft) 70%)}.dropz{transition:background .2s,border-color .2s}.dropz.over .i{animation:mo-hop .5s var(--mo-back) infinite alternate}@keyframes mo-hop{to{transform:translateY(-5px)}}
+.mo-carry{position:fixed;left:-9999px;top:0;rotate:2.5deg;box-shadow:var(--sh)!important;opacity:1!important}
+/* On a phone, a conversation is pushed aside to get at what you do most. */
+.mo-swb{position:absolute;inset-block:0;inset-inline-end:0;display:flex}.mo-swb button{width:72px;border:0;background:var(--pri);color:var(--pri-ink);font-size:12px;font-weight:600;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px}.mo-swb button+button{background:var(--sunken);color:var(--ink)}.cv{touch-action:pan-y}.mo-sw{position:relative;overflow:hidden}.mo-sw>.cv{position:relative;z-index:1;background:var(--surface);transition:transform .35s var(--mo-out)}.mo-sw>.cv.un,.mo-sw>.cv[aria-current=true]{background:linear-gradient(var(--pri-soft),var(--pri-soft)),var(--surface)}.mo-sw>.cv.un:not([aria-current=true]){background:var(--surface)}.mo-sw>.cv.go{transition:none}
+
+/* Parts that open: as far as the browser knows how to, they grow. */
+:root{interpolate-size:allow-keywords}details:not(.px *,.fview *)::details-content{height:0;overflow:clip;opacity:0;transition:height .3s var(--mo-out),opacity .25s,content-visibility .3s allow-discrete,overflow .3s allow-discrete}details[open]:not(.px *,.fview *)::details-content{height:auto;opacity:1;overflow:visible}
+
+/* Small signs */
+@media(hover:hover){.linkbtn.plain>:is(span,b):first-child{background:linear-gradient(currentColor,currentColor) 0 100%/0 1px no-repeat;transition:background-size .32s var(--mo-out)}[dir=rtl] .linkbtn.plain>:is(span,b):first-child{background-position:100% 100%}.linkbtn.plain:hover:has(>:is(span,b):first-child){text-decoration:none}.linkbtn.plain:hover>:is(span,b):first-child{background-size:100% 1px}
+:is(button,a):hover>.i-trash-2 path:nth-child(odd),.mo-hold.on .i-trash-2 path:nth-child(odd){transform:translateY(-1.5px) rotate(14deg)}}.i-trash-2 path:nth-child(odd){transform-origin:20px 6px;transition:transform .3s var(--mo-back)}
+.mo-spin>.i{animation:mo-spin .55s var(--mo-io)}@keyframes mo-spin{from{transform:rotate(-360deg)}}.mo-spin>.i-sun{animation-name:mo-sun}@keyframes mo-sun{50%{transform:rotate(-90deg) scale(0);opacity:0}51%{transform:rotate(90deg) scale(0);opacity:0}}
+.mo-mark>.i{animation:mo-mark .5s var(--mo-back)}@keyframes mo-mark{from{transform:scale(.4) rotate(-40deg)}35%{transform:translateY(3px) scale(1.15)}}.mo-beat>.i{animation:mo-beat .5s var(--mo-back)}@keyframes mo-beat{from{transform:scale(0) rotate(-60deg)}}
+.mo-ring>.i{transform-origin:50% 15%;animation:mo-bell .8s ease-in-out}@keyframes mo-bell{15%{transform:rotate(16deg)}35%{transform:rotate(-14deg)}55%{transform:rotate(9deg)}75%{transform:rotate(-5deg)}}.count.mo-pop{animation:mo-badge .5s var(--mo-spring)}@keyframes mo-badge{from{scale:.3}}
+.mo-copied>.i{animation:mo-pop .4s var(--mo-spring)}.mo-copied>.i{color:var(--ok)}.btn.pri.mo-copied>.i{color:inherit}
+.rec i,.iconbtn .dot.g,.tag.live::before{position:relative}.iconbtn .dot.g{position:absolute}.rec i::after,.iconbtn .dot.g::after,.tag.live::before{animation:mo-live 1.6s var(--mo-out) infinite}.rec i::after,.iconbtn .dot.g::after{content:"";position:absolute;inset:0;border-radius:50%;color:inherit}.iconbtn .dot.g{color:#1a9d5c}@keyframes mo-live{from{box-shadow:0 0 0 0 color-mix(in srgb,currentColor 55%,transparent)}to{box-shadow:0 0 0 8px transparent}}
+.plist:not(:empty){transform-origin:top;animation:mo-drop .2s var(--mo-out)}
+
+/* Charts are drawn once, when the screen opens. */
+.mo-in svg.chart .ln{animation:mo-line .9s var(--mo-io) backwards}@keyframes mo-line{from{stroke-dasharray:1;stroke-dashoffset:1}to{stroke-dasharray:1;stroke-dashoffset:0}}.mo-in svg.chart .ar{animation:mo-in .5s .5s backwards}.mo-in svg.chart circle{transform-box:fill-box;transform-origin:center;animation:mo-dot .4s .8s var(--mo-back) backwards}@keyframes mo-dot{from{transform:scale(0)}}.mo-in .bar>i{transform-origin:left;animation:mo-grow .7s var(--mo-out) backwards}[dir=rtl] .mo-in .bar>i{transform-origin:right}@keyframes mo-grow{from{transform:scaleX(0)}}
+@media(prefers-reduced-motion:reduce){*::before,*::after,::details-content{transition:none!important;animation:none!important}:is(.dcard,.deal,.gpk,.mbotiles button,.plans>.card,.m2kind,.mbkinds label):hover{translate:none}}

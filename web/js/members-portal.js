@@ -3,7 +3,7 @@ const mbSay=(x,e)=>{const p=x?.closest('.mpc')?.querySelector('[data-say]')||$('
 const mbDo=async(b,url,body)=>{if(b._busy)return;b._busy=true;b.disabled=true;mbSay(b);let stay=false;try{const r=await send(url,body);if(r.url){stay=true;location.href=r.url}else if(r.again){stay=true;location.reload()}return r}catch(e){mbSay(b,e)}finally{if(!stay){b._busy=false;b.disabled=false}}};
 document.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;
 if(b.dataset.post){const body=JSON.parse(b.dataset.body||'{}');if(b.dataset.sure&&!confirm(b.dataset.sure))return;if(b.dataset.ask){const v=prompt(b.dataset.ask);if(!v?.trim())return;body.value=v}await mbDo(b,b.dataset.post,body)}
-else if(b.dataset.like){const r=await mbDo(b,b.dataset.like,{});if(r){b.setAttribute('aria-pressed',r.on);$('[data-n]',b).textContent=r.n}}
+else if(b.dataset.like){const r=await mbDo(b,b.dataset.like,{});if(r){b.setAttribute('aria-pressed',r.on);b.classList.toggle('beat',!!r.on);$('[data-n]',b).textContent=r.n}}
 else if('copy' in b.dataset){const i=$('[data-link]',b.closest('.mpc'));i.select();try{await navigator.clipboard.writeText(i.value)}catch{document.execCommand('copy')}b.textContent=b.dataset.done}
 else if('back' in b.dataset){const d=b.closest('[data-door]');$('[data-second]',d).hidden=true;$('[data-first]',d).hidden=false;$('[name=email]',d).focus()}
 else if('install' in b.dataset&&window._mbAsk){window._mbAsk.prompt();b.hidden=true}});

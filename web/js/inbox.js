@@ -89,7 +89,7 @@ frm:i=>{draftOf().files.splice(i,1);paintComp()},
 newmsg:()=>modal('New message',field(['contact_id','To','contact',null,'','']),{ok:'Continue',onOk:async v=>{picked();if(!v.contact_id)throw new ApiError('Choose a contact from the list',400,'contact_id');close();go('inbox/'+v.contact_id)}})});
 
 /* What is new, asked every few seconds while the page is open */
-const badge=()=>{const n=ST.unread||0;$$('[data-unread]').forEach(e=>{e.textContent=n>99?'99+':n;e.hidden=!n});const d=$('#mdot');if(d)d.hidden=!n;const t=document.title.replace(/^\(\d+\+?\) /,'');document.title=(n?`(${n}) `:'')+t;mboBadge(n)};
+const badge=()=>{const n=ST.unread||0;moCount('inbox',n,()=>$$('[data-unread]'));$$('[data-unread]').forEach(e=>{e.textContent=n>99?'99+':n;e.hidden=!n});const d=$('#mdot');if(d)d.hidden=!n;const t=document.title.replace(/^\(\d+\+?\) /,'');document.title=(n?`(${n}) `:'')+t;mboBadge(n)};
 let pN=0;const pulse=async()=>{if(!ST.boot?.me||!ST.acc||ST.level!=='sub'||ST.pub)return;const a=ST.acc.id,on=ST.route==='inbox',k=on?ST.arg:'';const r=await get(A('/pulse'+qs({contact:k})));if(ST.acc?.id!==a)return;ST.unread=r.unread;badge();if(!on||ST.route!=='inbox'||!D.rows)return;if(IB.last!==undefined&&IB.last!==r.last&&!IB.q)await reList();IB.last=r.last;if(k&&ST.arg===k&&D.k){if(IB.stamp?.[0]===k&&IB.stamp[1]!==r.stamp)await reThread();IB.stamp=[k,r.stamp]}};
 setInterval(()=>{if(document.hidden&&++pN%5)return;pulse().catch(()=>{})},6000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)pulse().then(()=>{if(ST.route==='inbox'&&D.k)seen(ST.arg)}).catch(()=>{})});
 

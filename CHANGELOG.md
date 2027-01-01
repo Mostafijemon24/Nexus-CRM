@@ -2,6 +2,14 @@
 
 The newest version stands at the top. The screen Updates of the platform shows this file.
 
+## 1.1 (2027-01-01)
+Motion
+- Everything that can be pressed, opened, moved or sent now moves, with one movement for each kind of element. The rules are in docs/MOTION.md. Devices that ask for less movement get none.
+- Deleting and other steps without a way back are held down for a moment, or pressed twice.
+- Passwords can be shown, and new ones say how strong they are. Codes have six boxes.
+- On a phone a conversation can be pushed aside to star or archive it.
+- Page builder: an effect under the mouse for every part, a ring of progress around "Back to top", words that turn over, and the new part "Pictures that stay".
+
 ## 1.0 (2026-12-31)
 Security
 - Shield against robots and floods: limits for each visitor, automatic blocks, an own check for robots without an outside company, an "Under attack" mode, and suspected spam apart from the inbox. Turnstile, hCaptcha or reCAPTCHA can be used in its place.

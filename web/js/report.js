@@ -3,7 +3,7 @@ const RP={acc:'',news:0,off:[],links:[],labs:{},idle:0,t:0,last:Date.now(),map:n
 /* ---- What every screen needs to know about the account ---- */
 const rpBell=()=>{rpMe();return`<button type="button" class="iconbtn rpbell" data-act="rpbell" aria-label="News" title="News">${ic('bell')}<span class="count" id="rpn" data-no-tr ${RP.news?'':'hidden'}>${RP.news>99?'99+':RP.news||''}</span></button>`};
 const rpLinks=()=>RP.acc===ST.acc?.id?RP.links:[];
-const rpApply=()=>{document.documentElement.classList.toggle('rpcompact',!!RP.labs.compact);const e=$('#rpn');if(e){e.hidden=!RP.news;e.textContent=RP.news>99?'99+':RP.news||''}};
+const rpApply=()=>{moCount('news',RP.news,()=>$$('#rpn'));document.documentElement.classList.toggle('rpcompact',!!RP.labs.compact);const e=$('#rpn');if(e){e.hidden=!RP.news;e.textContent=RP.news>99?'99+':RP.news||''}};
 const rpMe=async force=>{const a=ST.acc?.id;if(!a||!force&&RP.acc===a&&Date.now()-RP.t<55000)return;const first=RP.acc!==a;RP.t=Date.now();if(first)Object.assign(RP,{acc:a,news:0,off:[],links:[],labs:{},idle:0});try{const d=await get(`/api/accounts/${a}/report/me`);if(RP.acc!==a)return;const was=JSON.stringify([RP.off,RP.links]);Object.assign(RP,d);if(was!==JSON.stringify([RP.off,RP.links])&&$('#side')&&ST.level==='sub'){const y=$('.nav')?.scrollTop||0;$('#side').innerHTML=sideHTML();$('.nav').scrollTop=y}rpApply()}catch{}};
 setInterval(()=>{if(ST.level==='sub'&&ST.boot?.me&&!document.hidden)rpMe();
 // Signs out when nobody has done anything for as long as the account allows.

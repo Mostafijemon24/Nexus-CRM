@@ -24,7 +24,7 @@ Changes (op):
 - meta: set with ${kind === 'email' ? 'subject, pre (short text after the subject)' : 'title, about (both for search engines), lang'}.${kind === 'page' ? '\n- step: t add (name), name (at, name) or remove (at): the pages themselves.' : ''}
 A colour is #rrggbb, or $c (main colour), $ink, $paper: these follow the theme.
 
-Kinds of parts and their settings (everything also has pt, space above and below 0 to 200; hm, 1 hides on phones; name; an.n for movement on entry ${draw.pxAn.join('|')}, an.lp for movement that goes on ${draw.pxLo.join('|')}, an.sc for movement while scrolling ${draw.pxSc.join('|')}, an.d its milliseconds, an.w its delay):
+Kinds of parts and their settings (everything also has pt, space above and below 0 to 200; hm, 1 hides on phones; name; an.n for movement on entry ${draw.pxAn.join('|')}, an.lp for movement that goes on ${draw.pxLo.join('|')}, an.sc for movement while scrolling ${draw.pxSc.join('|')}, an.hv for the effect under the mouse ${draw.pxHv.join('|')}, an.d its milliseconds, an.w its delay):
 ${types.map(t => `${t}${draw.DIT[t] ? ` [rows of it: ${draw.DIT[t]!.join(' | ')}]` : ''}: ${draw.PXP[t]!.map(one).join('; ') || 'only its rows'}`).join('\n')}
 Section: cols (number of columns 1 to 12); w (widths, such as "2,1,1"); ${draw.PXSEC.map(one).join('; ')}.
 Looks: ${LOOK()}.
