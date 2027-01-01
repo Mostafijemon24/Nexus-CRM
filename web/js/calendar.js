@@ -1,6 +1,6 @@
 // The calendar by day, week and month, the list of bookings, one booking, blocked time.
 const CC=['','#cfdcff','#ffd9c7','#c3ecdc','#ecd3fb','#fbe6a8','#c9e8f6'],H=52;
-const CQ=()=>ST.cal||={view:innerWidth<860?'day':'week',day:todayS(),who:'',off:new Set()};
+const CQ=()=>ST.cal||={view:innerWidth<700?'day':'week',day:todayS(),who:'',off:new Set()};
 const crange=()=>{const{view:v,day:d}=CQ();if(v==='day')return[d,d];if(v==='week'){const a=addD(d,1-wdOf(d));return[a,addD(a,6)]}const f=d.slice(0,8)+'01',a=addD(f,1-wdOf(f)),n=new Date(Date.UTC(+d.slice(0,4),+d.slice(5,7),0)).toISOString().slice(0,10);return[a,addD(n,7-wdOf(n))]};
 const mins=s=>+s.slice(11,13)*60+ +s.slice(14,16),hm=m=>pad(Math.floor(m/60))+':'+pad(m%60);
 const shown=()=>D.rows.filter(a=>!CQ().off.has(a.calendar_id)&&(!CQ().who||a.people_ids.includes(CQ().who)));

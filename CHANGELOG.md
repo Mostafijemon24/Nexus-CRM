@@ -2,6 +2,14 @@
 
 The newest version stands at the top. The screen Updates of the platform shows this file.
 
+## 1.2 (2027-01-01)
+Every device
+- The builders for pages, forms, automations, AI agents, phone menus and documents work with fingers: a bar at the bottom, panels that come up as a sheet, dragging by holding, and two fingers to zoom.
+- Tables turn into cards on phones. The inbox shows list and conversation side by side on tablets. Buttons and fields are large enough for fingers.
+- Page builder: pull the edges of a part for its width and space, and press + or / to put something in right there.
+- Form builder: write questions and choices in the form itself, pull the edge of a question for its width, and drop one beside another to share a line.
+- The details are in docs/DEVICES.md.
+
 ## 1.1 (2027-01-01)
 Motion
 - Everything that can be pressed, opened, moved or sent now moves, with one movement for each kind of element. The rules are in docs/MOTION.md. Devices that ask for less movement get none.

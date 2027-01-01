@@ -24,7 +24,7 @@ test('the public booking page has every name it uses', () => {
   const out=spawnSync(process.execPath,['node_modules/typescript/bin/tsc','--ignoreConfig','--allowJs','--checkJs','--noEmit','--target','es2023','--lib','es2023,dom,dom.iterable',...fs],{encoding:'utf8'}).stdout;
   const miss=[...new Set([...out.matchAll(/TS(?:2304|2552|2663): Cannot find name '([^']+)'/g)].map(m=>m[1]))].sort();
   // These are only used by the menus and the screens of people who are logged in.
-  const crm='mzCq mzDf mzNote mzOwn mzPick IB badge curC m2Bar m2Ext mboBan mboBye mboLeft mboNav mboTabs mfmt mtLine payBar pfAlso pfBack pfCal pfFaces pfHelpBtn pfHide pfMenu pfNice pfOwnZ pfStart pfZone pfZoneSel phoneSync pulse reList rpBell rpHidden rpLinks slAp slDeal slLink slWith'.split(' ');
+  const crm='flSync mzCq mzDf mzNote mzOwn mzPick IB badge curC m2Bar m2Ext mboBan mboBye mboLeft mboNav mboTabs mfmt mtLine payBar pfAlso pfBack pfCal pfFaces pfHelpBtn pfHide pfMenu pfNice pfOwnZ pfStart pfZone pfZoneSel phoneSync pulse reList rpBell rpHidden rpLinks slAp slDeal slLink slWith'.split(' ');
   assert.ok(miss.length>5,'the check itself works');assert.deepEqual(miss.filter(x=>!crm.includes(x)),[]);
 });
 

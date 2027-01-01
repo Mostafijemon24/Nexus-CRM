@@ -1,0 +1,63 @@
+/* Builders on phones and tablets, and what a finger needs. The numbers --flh (height of the sheet) and --flkb (keyboard) come from fluid.js. */
+:root{--flbar:0px}
+body.flon{--flbar:calc(64px + env(safe-area-inset-bottom))}body.flon:not(:has(#fl)){--flbar:0px}body.flkb{--flbar:0px}body.flkb:has([data-dedit]:focus){--flbar:56px}
+.flon .mbobar,.flon .side{display:none!important}.flon #app:not(.full){grid-template-columns:minmax(0,1fr)}
+.flsheet .topbar,.flsheet .main>.subnav,.flsheet #lgnews,.flon #lgnews{display:none}
+/* Head in one line */
+.flon .flush>.phead{display:flex;flex-wrap:nowrap;align-items:center;gap:4px;padding:6px 10px;min-height:56px}.flon .phead>.row{flex-wrap:nowrap;gap:2px}.flon .phead>.row.grow{flex:1 1 0;min-width:0}.flon .phead>.row.grow>div:not(.tabs){flex:1 1 0;min-width:0}.flon .phead h1{max-width:none!important;font-size:17px!important;line-height:1.25}.flon .phead [role=status]{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12.5px}
+.flon .phead>.row:last-child{flex:none}.flon .phead .iconbtn{min-width:40px;width:40px;height:44px}.flon .phead .btn{white-space:nowrap}
+.flon #dtop [data-act=pgchat],.flon #dtop [data-act=dmore],.flon .fbhead [data-act=fxchat],.flon .fbhead [data-act=fmore],.flon .fbhead [data-act=wmore],.flon .fbhead [data-act=wtest],.flon .fbhead [data-act="tkmtry:1"],.flon .fbhead [data-act="tkmsel:"]{display:none}
+.flsheet #dtop .seg,.flsheet #dtop [data-act=drename],.flsheet .fbhead [data-act=frename],.flsheet .fbhead [data-act=wname]{display:none}
+.flsheet .phead [data-act=dprev],.flsheet .phead [data-act=fprev],.flsheet .phead [data-act=dtest]{font-size:0;gap:0;width:42px;padding:0;justify-content:center;border-color:transparent;background:none}.flsheet .phead [data-act=dprev] svg,.flsheet .phead [data-act=fprev] svg,.flsheet .phead [data-act=dtest] svg{width:20px;height:20px}
+.flon .fbhead{flex-wrap:wrap!important}.flon .fbhead>.row.grow{display:contents}.flon .fbhead>.row.grow>div:not(.tabs){flex:1 1 0;min-width:0}.flon .fbhead .tabs{order:9;flex:1 0 calc(100% + 20px);margin:2px -10px -6px;padding:0 10px;border-top:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
+.flon .pbtop{flex-wrap:nowrap;padding:6px 10px;gap:4px}.flon .pbtop .pbname{flex:1 1 0;min-width:0}.flon .pbtop [data-act^=docmenu]{display:none}.flsheet .pbtop #pbst{display:none}
+.flon #dsteps{display:none}.flon .fxpages{display:flex;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.flon .fxpages>*{flex:none}.flon .fxpages>[data-act=fpset],.flon .fxpages>[data-act=fxpmenu]{display:none}
+@media(max-width:360px){.flb button{font-size:11px}}.flnr .phead :is([data-act=dredo],[data-act=fredo],[data-act=wredo]){display:none}.flsheet .phead .btn.pri{padding-inline:12px;font-size:14px}
+/* The page takes all the space */
+.flon .main{padding-bottom:calc(var(--flbar) + var(--flkb,0px))}
+.flon .view.flush{overflow:hidden}.flon .bld,.flon .fb,.flon .bld.dz,.flon .wfb,.flon .fb.two{position:relative;display:grid!important;grid-template-columns:minmax(0,1fr)!important;grid-template-rows:minmax(0,1fr)!important;overflow:hidden;padding:0!important;min-height:0}
+.flon .bld>.canvas,.flon .fb>.fstage,.flon .bld.dz>.canvas{order:0;grid-area:1/1;max-height:none;overflow:auto;overscroll-behavior:contain;scroll-padding:64px 20px calc(var(--flh,0px) + 32px);padding-bottom:calc(var(--flh,0px) + 72px)}
+.flsheet .bld.dz>.canvas{padding:36px 8px calc(var(--flh,0px) + 72px)}.flsheet .fb>.fstage{padding:14px 12px calc(var(--flh,0px) + 72px)}
+.flon .dpage{zoom:var(--flz,1);width:var(--flw,auto);max-width:none}.flon .dpage.mob{max-width:390px}.flon .wfb .flow{zoom:var(--flz,1)}
+/* Panels */
+.flon .bld>aside,.flon .fb>aside,.flon .wfb>.wpal{display:block;visibility:hidden;border:0!important;overflow:auto!important;overscroll-behavior:contain;background:var(--surface);margin:0;width:auto}.flon .fb.two>aside.col,.flon .bld>aside.col{display:grid;align-content:start}
+.fll .bld>aside:first-child,.fll .fb>aside:first-child,.fll .wfb>.wpal,.flr .bld>.canvas~aside,.flr .fb>.fstage~aside{visibility:visible}
+.fldock .bld>aside,.fldock .fb>aside{grid-area:1/2;padding:16px;border-inline-start:1px solid var(--line)!important}
+.fldock.fll .bld,.fldock.fll .fb,.fldock.flr .bld,.fldock.flr .fb{grid-template-columns:minmax(0,1fr) clamp(290px,38%,360px)!important}.fldock:not(.fll,.flr) .bld>aside,.fldock:not(.fll,.flr) .fb>aside{display:none!important}
+.flsheet .bld>aside,.flsheet .fb>aside{position:fixed;inset-inline:0;bottom:calc(var(--flbar) + var(--flkb,0px));height:calc(var(--flh,0px) - 40px);z-index:44;padding:4px 16px 24px;transform:translateY(calc(100% + 60px));transition:transform .22s cubic-bezier(.2,.8,.2,1),visibility 0s .22s}
+.flsheet.fll .bld>aside:first-child,.flsheet.fll .fb>aside:first-child,.flsheet.flr .bld>.canvas~aside,.flsheet.flr .fb>.fstage~aside{transform:none;transition:transform .22s cubic-bezier(.2,.8,.2,1)}.fldrag .bld>aside,.fldrag .fb>aside{transition:none!important}
+.flon .bld>aside .pghead [data-act="dsel:"],.flon .fb>aside [data-act="fsel:"],.flon .fb>aside [data-act="pbsel:"],.flon .wfb>aside [data-act="wsel:"],.flon .wfb>aside [data-act="tknsel:"],.flon .tkbld>aside [data-act="tkmsel:"]{display:none}
+.flsheet.dragging .bld>aside,.flsheet.dragging .fb>aside,.flsheet.dragging .flh{transform:translateY(100vh)!important;transition:transform .16s!important}
+.flsheet .bld>aside .pal,.flsheet .fb .cat{grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px}.flsheet .fb .cat button,.flsheet .bld .pal button{min-height:56px}.flsheet .wlist{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}.flsheet .wlist .btn{min-height:48px}
+/* Bar */
+#fl{position:fixed;inset-inline:0;bottom:var(--flkb,0px);z-index:45;pointer-events:none}#fl>*{pointer-events:auto}
+.flb{display:flex;background:var(--surface);border-top:1px solid var(--line);padding:4px 6px calc(4px + env(safe-area-inset-bottom));height:var(--flbar);overflow:hidden;box-sizing:border-box}.fldock .flb{justify-content:center;gap:6px}
+.flb button{flex:1 1 0;max-width:124px;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;border:0;background:none;color:var(--ink);font-size:12px;font-weight:600;border-radius:var(--r2);padding:0 2px;touch-action:manipulation}.flb button:active{background:var(--sunken)}.flb svg{width:22px;height:22px;color:var(--muted)}.flb [aria-pressed=true],.flb [aria-pressed=true] svg{color:var(--pri)}.flb [aria-pressed=true]{background:var(--pri-soft)}.flb [data-act^=d][data-act*=del] svg,.flb [data-act$=del] svg,.flb [data-act=ddelb] svg{color:var(--bad)}.flb span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.flh{position:fixed;inset-inline:0;bottom:calc(var(--flbar) + var(--flkb,0px) + var(--flh,0px) - 40px);height:40px;background:var(--surface);border-radius:18px 18px 0 0;border-top:1px solid var(--line);box-shadow:0 -8px 24px rgb(18 24 60/.12);display:flex;justify-content:flex-end;align-items:center;padding:0 8px;touch-action:none;cursor:ns-resize;z-index:45}.flh[hidden]{display:none}
+.flg{position:absolute;inset:0 56px;border:0;background:none;display:grid;place-items:center;touch-action:none;cursor:inherit}.flg i{width:44px;height:5px;border-radius:3px;background:var(--line-strong)}.flh .iconbtn{width:44px;height:38px;min-height:38px;position:relative}
+#flz{position:absolute;inset-inline-end:10px;bottom:calc(100% + 10px + var(--flh,0px));min-width:58px;min-height:40px;border-radius:20px;border:1px solid var(--line-strong);background:var(--surface);color:var(--ink);font-weight:600;font-size:13px;box-shadow:var(--sh)}.fldock #flz{inset-inline:10px auto}#flz[hidden]{display:none}
+/* A finger on the page: a long press takes a part along */
+.flon .dbar button:not(.dgrip){display:none}.flon .dbar .dgrip{width:44px;height:36px}.flon .dbar{top:-38px;zoom:calc(1/var(--flz,1))}.flon .ds>.dbar{top:2px}.flon .fh{display:none}
+@media(pointer:coarse){#dcv [data-bid]:not(.sel),#dcv [data-bid].sel>:not([contenteditable=true]),[draggable=true],[data-wdrag],[data-dnew]{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}#dcv img{-webkit-user-drag:none}.pgbar{width:32px;margin-inline-start:-16px}.pgbar::after{inset:0 14px}}
+.ftg{position:fixed!important;z-index:210;pointer-events:none;overflow:hidden;opacity:.94;background:var(--surface);border-radius:var(--r2);box-shadow:0 14px 34px rgb(18 24 60/.28);outline:2px solid var(--pri)}
+.flon .toasts{bottom:calc(var(--flbar) + 16px + env(safe-area-inset-bottom))}.flsheet .bcp{z-index:50}
+@media(prefers-reduced-motion:reduce){.flsheet .bld>aside,.flsheet .fb>aside,.flsheet.dragging .flh{transition:none!important}}
+@media(max-height:520px){body.flon{--flbar:50px}.flb span{display:none}.flon .flush>.phead{min-height:46px;padding-block:1px}.flon .topbar{display:none}}
+.flon .phead>.row>.seg,.flon .phead>.row>.btn{margin-inline-start:4px}.flsheet .fbhead [data-act=tkaname],.flsheet .fbhead [data-act^=tkwname]{display:none}
+.flsheet .phead [data-act=tkwtest]{font-size:0;gap:0;width:42px;padding:0;justify-content:center;border-color:transparent;background:none}.flsheet .phead [data-act=tkwtest] svg{width:20px;height:20px}
+/* Everywhere in the CRM: on a screen that is used with fingers, buttons, boxes and lists are large enough, also on a large tablet. Fields have 16px type, otherwise an iPhone makes the page larger by itself. */
+@media(pointer:coarse){
+.btn.s{min-height:40px}.seg button{min-height:40px}.tabs button{min-height:44px}.iconbtn{min-width:42px;min-height:42px}.in,select.in,textarea.in,input.in{font-size:16px}.in{min-height:44px}
+#app input[type=checkbox]:not([role=switch],.sw *,[class*=hid]),#layer input[type=checkbox]:not([role=switch],.sw *,[class*=hid]),#app input[type=radio],#layer input[type=radio]{min-width:22px;min-height:22px}
+.linkbtn,summary,.tick,.mday{position:relative;touch-action:manipulation}.linkbtn{padding-block:10px;margin-block:-10px}.tick::after{content:'';position:absolute;inset:-8px -4px}summary{padding-block:8px}.side .pin,.side [data-act=lang],.side [data-act=theme]{min-height:40px}.mday,.cap2{min-height:26px}.flt button[data-act^=acc]{min-height:40px}textarea.in.code,.in.code{font-size:16px}
+input[type=range]{min-height:36px}}
+/* Tables as cards */
+@media(max-width:700px){.tbl:has(>.flt){background:none;border:0;border-radius:0;overflow:visible}.flt,.flt>tbody{display:block;min-width:0!important}.flt>thead{display:none}.flt>thead:has(.flk){display:block}.flt>thead tr{display:flex;flex-wrap:wrap;gap:4px 16px;padding:0 14px 8px}.flt th{display:none;position:static;border:0;padding:0;background:none}.flt th.flk{display:flex;align-items:center;gap:10px}.flt th.flk[data-l]::after{content:attr(data-l)}
+.flt>tbody>tr{display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px 14px;padding:14px;margin-bottom:10px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r3)}
+.flt>tbody>tr>td{display:block;border:0;padding:0;min-width:0!important;max-width:100%;text-align:start;overflow-wrap:anywhere;flex:1 1 calc(50% - 14px);order:2;white-space:normal;font-size:14px}
+.flt>tbody>tr>td[data-l]:not([data-l=""],.flc,.flt1,.fla)::before{content:attr(data-l);display:block;font-size:12.5px;color:var(--muted);font-weight:500;margin-bottom:1px}
+.flt>tbody>tr>td.fle{display:none}.flt>tbody>tr>td.flc{flex:none;order:0;padding-top:2px}.flt>tbody>tr>td.flt1{flex:1 1 60%;order:0;font-size:15.5px;font-weight:600}.flt>tbody>tr>td.fla{flex:none;order:1;margin:-6px -8px 0 0}.flt>tbody>tr>td.flw{flex:1 1 100%}.flt select.in{width:100%;min-width:0}}
+/* The inbox on a small tablet and on a phone on its side: the list and the conversation beside each other. */
+@media(min-width:701px) and (max-width:860px){.week{grid-template-columns:52px repeat(var(--n,7),minmax(84px,1fr))}.inbox{grid-template-columns:minmax(230px,34%) minmax(0,1fr)}.inbox .thread{display:flex}.inbox.open>.ilist{display:block}}
+/* A phone on its side is low: the bars get thin, and the menu stays at hand. */
+@media(max-width:860px) and (max-height:460px){.main:has(>.mbobar) .topbar .menubtn{display:inline-grid}.topbar{height:44px;padding-top:0}.topbar .iconbtn,.searchbtn{width:40px;height:40px;min-height:40px}.subnav button{min-height:38px}}

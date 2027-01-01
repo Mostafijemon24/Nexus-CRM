@@ -42,7 +42,7 @@ Object.assign(ACT,{mbodrop:async k=>{await mboDrop(k);paintMsgs()},mboagain:asyn
 const mboLeft=()=>MBO.out.length+(typeof caLeft==='function'?caLeft():0),mboBye=async()=>{ntRingOff().catch(()=>{});const l=[mboPushOff().catch(()=>{}),new Promise(r=>setTimeout(r,4000))];await Promise.race(l);await mboWipe();for(const k of Object.keys(localStorage))if(/^nexus\.ca[jq]\./.test(k))localStorage.removeItem(k);if('clearAppBadge'in navigator)navigator.clearAppBadge().catch(()=>{})};
 
 /* ---- The back button closes what lies on top ---- */
-const mboTop=()=>popEl||$('#layer').innerHTML||$('#side.open')||PH.open&&$('#dial')?.innerHTML,mboShut=()=>{if(popEl)popClose();else if($('#layer').innerHTML)close();else if(PH.open)ACT.dial();else $('#side')?.classList.remove('open')};
+const mboTop=()=>popEl||$('#layer').innerHTML||$('#side.open')||PH.open&&$('#dial')?.innerHTML||$('#fl')&&FL.p&&flSheet(),mboShut=()=>{if(popEl)popClose();else if($('#layer').innerHTML)close();else if(PH.open)ACT.dial();else if($('#fl')&&FL.p&&!$('#side.open')){FL.p=null;flSync()}else $('#side')?.classList.remove('open')};
 const mboLay=()=>{clearTimeout(MBO.t);if(!!mboTop()===!!MBO.dummy)return;if(!MBO.dummy){if(mboNarrow()&&!ST.pub){history.pushState({mbo:1},'');MBO.dummy=1}}else MBO.t=setTimeout(()=>{if(MBO.dummy&&!mboTop()){MBO.dummy=0;MBO.skip=1;history.back()}},90)};
 new MutationObserver(mboLay).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['class']});
 addEventListener('popstate',()=>{if(MBO.skip){MBO.skip=0;return}if(MBO.dummy){MBO.dummy=0;mboShut();setTimeout(mboLay)}});
