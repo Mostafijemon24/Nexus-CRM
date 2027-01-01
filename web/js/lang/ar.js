@@ -17532,7 +17532,7 @@ I18N.ar={
 "Time and money":"الوقت والمال",
 "Time changed":"تم تغيير الوقت",
 "Time for each, milliseconds":"الوقت لكل عنصر، بالمللي ثانية",
-"Time for the next check-up":"حان وقت الفحص التالي",
+"Time for the next checkup":"حان وقت الفحص التالي",
 "Time is blocked":"تم حجب الوقت",
 "Time left":"الوقت المتبقي",
 "Time of day":"وقت اليوم",

@@ -17532,7 +17532,7 @@ I18N.zh={
 "Time and money":"工时与费用",
 "Time changed":"时间已更改",
 "Time for each, milliseconds":"每项时间，毫秒",
-"Time for the next check-up":"下次复查时间",
+"Time for the next checkup":"下次复查时间",
 "Time is blocked":"时段已占用",
 "Time left":"剩余时间",
 "Time of day":"一天中的时间",

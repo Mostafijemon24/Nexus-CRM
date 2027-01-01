@@ -1,2403 +1,1722 @@
 WEBVTT
 
-1
-00:00:00.000 --> 00:00:02.058
-Hi, and welcome to Nexus CRM!
+00:00:00.220 --> 00:00:03.585
+Hi, and welcome! If you’ve
+never used a CRM before,
 
-2
-00:00:02.058 --> 00:00:07.168
-If you have never used a CRM before,
-you are in exactly the right place.
+00:00:03.585 --> 00:00:05.895
+you’re in exactly the right place.
 
-3
-00:00:07.689 --> 00:00:10.893
+00:00:07.673 --> 00:00:10.882
 CRM stands for customer
 relationship management.
 
-4
-00:00:10.893 --> 00:00:14.698
-It simply means that every
-customer, every message, every
+00:00:10.882 --> 00:00:13.355
+It simply means that every customer,
 
-5
-00:00:14.698 --> 00:00:18.036
-appointment, and every
-payment lives in one place.
+00:00:13.355 --> 00:00:18.169
+every message, every appointment,
+and every payment lives in one place.
 
-6
-00:00:18.556 --> 00:00:21.746
-In this video, we will start
-at the login page, and then
+00:00:18.540 --> 00:00:21.251
+In this video, we will
+start at the login page,
 
-7
-00:00:21.746 --> 00:00:24.994
-go through the whole system
-together, one step at a time.
+00:00:21.251 --> 00:00:24.078
+and then walk through the
+whole system together,
 
-8
-00:00:24.994 --> 00:00:28.412
-You can pause whenever you like,
-and try each step yourself.
+00:00:24.078 --> 00:00:28.290
+one step at a time. Pause whenever
+you like, and try each step yourself.
 
-9
-00:00:28.936 --> 00:00:30.300
-This is the login page.
+00:00:28.660 --> 00:00:33.291
+This is the login page. You’ll get its
+web address in your invitation email.
 
-10
-00:00:30.300 --> 00:00:33.501
-You will get its web address
-in your invitation email.
-
-11
-00:00:34.022 --> 00:00:35.963
+00:00:33.662 --> 00:00:35.753
 First, type in your email address.
 
-12
-00:00:36.485 --> 00:00:37.701
+00:00:36.124 --> 00:00:37.490
 Then, your password.
 
-13
-00:00:38.222 --> 00:00:41.210
+00:00:37.861 --> 00:00:40.909
 If you want to check what you
 typed, click the little eye.
 
-14
-00:00:41.210 --> 00:00:43.065
+00:00:40.909 --> 00:00:42.853
 Click it again to hide the password.
 
-15
-00:00:43.585 --> 00:00:44.708
-Forgot your password?
+00:00:43.226 --> 00:00:46.960
+Forgot your password? This link
+sends you an email to set a new one.
 
-16
-00:00:44.708 --> 00:00:47.169
-This link sends you an
-email to set a new one.
-
-17
-00:00:47.690 --> 00:00:49.728
+00:00:47.330 --> 00:00:49.401
 You can also log in with a passkey.
 
-18
-00:00:49.728 --> 00:00:53.514
+00:00:49.401 --> 00:00:53.304
 That means your fingerprint, or
 your face, instead of a password.
 
-19
-00:00:54.035 --> 00:00:55.827
-We are ready. Click, Log in.
+00:00:53.675 --> 00:00:55.617
+We are ready. Click “Log in.”
 
-20
-00:00:57.490 --> 00:01:00.985
+00:00:57.032 --> 00:01:00.566
 And we are in! What you see
 first depends on who you are.
 
-21
-00:01:00.985 --> 00:01:05.277
+00:01:00.566 --> 00:01:04.968
 This is an agency, which means a
 company that manages several clients.
 
-22
-00:01:05.797 --> 00:01:09.509
+00:01:05.340 --> 00:01:09.042
 Each client has a private
 workspace, called a sub-account.
 
-23
-00:01:09.509 --> 00:01:12.901
-Here is one: a dental office
-called Riverbend Dental.
+00:01:09.042 --> 00:01:13.383
+Here’s one: a dental office called
+Riverbend Dental. Let’s open it.
 
-24
-00:01:12.901 --> 00:01:13.797
-Let’s open it.
+00:01:13.754 --> 00:01:16.549
+If you run just one
+business, you’ll land right
 
-25
-00:01:14.318 --> 00:01:18.852
-If you run just one business, you will
-land right here every time you log in.
+00:01:16.549 --> 00:01:19.642
+here every time you log
+in. This is your dashboard.
 
-26
-00:01:18.852 --> 00:01:20.206
-This is your dashboard.
-
-27
-00:01:21.000 --> 00:01:23.197
+00:01:20.286 --> 00:01:22.634
 Chapter two. Finding your way around.
 
-28
-00:01:23.718 --> 00:01:26.178
-The dashboard shows what matters today.
+00:01:23.004 --> 00:01:27.280
+The dashboard shows what matters
+today. How many contacts you have,
 
-29
-00:01:26.178 --> 00:01:31.035
-How many contacts you have, unread
-conversations, open deals, and your tasks.
+00:01:27.280 --> 00:01:30.472
+unread conversations, open
+deals, and your tasks.
 
-30
-00:01:31.556 --> 00:01:33.636
+00:01:30.842 --> 00:01:34.747
 Below that are today’s appointments.
-
-31
-00:01:33.636 --> 00:01:35.311
 Click one to see the details.
 
-32
-00:01:35.831 --> 00:01:39.412
-A little further down, you will find
-a list called, Finish the setup.
+00:01:35.117 --> 00:01:38.661
+A little further down, you’ll find
+a list called “Finish the setup.”
 
-33
-00:01:39.412 --> 00:01:41.228
+00:01:38.661 --> 00:01:40.536
 It tells you what is still missing.
 
-34
-00:01:41.750 --> 00:01:45.650
+00:01:40.907 --> 00:01:44.814
 On the left is the main menu.
 It follows the way you work.
 
-35
-00:01:45.650 --> 00:01:49.080
-First, talking to customers.
-Then, leads and sales.
+00:01:44.814 --> 00:01:50.337
+First, talking to customers. Then, leads
+and sales. Then, building and measuring.
 
-36
-00:01:49.080 --> 00:01:51.030
-Then, building and measuring.
+00:01:50.707 --> 00:01:53.678
+When you open a menu
+item, its pages appear
 
-37
-00:01:51.554 --> 00:01:56.121
-When you open a menu item, its
-pages appear as tabs across the top.
-
-38
-00:01:56.121 --> 00:01:57.485
+00:01:53.678 --> 00:01:56.788
+as tabs across the top.
 Let’s open Contacts.
 
-39
-00:01:58.005 --> 00:02:00.113
-If there are more tabs than fit on the
+00:01:57.158 --> 00:01:59.760
+If there are more tabs
+than fit on the screen,
 
-40
-00:02:00.113 --> 00:02:02.720
-screen, click, All pages,
-to see the full list.
+00:01:59.760 --> 00:02:02.023
+click “All pages” to see the full list.
 
-41
-00:02:03.552 --> 00:02:05.465
+00:02:02.700 --> 00:02:04.643
 Do you use one page all the time?
 
-42
-00:02:05.465 --> 00:02:09.291
+00:02:04.643 --> 00:02:08.589
 Click the star next to its title,
 and it gets pinned to your menu.
 
-43
-00:02:09.816 --> 00:02:11.779
+00:02:08.959 --> 00:02:11.072
 Click the star again to take it away.
 
-44
-00:02:12.298 --> 00:02:14.961
-The fastest way to get anywhere is search.
+00:02:11.442 --> 00:02:14.794
+The fastest way to get
+anywhere is search. Click here,
 
-45
-00:02:14.961 --> 00:02:17.181
-Click here, or press Control and K.
+00:02:14.794 --> 00:02:18.270
+or press Control and K. On
+a Mac, that’s Command and K.
 
-46
-00:02:17.181 --> 00:02:19.210
-On a Mac, that is Command and K.
+00:02:18.639 --> 00:02:23.056
+Type a name, a phone number, or the
+name of a page. I’ll look for Marcus.
 
-47
-00:02:19.732 --> 00:02:22.731
-Type a name, a phone number,
-or the name of a page.
-
-48
-00:02:22.731 --> 00:02:24.084
-I will look for Marcus.
-
-49
-00:02:24.605 --> 00:02:26.077
+00:02:23.426 --> 00:02:25.048
 Press Escape to close it.
 
-50
-00:02:26.916 --> 00:02:31.225
+00:02:25.734 --> 00:02:30.193
 In the top right corner, the plus button
 lets you add something new from any page.
 
-51
-00:02:32.066 --> 00:02:34.009
+00:02:30.868 --> 00:02:32.848
 The bell shows your notifications.
 
-52
-00:02:34.009 --> 00:02:36.866
+00:02:32.848 --> 00:02:35.818
 New messages, new leads,
 and things that need you.
 
-53
-00:02:37.690 --> 00:02:40.677
+00:02:36.503 --> 00:02:39.640
 At the bottom left, you can
 switch between light and dark.
 
-54
-00:02:41.196 --> 00:02:43.521
-I will go back to the
-light look for this video.
+00:02:40.011 --> 00:02:42.380
+I’ll go back to the light
+look for this video.
 
-55
-00:02:44.042 --> 00:02:46.636
+00:02:42.750 --> 00:02:45.384
 And right next to it, you
 can choose your language.
 
-56
-00:02:46.636 --> 00:02:50.399
+00:02:45.384 --> 00:02:49.257
 There are eleven of them, and each
 person on your team can pick their own.
 
-57
-00:02:51.520 --> 00:02:53.641
-Chapter three. Setting up your business.
+00:02:50.220 --> 00:02:54.082
+Chapter three. Setting up your
+business. You only have to do this once.
 
-58
-00:02:53.641 --> 00:02:55.232
-You only have to do this once.
+00:02:54.453 --> 00:02:56.945
+Click “Get started.” The
+setup checklist takes
 
-59
-00:02:55.754 --> 00:02:56.774
-Click, Get started.
+00:02:56.945 --> 00:02:59.275
+you through everything in the right order.
 
-60
-00:02:56.774 --> 00:03:00.426
-The setup checklist takes you through
-everything in the right order.
-
-61
-00:03:00.947 --> 00:03:04.377
+00:02:59.646 --> 00:03:03.137
 Each line has a button that takes
 you straight to the right page.
 
-62
-00:03:04.377 --> 00:03:06.963
-If something does not
-apply to you, just skip it.
+00:03:03.137 --> 00:03:05.769
+If something doesn’t apply
+to you, just skip it.
 
-63
-00:03:07.488 --> 00:03:09.189
-There is also a learning path.
+00:03:06.140 --> 00:03:09.198
+There’s also a guided tour.
+Press “Show me,” and the
 
-64
-00:03:09.189 --> 00:03:13.611
-Press, Show me, and the system walks you
-through each step on the real screen.
+00:03:09.198 --> 00:03:12.434
+system walks you through
+each step on the real screen.
 
-65
-00:03:14.130 --> 00:03:16.277
+00:03:12.805 --> 00:03:14.968
 Now let’s fill in the business profile.
 
-66
-00:03:16.277 --> 00:03:19.250
+00:03:14.968 --> 00:03:18.075
 Scroll to the bottom of the
-menu, and click, Settings.
+menu, and click “Settings.”
 
-67
-00:03:19.771 --> 00:03:21.810
-You write these details once.
+00:03:18.446 --> 00:03:21.365
+You write these details once. Your pages,
 
-68
-00:03:21.810 --> 00:03:25.958
-Your pages, invoices, emails,
-and the AI will all use them.
+00:03:21.365 --> 00:03:24.782
+invoices, emails, and
+the AI will all use them.
 
-69
-00:03:26.479 --> 00:03:29.679
-I will add an email address,
-a phone number, and the city.
+00:03:25.152 --> 00:03:28.310
+I’ll add an email address, a
+phone number, and the city.
 
-70
-00:03:31.860 --> 00:03:33.417
-Check your time zone, too.
+00:03:30.313 --> 00:03:34.005
+Check your time zone, too. It
+decides when reminders are sent.
 
-71
-00:03:33.417 --> 00:03:35.512
-It decides when reminders are sent.
+00:03:34.005 --> 00:03:36.031
+And don’t forget to click “Save.”
 
-72
-00:03:35.512 --> 00:03:37.428
-And don’t forget to click, Save.
-
-73
-00:03:37.949 --> 00:03:40.957
+00:03:36.402 --> 00:03:39.560
 The next tab is your team.
-Click, Invite a person.
+Click “Invite a person.”
 
-74
-00:03:41.729 --> 00:03:44.544
-Enter their email address,
-and choose a role.
+00:03:40.155 --> 00:03:44.959
+Enter their email address, and choose
+a role. An admin can change everything.
 
-75
-00:03:44.544 --> 00:03:46.482
-An admin can change everything.
-
-76
-00:03:46.482 --> 00:03:49.985
+00:03:44.959 --> 00:03:48.454
 A user works with customers,
-but cannot change settings.
+but can’t change settings.
 
-77
-00:03:50.506 --> 00:03:53.944
-If you tick this box, they will
-only see their own contacts.
+00:03:48.825 --> 00:03:53.497
+If you turn this on, they’ll only see their
+own contacts. I’ll close this for now.
 
-78
-00:03:53.944 --> 00:03:55.434
-I will close this for now.
-
-79
-00:03:55.957 --> 00:03:59.605
+00:03:53.866 --> 00:03:57.527
 To make calls and send texts,
 you connect a phone number.
 
-80
-00:03:59.605 --> 00:04:01.781
-That happens under, Phone and SMS.
+00:03:57.527 --> 00:03:59.840
+That happens under “Phone and SMS.”
 
-81
-00:04:02.301 --> 00:04:05.811
+00:04:00.210 --> 00:04:03.775
 You use your own account with a
 phone company, such as Twilio.
 
-82
-00:04:05.811 --> 00:04:08.189
+00:04:03.775 --> 00:04:06.248
 So you pay them directly, at their prices.
 
-83
-00:04:08.710 --> 00:04:11.230
-To send and receive email, open, Mailbox.
+00:04:06.618 --> 00:04:09.210
+To send and receive email, open “Mailbox.”
 
-84
-00:04:11.230 --> 00:04:14.918
+00:04:09.210 --> 00:04:12.976
 Choose your provider, and type
 in your address and password.
 
-85
-00:04:15.446 --> 00:04:19.269
+00:04:13.346 --> 00:04:17.218
 All your other connections are
 on one page, called Integrations.
 
-86
-00:04:19.269 --> 00:04:22.315
+00:04:17.218 --> 00:04:20.365
 WhatsApp, Facebook, payments,
 accounting, and more.
 
-87
-00:04:22.836 --> 00:04:26.138
+00:04:20.736 --> 00:04:23.947
 And if you already have a
 website, you can connect it here.
 
-88
-00:04:26.138 --> 00:04:28.265
-Nexus gives you a short piece of code.
+00:04:23.947 --> 00:04:25.634
+You get a short piece of code.
 
-89
-00:04:28.265 --> 00:04:31.903
+00:04:25.634 --> 00:04:29.227
 Paste it into your site, and your
 forms and chat will work there.
 
-90
-00:04:32.720 --> 00:04:36.496
+00:04:29.886 --> 00:04:33.812
 Chapter four. Contacts. This
 is the heart of your CRM.
 
-91
-00:04:37.017 --> 00:04:38.622
-Click, Contacts, in the menu.
+00:04:34.183 --> 00:04:37.272
+Click “Contacts” in the menu.
+Here’s everyone you know,
 
-92
-00:04:38.622 --> 00:04:42.884
-Here is everyone you know, with their
-phone number, email address, and owner.
+00:04:37.272 --> 00:04:40.136
+with their phone number,
+email address, and owner.
 
-93
-00:04:43.405 --> 00:04:46.178
-Let’s add a new person. Click, Add contact.
+00:04:40.506 --> 00:04:43.430
+Let’s add a new person.
+Click “Add contact.”
 
-94
-00:04:46.699 --> 00:04:49.622
+00:04:43.799 --> 00:04:46.872
 Type in the name, the phone
 number, and the email address.
 
-95
-00:04:52.646 --> 00:04:54.939
-Tags help you sort people into groups.
+00:04:49.083 --> 00:04:52.119
+Tags help you sort people
+into groups. I’ll write,
 
-96
-00:04:54.939 --> 00:04:58.982
-I will write, new patient, and,
-whitening, with a comma in between.
+00:04:52.119 --> 00:04:55.399
+new patient, and, whitening,
+with a comma in between.
 
-97
-00:04:59.503 --> 00:05:03.899
-You can even take a photo of a business
-card, and let the system read it.
+00:04:55.768 --> 00:04:58.492
+You can even take a
+photo of a business card,
 
-98
-00:05:03.899 --> 00:05:05.284
-Now click, Add contact.
+00:04:58.492 --> 00:05:01.700
+and let the system read it.
+Now click “Add contact.”
 
-99
-00:05:05.805 --> 00:05:08.664
+00:05:02.070 --> 00:05:05.079
 To find someone, just start
 typing in the search box.
 
-100
-00:05:09.437 --> 00:05:11.692
+00:05:05.688 --> 00:05:10.638
 Click the name to open the full record.
-
-101
-00:05:11.692 --> 00:05:14.237
 Everything about this person is on one page.
 
-102
-00:05:14.761 --> 00:05:16.423
-On the left are their details.
+00:05:11.009 --> 00:05:15.149
+On the left are their details. You
+can change any of them, and then save.
 
-103
-00:05:16.423 --> 00:05:18.750
-You can change any of them, and then save.
-
-104
-00:05:19.271 --> 00:05:22.120
+00:05:15.519 --> 00:05:18.415
 On the right is everything
 that belongs to them.
 
-105
-00:05:22.120 --> 00:05:24.732
-Payments, bookings, deals, tasks, and notes.
+00:05:18.415 --> 00:05:21.131
+Payments, bookings,
+deals, tasks, and notes.
 
-106
-00:05:25.257 --> 00:05:27.737
-Let’s write a note, so the whole team knows.
+00:05:21.501 --> 00:05:24.024
+Let’s write a note, so
+the whole team knows.
 
-107
-00:05:27.737 --> 00:05:30.612
+00:05:24.024 --> 00:05:27.006
 Interested in whitening
 before her wedding in June.
 
-108
-00:05:31.132 --> 00:05:32.056
-Click, Save note.
+00:05:27.376 --> 00:05:29.789
+Click “Save note.” Now
+everyone on your team
 
-109
-00:05:32.056 --> 00:05:35.697
-Now everyone on your team can read
-it, with your name and the date.
+00:05:29.789 --> 00:05:32.092
+can read it, with your name and the date.
 
-110
-00:05:36.217 --> 00:05:39.092
+00:05:32.462 --> 00:05:35.036
 From here, you can also
-book an appointment, add a
+book an appointment,
 
-111
-00:05:39.092 --> 00:05:41.508
-deal, create a task, or ask for a payment.
+00:05:35.036 --> 00:05:37.903
+add a deal, create a task,
+or ask for a payment.
 
-112
-00:05:42.027 --> 00:05:43.288
-Now, back to the list.
+00:05:38.273 --> 00:05:42.102
+Now, back to the list. If you have
+a spreadsheet full of customers,
 
-113
-00:05:43.288 --> 00:05:47.646
-If you have a spreadsheet full of
-customers, you don’t have to type them in.
+00:05:42.102 --> 00:05:44.845
+you don’t have to type
+them in. Click “Import.”
 
-114
-00:05:47.646 --> 00:05:48.448
-Click, Import.
+00:05:45.215 --> 00:05:48.864
+Want to do something for many
+people at once? Check their boxes.
 
-115
-00:05:48.969 --> 00:05:51.493
-Want to do something
-for many people at once?
+00:05:49.234 --> 00:05:52.376
+A bar appears with everything
+you can do. Add a tag,
 
-116
-00:05:51.493 --> 00:05:52.446
-Tick their boxes.
+00:05:52.376 --> 00:05:56.062
+assign them to a teammate, or
+send a message to all of them.
 
-117
-00:05:52.966 --> 00:05:55.391
-A bar appears with everything you can do.
+00:05:56.432 --> 00:06:00.998
+Next to contacts, you’ll find companies,
+and your tasks. Let’s look at Tasks.
 
-118
-00:05:55.391 --> 00:05:59.473
-Add a tag, give them to a teammate,
-or send a message to all of them.
-
-119
-00:05:59.993 --> 00:06:03.372
-Next to contacts, you will
-find companies, and your tasks.
-
-120
-00:06:03.372 --> 00:06:04.537
-Let’s look at Tasks.
-
-121
-00:06:05.058 --> 00:06:08.163
+00:06:01.368 --> 00:06:04.440
 Each task has a due date,
 a priority, and a person.
 
-122
-00:06:08.163 --> 00:06:10.903
+00:06:04.440 --> 00:06:07.150
 Click the circle on the
-left when it is done.
+left when it’s done.
 
-123
-00:06:11.423 --> 00:06:14.025
-And if the same person was added twice, the
+00:06:07.521 --> 00:06:09.917
+And if the same person was added twice,
 
-124
-00:06:14.025 --> 00:06:17.354
-page, Duplicates, finds them,
-and merges them into one.
+00:06:09.917 --> 00:06:13.602
+the page “Duplicates” finds
+them, and merges them into one.
 
-125
-00:06:18.160 --> 00:06:20.090
-Chapter five. Conversations.
+00:06:14.253 --> 00:06:18.883
+Chapter five. Conversations. All
+your messages, in a single inbox.
 
-126
-00:06:20.090 --> 00:06:22.640
-All your messages, in a single inbox.
+00:06:19.254 --> 00:06:22.908
+It doesn’t matter whether a
+customer sends an email, a text,
 
-127
-00:06:23.161 --> 00:06:26.415
-It does not matter whether
-a customer sends an email,
+00:06:22.908 --> 00:06:26.807
+a WhatsApp message, or writes on
+Facebook. It all arrives here.
 
-128
-00:06:26.415 --> 00:06:29.485
-a text, a WhatsApp message,
-or writes on Facebook.
-
-129
-00:06:29.485 --> 00:06:30.713
-It all arrives here.
-
-130
-00:06:31.234 --> 00:06:35.209
+00:06:27.176 --> 00:06:31.192
 The number in the menu shows how
 many messages are still unread.
 
-131
-00:06:35.209 --> 00:06:39.618
+00:06:31.192 --> 00:06:35.710
 Use these tabs to see only what is
 unread, or only what belongs to you.
 
-132
-00:06:40.141 --> 00:06:41.951
+00:06:36.080 --> 00:06:40.070
 Let’s open the message from Lena.
-
-133
-00:06:41.951 --> 00:06:43.981
 She is asking about a treatment plan.
 
-134
-00:06:44.502 --> 00:06:46.532
+00:06:40.441 --> 00:06:44.708
 To answer, first check the channel.
-
-135
-00:06:46.532 --> 00:06:48.619
 This is how your reply will be sent.
 
-136
-00:06:49.139 --> 00:06:51.102
+00:06:45.078 --> 00:06:47.191
 Then, write your message in the box.
 
-137
-00:06:52.760 --> 00:06:56.308
+00:06:48.469 --> 00:06:52.064
 If you answer the same questions
 again and again, use snippets.
 
-138
-00:06:56.308 --> 00:06:59.800
+00:06:52.064 --> 00:06:55.659
 Those are ready-made texts that
 you can insert with one click.
 
-139
-00:07:00.625 --> 00:07:02.752
+00:06:56.335 --> 00:06:58.473
 This button writes an answer with AI.
 
-140
-00:07:02.752 --> 00:07:05.569
-You can read it and change
-it before it goes out.
+00:06:58.473 --> 00:07:03.269
+You can read it and change it before it
+goes out. This one adds your booking link.
 
-141
-00:07:05.569 --> 00:07:07.409
-This one adds your booking link.
+00:07:03.640 --> 00:07:07.801
+You can send it now, or choose a time
+to send it later. I’ll click “Send.”
 
-142
-00:07:07.930 --> 00:07:11.006
-You can send it now, or choose
-a time to send it later.
+00:07:08.170 --> 00:07:12.802
+On the right, you see who you’re talking
+to. You can choose who is responsible,
 
-143
-00:07:11.006 --> 00:07:12.069
-I will click, Send.
+00:07:12.802 --> 00:07:16.555
+book a visit, or open a deal,
+without leaving the conversation.
 
-144
-00:07:12.588 --> 00:07:15.225
-On the right, you see
-who you are talking to.
-
-145
-00:07:15.225 --> 00:07:18.037
-You can choose who is
-responsible, book a visit,
-
-146
-00:07:18.037 --> 00:07:20.908
-or open a deal, without
-leaving the conversation.
-
-147
-00:07:21.428 --> 00:07:24.025
+00:07:16.925 --> 00:07:19.565
 Is everything taken care
 of? Then archive it.
 
-148
-00:07:24.025 --> 00:07:26.911
+00:07:19.565 --> 00:07:22.558
 If the customer writes
 again, it comes right back.
 
-149
-00:07:27.430 --> 00:07:31.867
-The tab, Comments, collects the comments
+00:07:22.928 --> 00:07:27.515
+The tab “Comments” collects the comments
 from your Facebook and Instagram posts.
 
-150
-00:07:32.387 --> 00:07:35.166
-And, Team chat, is for
-you and your colleagues.
+00:07:27.885 --> 00:07:32.174
+And “Team chat” is for you and your
+colleagues. Customers never see it.
 
-151
-00:07:35.166 --> 00:07:36.526
-Customers never see it.
-
-152
-00:07:37.320 --> 00:07:38.813
+00:07:32.820 --> 00:07:34.463
 Chapter six. Calls.
 
-153
-00:07:39.334 --> 00:07:41.483
+00:07:34.834 --> 00:07:37.094
 Every call, in and out, is listed here.
 
-154
-00:07:41.483 --> 00:07:45.009
+00:07:37.094 --> 00:07:40.978
 You see who called, how long it
-took, and whether it was missed.
+lasted, and whether it was missed.
 
-155
-00:07:45.530 --> 00:07:49.669
+00:07:41.348 --> 00:07:45.636
 You can listen to a recording or a
 voicemail, and call back with one click.
 
-156
-00:07:50.189 --> 00:07:52.760
-To make a call yourself,
-click, Open the phone.
+00:07:46.007 --> 00:07:50.423
+To make a call yourself, click “Open the
+phone.” It works right in your browser.
 
-157
-00:07:52.760 --> 00:07:54.456
-It works right in your browser.
-
-158
-00:07:54.979 --> 00:07:57.463
+00:07:50.793 --> 00:07:53.282
 Type a number, and press the call button.
 
-159
-00:07:57.463 --> 00:08:02.369
-During the call you can mute, put the
-person on hold, or pass them to a teammate.
+00:07:53.282 --> 00:07:56.562
+During the call you can
+mute, put the person on hold,
 
-160
-00:08:02.369 --> 00:08:06.307
-In this demo, no phone company is
-connected, so you see a notice.
+00:07:56.562 --> 00:07:59.079
+or pass them to a teammate. In this demo,
 
-161
-00:08:06.828 --> 00:08:09.029
-Let me close it, and look at Call menus.
+00:07:59.079 --> 00:08:02.271
+no phone company is connected,
+so you see a notice.
 
-162
-00:08:09.029 --> 00:08:13.377
-That is the voice that says, press one
-for appointments, press two for billing.
+00:08:02.642 --> 00:08:06.409
+Let me close it, and look at Call
+menus. That’s the voice that says,
 
-163
-00:08:13.898 --> 00:08:15.690
-Give it a name, and click, Build it.
+00:08:06.409 --> 00:08:09.234
+press one for appointments,
+press two for billing.
 
-164
-00:08:18.268 --> 00:08:20.859
-Now you can build the menu by adding steps.
+00:08:09.605 --> 00:08:11.547
+Give it a name, and click “Build it.”
 
-165
-00:08:20.859 --> 00:08:24.775
+00:08:13.738 --> 00:08:16.364
+Now you can build the
+menu by adding steps.
+
+00:08:16.364 --> 00:08:20.394
 Say a greeting, ask for a key,
 ring your team, or take a message.
 
-166
-00:08:25.294 --> 00:08:28.223
+00:08:20.765 --> 00:08:23.729
 If you call a lot of people,
 use the power dialer.
 
-167
-00:08:28.223 --> 00:08:32.910
+00:08:23.729 --> 00:08:28.531
 It calls the numbers on your list, one
 after another, so you never have to dial.
 
-168
-00:08:33.431 --> 00:08:35.974
+00:08:28.902 --> 00:08:31.476
 And call scripts help your
 team say the right thing.
 
-169
-00:08:35.974 --> 00:08:38.615
+00:08:31.476 --> 00:08:34.150
 The words appear on the
-screen while they are talking.
+screen while they’re talking.
 
-170
-00:08:39.400 --> 00:08:41.213
+00:08:34.820 --> 00:08:36.783
 Chapter seven. Your calendar.
 
-171
-00:08:41.736 --> 00:08:42.652
-Here is your week.
+00:08:37.154 --> 00:08:40.504
+Here’s your week. Every color is
+a different kind of appointment.
 
-172
-00:08:42.652 --> 00:08:45.043
-Every color is a different
-kind of appointment.
-
-173
-00:08:45.894 --> 00:08:48.518
+00:08:41.261 --> 00:08:44.035
 You can switch between a
 day, a week, and a month.
 
-174
-00:08:51.495 --> 00:08:53.287
-To book someone in, click, Book.
+00:08:46.761 --> 00:08:48.703
+To book someone in, click “Book.”
 
-175
-00:08:53.807 --> 00:08:57.434
+00:08:49.074 --> 00:08:52.850
 Choose the kind of appointment, and
 start typing the name of the contact.
 
-176
-00:08:58.403 --> 00:08:59.061
-Pick a day.
+00:08:53.465 --> 00:08:57.263
+Pick a day. The system only
+offers times that are really free.
 
-177
-00:08:59.061 --> 00:09:02.051
-The system only offers
-times that are really free.
+00:08:57.634 --> 00:09:01.558
+Choose a time, and click “Book.”
+Your customer gets a confirmation,
 
-178
-00:09:02.571 --> 00:09:04.394
-Choose a time, and click, Book.
+00:09:01.558 --> 00:09:04.546
+and later a reminder, if
+you have turned those on.
 
-179
-00:09:04.394 --> 00:09:07.099
-Your customer gets a
-confirmation, and later a
-
-180
-00:09:07.099 --> 00:09:09.334
-reminder, if you have turned those on.
-
-181
-00:09:09.855 --> 00:09:12.376
+00:09:04.917 --> 00:09:07.468
 Here it is, next week. Something changed?
 
-182
-00:09:12.376 --> 00:09:17.172
+00:09:07.468 --> 00:09:12.384
 Just drag the appointment to another
 time, or open it to move it or cancel it.
 
-183
-00:09:17.692 --> 00:09:21.575
-Customers can also book by
-themselves. Open, Calendar setup.
+00:09:12.755 --> 00:09:16.659
+Customers can also book on their
+own. Open “Calendar setup.”
 
-184
-00:09:22.096 --> 00:09:24.546
-Every calendar has its own booking page.
+00:09:17.030 --> 00:09:20.502
+Every calendar has its own
+booking page. Copy this link,
 
-185
-00:09:24.546 --> 00:09:29.200
-Copy this link, and put it on your
-website, in your emails, or on Instagram.
+00:09:20.502 --> 00:09:24.284
+and put it on your website, in
+your emails, or on Instagram.
 
-186
-00:09:29.729 --> 00:09:33.932
-Click, Change, to set the length of a
+00:09:24.655 --> 00:09:29.007
+Click “Change” to set the length of a
 visit, who does it, and your opening hours.
 
-187
-00:09:34.454 --> 00:09:38.913
+00:09:29.378 --> 00:09:33.794
 You can also set free time before and
-after each visit, so you are never rushed.
+after each visit, so you’re never rushed.
 
-188
-00:09:39.432 --> 00:09:42.043
-If you are fully booked,
+00:09:34.164 --> 00:09:36.746
+If you’re fully booked,
 use the waiting list.
 
-189
-00:09:42.043 --> 00:09:45.277
+00:09:36.746 --> 00:09:40.074
 When somebody cancels, the
 next person can take the spot.
 
-190
-00:09:45.797 --> 00:09:49.018
-And, Front desk, is made
+00:09:40.445 --> 00:09:43.712
+And “Front desk” is made
 for the person at reception.
 
-191
-00:09:49.018 --> 00:09:51.813
+00:09:43.712 --> 00:09:46.611
 One click shows that the
 customer has arrived.
 
-192
-00:09:52.600 --> 00:09:54.136
+00:09:47.253 --> 00:09:48.939
 Chapter eight. Sales.
 
-193
-00:09:54.656 --> 00:09:56.393
+00:09:49.310 --> 00:09:51.072
 This is your pipeline board.
 
-194
-00:09:56.393 --> 00:10:00.736
+00:09:51.072 --> 00:09:55.540
 Each column is one step on the way
 to a sale, and each card is a deal.
 
-195
-00:10:01.257 --> 00:10:04.564
+00:09:55.911 --> 00:09:59.368
 When a deal moves forward, drag
 its card to the next column.
 
-196
-00:10:05.084 --> 00:10:08.090
+00:09:59.738 --> 00:10:02.793
 The totals at the top of each
 column change right away,
 
-197
-00:10:08.090 --> 00:10:10.823
+00:10:02.793 --> 00:10:05.627
 so you always know how
 much money is on the table.
 
-198
-00:10:11.342 --> 00:10:13.518
-Let’s add a new deal. Click, Add deal.
+00:10:05.997 --> 00:10:08.323
+Let’s add a new deal. Click “Add deal.”
 
-199
-00:10:14.039 --> 00:10:17.367
-Give it a name, choose the contact,
-and enter what it is worth.
+00:10:08.694 --> 00:10:11.937
+Give it a name, choose the
+contact, and enter what it’s worth.
 
-200
-00:10:20.564 --> 00:10:23.828
-Then click, Add deal, and it
+00:10:15.060 --> 00:10:18.474
+Then click “Add deal,” and it
 shows up in the first column.
 
-201
-00:10:24.349 --> 00:10:25.774
-Click a deal to open it.
+00:10:18.845 --> 00:10:22.222
+Click a deal to open it. Here
+you can change the amount,
 
-202
-00:10:25.774 --> 00:10:30.109
-Here you can change the amount, write
-a note, and mark it as won or lost.
+00:10:22.222 --> 00:10:24.755
+write a note, and mark it as won or lost.
 
-203
-00:10:30.629 --> 00:10:32.942
-Your steps may be different from ours.
+00:10:25.126 --> 00:10:28.884
+Your steps may be different from
+ours. Under “Pipeline setup,”
 
-204
-00:10:32.942 --> 00:10:35.804
-Under, Pipeline setup,
-you can rename them, add
+00:10:28.884 --> 00:10:32.764
+you can rename them, add new
+ones, or create a second pipeline.
 
-205
-00:10:35.804 --> 00:10:38.117
-new ones, or create a second pipeline.
-
-206
-00:10:38.639 --> 00:10:42.756
+00:10:33.135 --> 00:10:37.402
 The Forecast page shows how much income
 you can expect in the coming months.
 
-207
-00:10:43.276 --> 00:10:46.595
-And, Goals and leaderboard,
+00:10:37.773 --> 00:10:41.135
+And “Goals and leaderboard”
 keeps your team motivated.
 
-208
-00:10:46.595 --> 00:10:49.975
+00:10:41.135 --> 00:10:44.622
 Set a target, and everybody
 can see how close they are.
 
-209
-00:10:50.760 --> 00:10:52.558
+00:10:45.286 --> 00:10:49.004
 Chapter nine. The page builder.
+We will build a real landing page,
 
-210
-00:10:52.558 --> 00:10:57.373
-We will build a real landing page, and you
-do not need to know anything about code.
+00:10:49.004 --> 00:10:51.708
+and you don’t need to
+know anything about code.
 
-211
-00:10:57.898 --> 00:11:00.629
-Click, Websites and
-forms, and then, New page.
+00:10:52.079 --> 00:10:54.960
+Click “Websites and forms,”
+and then “New page.”
 
-212
-00:11:02.706 --> 00:11:07.116
+00:10:56.936 --> 00:11:01.407
 You can start with an empty page, or
 let AI make one from your own words.
 
-213
-00:11:07.116 --> 00:11:09.170
+00:11:01.407 --> 00:11:03.550
 But the easiest way is a template.
 
-214
-00:11:09.691 --> 00:11:12.422
+00:11:03.920 --> 00:11:06.659
 Here are templates for
 many kinds of businesses.
 
-215
-00:11:12.422 --> 00:11:14.982
-I will take this one,
+00:11:06.659 --> 00:11:09.169
+I’ll take this one,
 for one-hour whitening.
 
-216
-00:11:15.503 --> 00:11:18.111
+00:11:09.539 --> 00:11:12.190
 This is the builder. On
 the left are the blocks.
 
-217
-00:11:18.111 --> 00:11:21.263
+00:11:12.190 --> 00:11:15.449
 In the middle is your page.
 On the right are the settings.
 
-218
-00:11:21.783 --> 00:11:24.300
+00:11:15.820 --> 00:11:18.488
 To change a text, just
 click on it, and type.
 
-219
-00:11:26.576 --> 00:11:29.733
-See the blue frame around it?
-That means it is selected.
+00:11:20.260 --> 00:11:23.371
+See the blue frame around
+it? That means it’s selected.
 
-220
-00:11:29.733 --> 00:11:32.720
+00:11:23.371 --> 00:11:26.426
 Everything on the right now
 belongs to this headline.
 
-221
-00:11:33.241 --> 00:11:35.161
+00:11:26.797 --> 00:11:28.867
 Let me make the text a little larger.
 
-222
-00:11:35.682 --> 00:11:38.393
-You can also change the
-size with your mouse.
+00:11:29.238 --> 00:11:33.230
+You can also change the size with
+your mouse. Pull the right edge,
 
-223
-00:11:38.393 --> 00:11:41.466
-Pull the right edge, and
-it gets narrower or wider.
+00:11:33.230 --> 00:11:37.281
+and it gets narrower or wider. The
+label shows you how wide it is.
 
-224
-00:11:41.466 --> 00:11:43.575
-The label shows you how wide it is.
+00:11:37.652 --> 00:11:40.085
+Pull the bottom edge
+to add space below it.
 
-225
-00:11:44.096 --> 00:11:46.379
-Pull the bottom edge to add space below it.
-
-226
-00:11:47.247 --> 00:11:49.410
+00:11:40.723 --> 00:11:45.076
 Did you make a mistake? No problem.
-
-227
-00:11:49.410 --> 00:11:51.450
 Click Undo, as often as you like.
 
-228
-00:11:51.970 --> 00:11:53.706
-Now let’s add something new.
+00:11:45.446 --> 00:11:49.600
+Now let’s add something new. Click
+the plus button under the block.
 
-229
-00:11:53.706 --> 00:11:57.301
-Click the plus button under
-the block. A search box opens.
+00:11:49.600 --> 00:11:52.017
+A search box opens. I’ll type, button.
 
-230
-00:11:57.301 --> 00:11:58.541
-I will type, button.
-
-231
-00:11:59.067 --> 00:12:01.904
+00:11:52.388 --> 00:11:55.376
 Press Enter, and there it is,
 right where you wanted it.
 
-232
-00:12:02.425 --> 00:12:04.550
-On the right, write the words on the button,
+00:11:55.746 --> 00:11:57.920
+On the right, write the
+words on the button,
 
-233
-00:12:04.550 --> 00:12:06.820
+00:11:57.920 --> 00:12:00.291
 and choose what happens
 when someone clicks it.
 
-234
-00:12:07.339 --> 00:12:10.469
+00:12:00.661 --> 00:12:03.847
 You can also drag any block
 from the left onto the page.
 
-235
-00:12:10.469 --> 00:12:12.480
+00:12:03.847 --> 00:12:05.953
 A line shows you where it will land.
 
-236
-00:12:13.001 --> 00:12:16.425
+00:12:06.323 --> 00:12:09.820
 Don’t want to build each part
-yourself? Open, Sections.
+yourself? Open “Sections.”
 
-237
-00:12:16.425 --> 00:12:21.342
+00:12:09.820 --> 00:12:14.815
 These are complete parts, like prices,
 questions and answers, or opening hours.
 
-238
-00:12:21.863 --> 00:12:25.160
-Under, Layers, you see everything
-on your page as a list.
+00:12:15.184 --> 00:12:18.560
+Under “Layers,” you see
+everything on your page as a list.
 
-239
-00:12:25.160 --> 00:12:27.068
+00:12:18.560 --> 00:12:20.540
 That helps when a page gets long.
 
-240
-00:12:27.588 --> 00:12:31.705
-And under, Style, you choose the colors
+00:12:20.909 --> 00:12:25.177
+And under “Style,” you choose the colors
 and fonts for the whole page at once.
 
-241
-00:12:32.226 --> 00:12:34.439
+00:12:25.546 --> 00:12:27.800
 Most people will see your page on a phone.
 
-242
-00:12:34.439 --> 00:12:37.389
+00:12:27.800 --> 00:12:30.859
 So click the phone button,
 and check how it looks there.
 
-243
-00:12:37.909 --> 00:12:41.171
+00:12:31.228 --> 00:12:34.545
 You can change a size, or
 hide a part, just for phones.
 
-244
-00:12:41.171 --> 00:12:43.306
+00:12:34.545 --> 00:12:36.776
 The computer version stays the same.
 
-245
-00:12:43.826 --> 00:12:45.329
+00:12:37.146 --> 00:12:40.051
 This page has three steps.
-
-246
-00:12:45.329 --> 00:12:47.929
 The offer, the booking,
-and a thank-you page.
 
-247
-00:12:47.929 --> 00:12:50.183
-Click them at the top to edit each one.
+00:12:40.051 --> 00:12:43.654
+and a thank-you page. Click them
+at the top to edit each one.
 
-248
-00:12:50.704 --> 00:12:53.669
-Click, Preview, to try the
+00:12:44.024 --> 00:12:47.140
+Click “Preview” to try the
 page just like a visitor.
 
-249
-00:12:54.839 --> 00:12:56.241
+00:12:47.726 --> 00:12:50.523
 Looks good! Let’s go back.
+When you’re happy with it,
 
-250
-00:12:56.241 --> 00:12:58.721
-When you are happy with
-it, click, Put online,
+00:12:50.523 --> 00:12:53.636
+click “Put online,” and your
+page has its own web address.
 
-251
-00:12:58.721 --> 00:13:00.770
-and your page has its own web address.
-
-252
-00:13:01.289 --> 00:13:04.382
+00:12:54.007 --> 00:12:57.251
 And this is your page, exactly
 as your visitors see it.
 
-253
-00:13:05.056 --> 00:13:07.689
+00:12:57.680 --> 00:13:00.323
 You can change the page whenever you want.
 
-254
-00:13:07.689 --> 00:13:11.136
+00:13:00.323 --> 00:13:03.910
 Visitors only see your changes
-after you click, Update.
+after you click “Update.”
 
-255
-00:13:11.920 --> 00:13:13.746
+00:13:04.553 --> 00:13:08.525
 Chapter ten. The form builder.
+Forms collect information for you,
 
-256
-00:13:13.746 --> 00:13:16.425
-Forms collect information for you, and every
+00:13:08.525 --> 00:13:11.764
+and every answer goes
+straight to the right contact.
 
-257
-00:13:16.425 --> 00:13:18.981
-answer goes straight to the right contact.
+00:13:12.135 --> 00:13:16.210
+Under “Websites and forms,” open
+“Forms,” and click “New form.”
 
-258
-00:13:19.502 --> 00:13:23.427
-Under, Websites and forms, open,
-Forms, and click, New form.
+00:13:18.542 --> 00:13:22.212
+Again, you can start from a
+template. I’ll choose “New patient.”
 
-259
-00:13:26.049 --> 00:13:28.158
-Again, you can start from a template.
+00:13:22.583 --> 00:13:27.021
+On the left are more than forty kinds of
+questions. In the middle is your form.
 
-260
-00:13:28.158 --> 00:13:29.697
-I will choose, New patient.
+00:13:27.392 --> 00:13:30.400
+Click a question to select
+it. Then click its words,
 
-261
-00:13:30.219 --> 00:13:33.023
-On the left are more than
-forty kinds of questions.
+00:13:30.400 --> 00:13:33.408
+and type your own. Just
+like writing in a document.
 
-262
-00:13:33.023 --> 00:13:34.507
-In the middle is your form.
-
-263
-00:13:35.027 --> 00:13:36.752
-Click a question to select it.
-
-264
-00:13:36.752 --> 00:13:39.053
-Then click its words, and type your own.
-
-265
-00:13:39.053 --> 00:13:40.894
-Just like writing in a document.
-
-266
-00:13:41.415 --> 00:13:43.550
+00:13:33.779 --> 00:13:35.948
 Do you want two questions side by side?
 
-267
-00:13:43.550 --> 00:13:47.218
+00:13:35.948 --> 00:13:39.732
 Pull the right edge of the question,
 and drop it at half the width.
 
-268
-00:13:47.737 --> 00:13:49.119
-Let’s add a new question.
+00:13:40.101 --> 00:13:44.838
+Let’s add a new question. Click the plus
+button, and type, choice. Then press Enter.
 
-269
-00:13:49.119 --> 00:13:52.324
-Click the plus button, and
-type, choice. Then press Enter.
+00:13:45.208 --> 00:13:46.979
+I’ll write “How can we help you?”
 
-270
-00:13:52.844 --> 00:13:54.636
-I will write, How can we help you?
-
-271
-00:13:55.156 --> 00:13:57.412
+00:13:47.462 --> 00:13:49.682
 Press Enter to go to the first answer.
 
-272
-00:13:57.412 --> 00:14:00.262
-Type it, and press Enter
-again for the next one.
+00:13:49.682 --> 00:13:53.713
+Type it, and press Enter again for
+the next one. That’s really fast.
 
-273
-00:14:00.262 --> 00:14:01.449
-That is really fast.
+00:13:54.084 --> 00:13:56.812
+On the right you can
+make a question required,
 
-274
-00:14:01.969 --> 00:14:04.889
-On the right you can make
-a question required, add
-
-275
-00:14:04.889 --> 00:14:07.750
-a help text, or decide
+00:13:56.812 --> 00:14:00.015
+add a help text, or decide
 where the answer is saved.
 
-276
-00:14:08.270 --> 00:14:09.979
+00:14:00.387 --> 00:14:02.122
 There are also smart fields.
 
-277
-00:14:09.979 --> 00:14:13.945
+00:14:02.122 --> 00:14:06.212
 A customer can book a time, upload
 a file, or sign with a finger.
 
-278
-00:14:14.477 --> 00:14:18.957
+00:14:06.582 --> 00:14:11.212
 And with these fields, people can order
 products and pay, right inside your form.
 
-279
-00:14:19.478 --> 00:14:21.184
-Now, here is the clever part.
+00:14:11.584 --> 00:14:16.098
+Now, here’s the clever part. A question
+can appear only when it makes sense.
 
-280
-00:14:21.184 --> 00:14:23.950
-A question can appear
-only when it makes sense.
-
-281
-00:14:23.950 --> 00:14:26.774
+00:14:16.098 --> 00:14:19.008
 So I add one more. How
 long has it been hurting?
 
-282
-00:14:27.294 --> 00:14:29.619
-Then open, Logic, and click, Add rule.
+00:14:19.379 --> 00:14:21.854
+Then open “Logic,” and click “Add rule.”
 
-283
-00:14:30.766 --> 00:14:34.841
-Show this question, when the answer to,
-How can we help you, is, tooth pain.
+00:14:22.850 --> 00:14:27.074
+Show this question, when the answer to
+“How can we help you” is “tooth pain.”
 
-284
-00:14:35.361 --> 00:14:38.028
-Click, Add rule, and that
-is all you have to do.
+00:14:27.445 --> 00:14:29.984
+Click “Add rule,” and
+that’s all you have to do.
 
-285
-00:14:38.547 --> 00:14:41.461
-Under, Design, choose the
-colors and the layout.
+00:14:30.355 --> 00:14:33.342
+Under “Design,” choose
+the colors and the layout.
 
-286
-00:14:41.461 --> 00:14:45.224
+00:14:33.342 --> 00:14:37.182
 You can show all questions at
 once, or one question at a time.
 
-287
-00:14:45.744 --> 00:14:48.296
+00:14:37.553 --> 00:14:40.137
 After sending, decides what happens next.
 
-288
-00:14:48.296 --> 00:14:52.528
+00:14:40.137 --> 00:14:44.487
 Show a thank-you message, open
 another page, or start an automation.
 
-289
-00:14:53.049 --> 00:14:55.541
-When your form is ready, click, Put online.
+00:14:44.858 --> 00:14:48.485
+When your form is ready, click
+“Put online.” Then open “Share.”
 
-290
-00:14:55.541 --> 00:14:56.526
-Then open, Share.
-
-291
-00:14:58.439 --> 00:15:02.279
-Here is the link to your form, and
+00:14:50.193 --> 00:14:53.948
+Here’s the link to your form, and
 the code to place it on any website.
 
-292
-00:15:02.800 --> 00:15:05.829
+00:14:54.319 --> 00:14:57.498
 Let’s open the link, and
 answer like a real customer.
 
-293
-00:15:06.349 --> 00:15:09.656
-As soon as I choose, tooth
-pain, the new question shows up.
+00:14:57.868 --> 00:15:01.325
+As soon as I choose “tooth
+pain,” the new question shows up.
 
-294
-00:15:10.824 --> 00:15:13.299
-I fill in the rest, and go to the next page.
+00:15:02.114 --> 00:15:04.739
+I fill in the rest, and
+go to the next page.
 
-295
-00:15:13.818 --> 00:15:15.547
-Here I can sign with the mouse.
+00:15:05.109 --> 00:15:09.163
+Here I can sign with the mouse. On
+a phone, you simply use your finger.
 
-296
-00:15:15.547 --> 00:15:17.722
-On a phone, you simply use your finger.
+00:15:09.533 --> 00:15:11.283
+Click “Send,” and we are done.
 
-297
-00:15:18.249 --> 00:15:19.849
-Click, Send, and we are done.
+00:15:12.395 --> 00:15:15.618
+Back in the CRM, open
+“Results.” There’s the answer.
 
-298
-00:15:21.112 --> 00:15:24.317
-Back in the CRM, open,
-Results. There is the answer.
-
-299
-00:15:24.317 --> 00:15:28.877
+00:15:15.618 --> 00:15:20.267
 And if people give up halfway, you can
 see at which question they stopped.
 
-300
-00:15:29.680 --> 00:15:31.813
+00:15:20.920 --> 00:15:23.203
 Chapter eleven. Email marketing.
 
-301
-00:15:32.333 --> 00:15:34.846
-Click, Email, and open, Email designs.
+00:15:23.574 --> 00:15:27.692
+Click “Email,” and open “Email
+designs.” Then click “New email.”
 
-302
-00:15:34.846 --> 00:15:36.301
-Then click, New email.
+00:15:29.891 --> 00:15:32.494
+There are designs for a
+welcome, a newsletter,
 
-303
-00:15:38.710 --> 00:15:42.494
-There are designs for a welcome,
-a newsletter, an offer, and more.
+00:15:32.494 --> 00:15:35.267
+an offer, and more. I’ll
+take the welcome email.
 
-304
-00:15:42.494 --> 00:15:44.214
-I will take the welcome email.
-
-305
-00:15:44.734 --> 00:15:46.677
+00:15:35.637 --> 00:15:39.781
 You already know how this works.
+It’s the same builder as for pages.
 
-306
-00:15:46.677 --> 00:15:48.864
-It is the same builder as for pages.
-
-307
-00:15:48.864 --> 00:15:52.265
+00:15:39.781 --> 00:15:43.254
 Click a text to change it,
 and drag blocks to move them.
 
-308
-00:15:52.785 --> 00:15:55.771
+00:15:43.625 --> 00:15:46.653
 Do you see the words, first
 name, in double brackets?
 
-309
-00:15:55.771 --> 00:15:59.377
+00:15:46.653 --> 00:15:50.367
 When the email goes out, every
 person sees their own name there.
 
-310
-00:15:59.898 --> 00:16:01.365
-Write a good subject line.
+00:15:50.738 --> 00:15:54.194
+Write a good subject line. That’s
+the first thing people read.
 
-311
-00:16:01.365 --> 00:16:03.397
-That is the first thing people read.
-
-312
-00:16:03.917 --> 00:16:06.968
+00:15:54.564 --> 00:15:57.765
 Always send yourself a test
-first. And then click, Done.
+first. And then click “Done.”
 
-313
-00:16:07.487 --> 00:16:11.562
-To send it to many people, open,
-Campaigns, and click, New campaign.
+00:15:58.135 --> 00:16:02.359
+To send it to many people, open
+“Campaigns,” and click “New campaign.”
 
-314
-00:16:12.083 --> 00:16:15.774
+00:16:02.730 --> 00:16:06.570
 Give it a name, choose email or
-text message, and click, Go on.
+text message, and click “Go on.”
 
-315
-00:16:17.558 --> 00:16:20.612
-Now choose who gets it,
-pick your design, and decide
+00:16:07.844 --> 00:16:10.292
+Now choose who gets it, pick your design,
 
-316
-00:16:20.612 --> 00:16:23.019
-if it goes out now, or at a certain time.
+00:16:10.292 --> 00:16:13.456
+and decide if it goes out
+now, or at a certain time.
 
-317
-00:16:23.541 --> 00:16:26.617
+00:16:13.827 --> 00:16:16.959
 Everybody who unsubscribed
 is left out automatically.
 
-318
-00:16:26.617 --> 00:16:28.533
+00:16:16.959 --> 00:16:18.969
 You don’t have to think about it.
 
-319
-00:16:29.053 --> 00:16:31.592
+00:16:19.339 --> 00:16:24.503
 Email automation goes one step further.
-
-320
-00:16:31.592 --> 00:16:34.066
 It sends a series of emails by itself.
 
-321
-00:16:34.587 --> 00:16:39.331
-Like three emails for a new lead, a
-reminder before a visit, or a birthday wish.
+00:16:24.873 --> 00:16:28.474
+Like three emails for a new
+lead, a reminder before a visit,
 
-322
-00:16:39.331 --> 00:16:42.118
-Choose one, change the
-words, and switch it on.
+00:16:28.474 --> 00:16:32.554
+or a birthday wish. Choose one,
+change the words, and switch it on.
 
-323
-00:16:43.240 --> 00:16:44.896
-Chapter twelve. Automation.
+00:16:33.520 --> 00:16:37.595
+Chapter twelve. Automation. This
+is where you save the most time.
 
-324
-00:16:44.896 --> 00:16:47.165
-This is where you save the most time.
-
-325
-00:16:47.687 --> 00:16:50.233
+00:16:37.965 --> 00:16:42.851
 An automation, or workflow, is very simple.
-
-326
-00:16:50.233 --> 00:16:52.423
 When something happens, then do this.
 
-327
-00:16:52.946 --> 00:16:55.621
-Click, New workflow.
+00:16:43.222 --> 00:16:45.971
+Click “New workflow.”
 Here are ready-made ones.
 
-328
-00:16:55.621 --> 00:16:58.471
+00:16:45.971 --> 00:16:48.897
 My favorite is the first:
 missed call, text back.
 
-329
-00:16:58.994 --> 00:17:02.926
-If you cannot answer the phone, the
+00:16:49.268 --> 00:16:53.205
+If you can’t answer the phone, the
 caller gets a text message right away.
 
-330
-00:17:02.926 --> 00:17:04.626
+00:16:53.205 --> 00:16:54.986
 So they don’t call someone else.
 
-331
-00:17:05.146 --> 00:17:08.561
+00:16:55.358 --> 00:16:58.823
 At the top is the start. In
 this case, a call was missed.
 
-332
-00:17:08.561 --> 00:17:11.077
+00:16:58.823 --> 00:17:01.438
 Below it are the steps, one after another.
 
-333
-00:17:11.596 --> 00:17:13.760
+00:17:01.808 --> 00:17:03.991
 Click on a step to see what is inside.
 
-334
-00:17:13.760 --> 00:17:15.184
-Here is the text message.
+00:17:03.991 --> 00:17:07.611
+Here’s the text message. You can
+rewrite it in your own words.
 
-335
-00:17:15.184 --> 00:17:17.292
-You can rewrite it in your own words.
-
-336
-00:17:17.812 --> 00:17:19.540
+00:17:07.982 --> 00:17:09.859
 Then the system waits for an answer.
 
-337
-00:17:20.060 --> 00:17:23.189
-And here, the path splits
-in two. Yes, they answered.
+00:17:10.230 --> 00:17:14.518
+And here, the path splits in two. Yes,
+they answered. Or no, they didn’t.
 
-338
-00:17:23.189 --> 00:17:24.369
-Or no, they did not.
-
-339
-00:17:24.889 --> 00:17:28.665
+00:17:14.887 --> 00:17:18.813
 To add a step, click one of the plus
 buttons, and choose what should happen.
 
-340
-00:17:29.185 --> 00:17:34.341
-You can send an email, add a tag, create
-a task, move a deal, or ask AI to decide.
+00:17:19.185 --> 00:17:23.066
+You can send an email, add a
+tag, create a task, move a deal,
 
-341
-00:17:34.341 --> 00:17:36.353
-There are more than forty steps.
+00:17:23.066 --> 00:17:26.502
+or ask AI to decide. There
+are more than forty steps.
 
-342
-00:17:36.874 --> 00:17:39.839
-I will pick, Make a task,
-so that somebody calls back.
+00:17:26.873 --> 00:17:29.903
+I’ll pick “Make a task,” so
+that somebody calls back.
 
-343
-00:17:40.359 --> 00:17:42.320
-Before you switch it on, click, Test.
+00:17:30.274 --> 00:17:32.304
+Before you switch it on, click “Test.”
 
-344
-00:17:42.320 --> 00:17:45.607
+00:17:32.304 --> 00:17:35.671
 You see exactly what would happen,
 and nothing is really sent.
 
-345
-00:17:46.129 --> 00:17:48.237
-Everything fine? Then click, Turn on.
-
-346
-00:17:48.237 --> 00:17:50.289
+00:17:36.043 --> 00:17:40.352
+Everything fine? Then click “Turn on.”
 From now on, it works day and night.
 
-347
-00:17:50.809 --> 00:17:53.649
-You will find many more
-ideas under, Recipes.
+00:17:40.724 --> 00:17:43.510
+You’ll find many more
+ideas under “Recipes.”
 
-348
-00:17:53.649 --> 00:17:56.932
-There is one for almost
+00:17:43.510 --> 00:17:46.804
+There’s one for almost
 everything, sorted by topic.
 
-349
-00:17:57.453 --> 00:18:00.277
-And the page, What ran,
+00:17:47.174 --> 00:17:50.046
+And the page “What ran”
 shows you every single run,
 
-350
-00:18:00.277 --> 00:18:02.936
+00:17:50.046 --> 00:17:52.806
 so you can always check
 what happened, and when.
 
-351
-00:18:03.720 --> 00:18:05.612
-Chapter thirteen. AI agents.
+00:17:53.453 --> 00:17:58.467
+Chapter thirteen. AI agents. Think of
+them as assistants who never sleep.
 
-352
-00:18:05.612 --> 00:18:08.584
-Think of them as assistants who never sleep.
+00:17:58.838 --> 00:18:02.102
+They can answer questions on
+your website, reply to texts,
 
-353
-00:18:09.104 --> 00:18:11.929
-They can answer questions
-on your website, reply to
+00:18:02.102 --> 00:18:04.748
+book appointments, and
+even talk on the phone.
 
-354
-00:18:11.929 --> 00:18:14.864
-texts, book appointments,
-and even talk on the phone.
-
-355
-00:18:15.385 --> 00:18:18.033
+00:18:05.118 --> 00:18:07.754
 First, you need a key from an AI company.
 
-356
-00:18:18.033 --> 00:18:20.746
-You can add it in the settings, under, AI.
+00:18:07.754 --> 00:18:10.583
+You can add it in the
+settings, under “AI.”
 
-357
-00:18:20.746 --> 00:18:24.814
+00:18:10.583 --> 00:18:14.697
 You pay that company directly,
 and you can set a monthly limit.
 
-358
-00:18:25.334 --> 00:18:27.789
+00:18:15.068 --> 00:18:20.317
 Next, teach the AI about your business.
+Open “Knowledge,” and click “Add knowledge.”
 
-359
-00:18:27.789 --> 00:18:30.433
-Open, Knowledge, and click, Add knowledge.
-
-360
-00:18:30.953 --> 00:18:34.034
+00:18:20.687 --> 00:18:24.172
 Give it the address of your
-website, a file, a price
+website, a file, a price list,
 
-361
-00:18:34.034 --> 00:18:37.353
-list, or simply type in the
+00:18:24.172 --> 00:18:27.237
+or simply type in the
 answers to common questions.
 
-362
-00:18:38.183 --> 00:18:39.528
-Now open, Chat agents.
+00:18:27.916 --> 00:18:30.103
+Now open “Chat agents.” To make one,
 
-363
-00:18:39.528 --> 00:18:43.196
-To make one, click, New agent,
-and choose what it should do.
+00:18:30.103 --> 00:18:33.079
+click “New agent,” and
+choose what it should do.
 
-364
-00:18:44.023 --> 00:18:46.882
+00:18:33.757 --> 00:18:36.766
 We already have one. Let’s
 open the Booking assistant.
 
-365
-00:18:47.401 --> 00:18:50.420
+00:18:37.136 --> 00:18:39.926
 Here you describe, in plain
-English, how it talks, what
+English, how it talks,
 
-366
-00:18:50.420 --> 00:18:53.054
-it should reach, and the
-rules it has to follow.
+00:18:39.926 --> 00:18:42.939
+what it should reach, and
+the rules it has to follow.
 
-367
-00:18:53.577 --> 00:18:55.145
-On the right you can try it.
+00:18:43.309 --> 00:18:47.420
+On the right you can try it. Write a
+message, just like a customer would,
 
-368
-00:18:55.145 --> 00:18:57.833
-Write a message, just
-like a customer would, and
+00:18:47.420 --> 00:18:50.179
+and see how it answers,
+before anyone else does.
 
-369
-00:18:57.833 --> 00:19:00.297
-see how it answers, before anyone else does.
+00:18:50.550 --> 00:18:53.301
+Under “Channels,” you
+decide where it works.
 
-370
-00:19:00.824 --> 00:19:03.502
-Under, Channels, you decide where it works.
-
-371
-00:19:03.502 --> 00:19:06.989
+00:18:53.301 --> 00:18:56.865
 On your website, in texts,
 in email, or on social media.
 
-372
-00:19:07.509 --> 00:19:10.491
-And under, Limits, you
+00:18:57.235 --> 00:19:00.292
+And under “Limits,” you
 decide when it should stop,
 
-373
-00:19:10.491 --> 00:19:13.354
+00:19:00.292 --> 00:19:03.230
 and hand the conversation
 over to a real person.
 
-374
-00:19:13.874 --> 00:19:16.699
-There are also AI agents
-that talk on the phone.
+00:19:03.601 --> 00:19:07.836
+There are also AI agents that talk on
+the phone. They live under “Calls.”
 
-375
-00:19:16.699 --> 00:19:18.053
-They live under, Calls.
-
-376
-00:19:18.053 --> 00:19:21.938
-They can answer when you are closed,
+00:19:07.836 --> 00:19:11.666
+They can answer when you’re closed,
 and write down what was said.
 
-377
-00:19:22.720 --> 00:19:24.747
+00:19:12.320 --> 00:19:14.496
 Chapter fourteen. Getting paid.
 
-378
-00:19:25.267 --> 00:19:29.625
+00:19:14.867 --> 00:19:19.287
 Payments run through your own account,
 for example with Stripe or PayPal.
 
-379
-00:19:29.625 --> 00:19:31.475
+00:19:19.287 --> 00:19:21.225
 The money goes directly to you.
 
-380
-00:19:32.438 --> 00:19:33.988
-First, add what you sell.
+00:19:21.994 --> 00:19:26.111
+First, add what you sell. Open
+“Products,” and click “Add product.”
 
-381
-00:19:33.988 --> 00:19:36.406
-Open, Products, and click, Add product.
+00:19:26.482 --> 00:19:29.298
+Enter a name, and a
+price. Then click “Add.”
 
-382
-00:19:36.926 --> 00:19:39.593
-Enter a name, and a price. Then click, Add.
+00:19:31.957 --> 00:19:34.774
+Now, let’s write an invoice.
+Click “New invoice.”
 
-383
-00:19:42.729 --> 00:19:45.396
-Now, let’s write an
-invoice. Click, New invoice.
-
-384
-00:19:45.916 --> 00:19:47.111
+00:19:35.144 --> 00:19:36.488
 Choose the customer.
 
-385
-00:19:49.470 --> 00:19:51.417
+00:19:38.554 --> 00:19:40.533
 Then pick a product from the list.
 
-386
-00:19:51.417 --> 00:19:55.081
+00:19:40.533 --> 00:19:44.315
 The name and the price are filled
 in for you, and so is the tax.
 
-387
-00:19:57.763 --> 00:20:00.554
-You can let people pay
-in parts, or add a tip.
+00:19:44.686 --> 00:19:49.507
+You can let people pay in parts, or add
+a tip. The total is always up to date.
 
-388
-00:20:00.554 --> 00:20:02.435
-The total is always up to date.
+00:19:49.878 --> 00:19:53.349
+Click “Save and send,” and
+your customer gets a link where
 
-389
-00:20:02.955 --> 00:20:07.713
-Click, Save and send, and your customer
-gets a link where they can pay by card.
+00:19:53.349 --> 00:19:56.641
+they can pay by card. I’ll
+save it as a draft for now.
 
-390
-00:20:07.713 --> 00:20:09.760
-I will save it as a draft for now.
+00:19:57.012 --> 00:20:01.599
+Back in the list, colors tell you what
+is going on. Paid, sent, or overdue.
 
-391
-00:20:10.280 --> 00:20:13.338
-Back in the list, colors
-tell you what is going on.
+00:20:01.970 --> 00:20:04.604
+Want to send a quote
+first? Use “Estimates.”
 
-392
-00:20:13.338 --> 00:20:14.717
-Paid, sent, or overdue.
-
-393
-00:20:15.237 --> 00:20:18.330
-Would you like to send a
-price first? Use, Estimates.
-
-394
-00:20:18.330 --> 00:20:21.424
+00:20:04.604 --> 00:20:07.837
 When the customer says yes,
 it can become an invoice.
 
-395
-00:20:21.944 --> 00:20:24.671
-Under, Documents, you
+00:20:08.207 --> 00:20:11.010
+Under “Documents,” you
 can write contracts and
 
-396
-00:20:24.671 --> 00:20:27.277
-consent forms, and have them signed online.
+00:20:11.010 --> 00:20:13.691
+consent forms, and have
+them signed online.
 
-397
-00:20:27.798 --> 00:20:31.518
+00:20:14.061 --> 00:20:17.822
 A payment link is perfect for
 a deposit, or a single product.
 
-398
-00:20:31.518 --> 00:20:35.542
+00:20:17.822 --> 00:20:21.955
 Copy the link, or show the code,
 and people can pay from anywhere.
 
-399
-00:20:36.062 --> 00:20:39.862
+00:20:22.325 --> 00:20:26.201
 And if the customer is standing in
-front of you, open, Take a payment.
+front of you, open “Take a payment.”
 
-400
-00:20:39.862 --> 00:20:43.337
+00:20:26.201 --> 00:20:29.749
 Type in the amount, and they can
 scan the code with their phone.
 
-401
-00:20:44.120 --> 00:20:45.891
+00:20:30.419 --> 00:20:32.340
 Chapter fifteen. Marketing.
 
-402
-00:20:46.411 --> 00:20:49.156
+00:20:32.710 --> 00:20:35.501
 The social planner is a
 calendar for your posts.
 
-403
-00:20:49.156 --> 00:20:51.958
+00:20:35.501 --> 00:20:38.407
 You write once, and publish
 to all your channels.
 
-404
-00:20:52.477 --> 00:20:53.565
-Click, New post.
+00:20:38.777 --> 00:20:40.015
+Click “New post.”
 
-405
-00:20:55.019 --> 00:20:57.242
-Write your text, or let AI help you.
+00:20:40.885 --> 00:20:45.110
+Write your text, or let AI help
+you. Then add a picture or a video.
 
-406
-00:20:57.242 --> 00:20:59.094
-Then add a picture or a video.
-
-407
-00:20:59.614 --> 00:21:01.916
+00:20:45.480 --> 00:20:47.821
 Choose a date and a time, and save it.
 
-408
-00:21:01.916 --> 00:21:04.883
+00:20:47.821 --> 00:20:50.900
 Until then, it stays in
 your calendar as a draft.
 
-409
-00:21:05.405 --> 00:21:07.788
-To publish for real, first connect your
+00:20:51.268 --> 00:20:54.308
+To publish for real, first
+connect your accounts,
 
-410
-00:21:07.788 --> 00:21:11.272
-accounts, like Facebook,
-Instagram, LinkedIn, or YouTube.
+00:20:54.308 --> 00:20:57.285
+like Facebook, Instagram,
+LinkedIn, or YouTube.
 
-411
-00:21:11.791 --> 00:21:15.068
-Next to it, the ad manager
-shows your Google and Facebook
+00:20:57.656 --> 00:21:01.275
+Next to it, the ad manager shows
+your Google and Facebook ads,
 
-412
-00:21:15.068 --> 00:21:17.828
-ads, with what you spend,
+00:21:01.275 --> 00:21:03.843
+with what you spend,
 and what you get back.
 
-413
-00:21:18.349 --> 00:21:21.920
-Under, Search and AI
-visibility, you can see how well
+00:21:04.214 --> 00:21:07.522
+Under “Search and AI
+visibility,” you can see how
 
-414
-00:21:21.920 --> 00:21:25.154
-people find you on Google,
-and in AI assistants.
+00:21:07.522 --> 00:21:11.169
+well people find you on
+Google, and in AI assistants.
 
-415
-00:21:25.674 --> 00:21:28.658
-Your regular customers
-deserve something, too.
+00:21:11.539 --> 00:21:16.378
+Your regular customers deserve something,
+too. Open “Loyalty and referral.”
 
-416
-00:21:28.658 --> 00:21:30.409
-Open, Loyalty and referral.
-
-417
-00:21:30.409 --> 00:21:33.653
+00:21:16.378 --> 00:21:19.668
 People collect points, and
 trade them for rewards.
 
-418
-00:21:34.172 --> 00:21:37.396
+00:21:20.037 --> 00:21:23.308
 And for everything in the
 real world, make a QR code.
 
-419
-00:21:37.396 --> 00:21:40.316
+00:21:23.308 --> 00:21:26.331
 Put it on a poster, a
 flyer, or your front door.
 
-420
-00:21:41.120 --> 00:21:43.872
-Chapter sixteen. Reviews, and customer care.
+00:21:26.986 --> 00:21:29.888
+Chapter sixteen. Reviews,
+and customer care.
 
-421
-00:21:44.395 --> 00:21:46.628
+00:21:30.259 --> 00:21:32.502
 Good reviews bring in new customers.
 
-422
-00:21:46.628 --> 00:21:49.728
-Under, Reputation, all
+00:21:32.502 --> 00:21:35.742
+Under “Reputation,” all
 your reviews come together.
 
-423
-00:21:50.258 --> 00:21:52.208
-Connect Google and Facebook once.
+00:21:36.112 --> 00:21:38.815
+Connect Google and
+Facebook once. After that,
 
-424
-00:21:52.208 --> 00:21:55.634
-After that, you can read every
-review here, and answer it.
+00:21:38.815 --> 00:21:41.638
+you can read every review
+here, and answer it.
 
-425
-00:21:56.155 --> 00:21:59.694
-Just click, Request reviews,
+00:21:42.009 --> 00:21:45.597
+Just click “Request reviews”
 to ask your customers for one.
 
-426
-00:21:59.694 --> 00:22:02.512
+00:21:45.597 --> 00:21:48.516
 Or let an automation ask
 them after each visit.
 
-427
-00:22:03.033 --> 00:22:06.297
+00:21:48.887 --> 00:21:52.301
 With a widget, you can show your
 best reviews on your website.
 
-428
-00:22:06.817 --> 00:22:07.957
-Now, customer care.
+00:21:52.671 --> 00:21:56.661
+Now, customer care. When somebody
+has a problem, create a ticket.
 
-429
-00:22:07.957 --> 00:22:10.657
-When somebody has a
-problem, create a ticket.
-
-430
-00:22:11.477 --> 00:22:15.274
-Write what it is about, set the priority,
+00:21:57.062 --> 00:22:00.903
+Write what it’s about, set the priority,
 and choose who takes care of it.
 
-431
-00:22:16.052 --> 00:22:18.484
+00:22:01.549 --> 00:22:04.131
 Tell us what happened,
-and click, Add ticket.
+and click “Add ticket.”
 
-432
-00:22:21.480 --> 00:22:22.942
+00:22:06.706 --> 00:22:08.193
 The clock is ticking now.
 
-433
-00:22:22.942 --> 00:22:26.920
+00:22:08.193 --> 00:22:12.296
 You can see how much time is left
 to answer, so nobody is forgotten.
 
-434
-00:22:27.441 --> 00:22:31.686
+00:22:12.666 --> 00:22:17.062
 You can also write help articles, so that
 customers find the answer on their own.
 
-435
-00:22:32.208 --> 00:22:36.330
-If your team works outside the
-office, take a look at, Field service.
+00:22:17.432 --> 00:22:21.633
+If your team works outside the office,
+take a look at “Field service.”
 
-436
-00:22:36.330 --> 00:22:38.779
+00:22:21.633 --> 00:22:24.153
 It plans jobs, routes, and working hours.
 
-437
-00:22:39.600 --> 00:22:41.563
+00:22:24.819 --> 00:22:26.932
 Chapter seventeen. Memberships.
 
-438
-00:22:42.084 --> 00:22:45.049
+00:22:27.301 --> 00:22:30.417
 Do you teach something? Here
 you can sell online courses.
 
-439
-00:22:45.569 --> 00:22:46.589
-Click, Add course.
+00:22:30.787 --> 00:22:34.692
+Click “Add course.” Give it a name,
+and decide if it’s free or paid.
 
-440
-00:22:46.589 --> 00:22:49.366
-Give it a name, and decide
-if it is free or paid.
-
-441
-00:22:50.943 --> 00:22:54.434
-Click, Add. Now you can fill
+00:22:35.688 --> 00:22:39.257
+Click “Add.” Now you can fill
 it with chapters and lessons.
 
-442
-00:22:54.434 --> 00:22:57.023
-A lesson can be a video, a text, or a quiz.
+00:22:39.257 --> 00:22:41.918
+A lesson can be a video,
+a text, or a quiz.
 
-443
-00:22:57.544 --> 00:23:01.213
+00:22:42.288 --> 00:22:46.108
 A community is a private place where
 your members can talk to each other.
 
-444
-00:23:01.734 --> 00:23:05.330
+00:22:46.478 --> 00:22:50.114
 And the client portal is a
 website just for your customers.
 
-445
-00:23:05.330 --> 00:23:09.841
+00:22:50.114 --> 00:22:54.735
 They log in, and see their appointments,
 invoices, documents, and courses.
 
-446
-00:23:10.361 --> 00:23:12.061
+00:22:55.105 --> 00:22:58.711
 You decide what they can open.
-
-447
-00:23:12.061 --> 00:23:13.817
 Simply switch things on or off.
 
-448
-00:23:14.600 --> 00:23:16.349
+00:22:59.353 --> 00:23:01.252
 Chapter eighteen. Reports.
 
-449
-00:23:16.872 --> 00:23:19.848
+00:23:01.622 --> 00:23:04.654
 The first report answers
 the most important question.
 
-450
-00:23:19.848 --> 00:23:21.757
+00:23:04.654 --> 00:23:06.657
 Where do your customers come from?
 
-451
-00:23:22.279 --> 00:23:23.846
-Choose the time at the top.
+00:23:07.028 --> 00:23:11.124
+Choose the time at the top. Seven
+days, thirty days, or a whole year.
 
-452
-00:23:23.846 --> 00:23:26.226
-Seven days, thirty days, or a whole year.
-
-453
-00:23:26.746 --> 00:23:30.074
+00:23:11.496 --> 00:23:14.875
 The table below shows, for each
 source, how many people came,
 
-454
-00:23:30.074 --> 00:23:32.911
+00:23:14.875 --> 00:23:17.811
 how many booked, and how
 much money they brought in.
 
-455
-00:23:33.432 --> 00:23:36.973
+00:23:18.182 --> 00:23:21.873
 There are reports about calls,
 bookings, and the work of your team.
 
-456
-00:23:39.435 --> 00:23:42.256
+00:23:24.138 --> 00:23:27.008
 If you need something special,
 build your own report.
 
-457
-00:23:42.256 --> 00:23:44.918
+00:23:27.008 --> 00:23:29.770
 Choose the numbers and the
 charts you want to see.
 
-458
-00:23:45.438 --> 00:23:48.133
+00:23:30.140 --> 00:23:32.880
 You can download each
 report, or have it sent
 
-459
-00:23:48.133 --> 00:23:50.707
-to you by email, every week or every month.
+00:23:32.880 --> 00:23:35.559
+to you by email, every
+week or every month.
 
-460
-00:23:51.520 --> 00:23:53.878
-Chapter nineteen. Backups, and safety.
+00:23:36.219 --> 00:23:40.465
+Chapter nineteen. Backups, and
+safety. Please, don’t skip this one.
 
-461
-00:23:53.878 --> 00:23:55.616
-Please, don’t skip this one.
+00:23:40.836 --> 00:23:43.023
+Open “Settings,” and then “Backups.”
 
-462
-00:23:56.138 --> 00:23:58.213
-Open, Settings, and then, Backups.
-
-463
-00:23:58.213 --> 00:24:02.303
+00:23:43.023 --> 00:23:47.152
 The system makes a copy of your
 account every night, all by itself.
 
-464
-00:24:02.823 --> 00:24:04.618
-You can make one right now, too.
+00:23:47.522 --> 00:23:52.216
+You can make one right now, too. And with
+“Restore,” you go back to an earlier day.
 
-465
-00:24:04.618 --> 00:24:07.367
-And with, Restore, you go
-back to an earlier day.
-
-466
-00:24:07.888 --> 00:24:12.085
-Under, Where it is kept, you can
+00:23:52.587 --> 00:23:56.831
+Under “Where it is kept,” you can
 add a place outside of this server.
 
-467
-00:24:12.085 --> 00:24:14.554
+00:23:56.831 --> 00:23:59.318
 Like Google Drive, Amazon, or Backblaze.
 
-468
-00:24:14.554 --> 00:24:17.701
+00:23:59.318 --> 00:24:02.551
 If the server ever breaks,
 your data is still safe.
 
-469
-00:24:18.221 --> 00:24:19.750
+00:24:02.920 --> 00:24:04.458
 Next, protect your login.
 
-470
-00:24:19.750 --> 00:24:23.298
+00:24:04.458 --> 00:24:08.148
 Click your picture at the top
-right, and open, My profile.
+right, and open “My profile.”
 
-471
-00:24:23.818 --> 00:24:27.441
-Go to, Login and security,
+00:24:08.518 --> 00:24:12.218
+Go to “Login and security,”
 and turn on two-step login.
 
-472
-00:24:27.441 --> 00:24:31.669
-Then a stranger cannot get in,
+00:24:12.218 --> 00:24:16.455
+Then a stranger can’t get in,
 even if they know your password.
 
-473
-00:24:32.188 --> 00:24:34.922
-The page, Compliance,
+00:24:16.825 --> 00:24:19.555
+The page “Compliance”
 helps you follow the rules.
 
-474
-00:24:34.922 --> 00:24:37.712
-It keeps the proof that
-people agreed to hear from
+00:24:19.555 --> 00:24:22.652
+It keeps the proof that people
+agreed to hear from you,
 
-475
-00:24:37.712 --> 00:24:40.167
-you, and there is a section for health data.
+00:24:22.652 --> 00:24:24.847
+and there’s a section for health data.
 
-476
-00:24:40.687 --> 00:24:43.375
+00:24:25.218 --> 00:24:28.056
 And the audit log shows
 who changed what, and when.
 
-477
-00:24:43.895 --> 00:24:44.808
-One more thing.
+00:24:28.427 --> 00:24:32.185
+One more thing. If you need an
+extra field, such as a birthday
 
-478
-00:24:44.808 --> 00:24:47.608
-If you need an extra
-field, such as a birthday
-
-479
-00:24:47.608 --> 00:24:50.956
+00:24:32.185 --> 00:24:35.639
 or an insurance number, create
-it under, Custom fields.
+it under “Custom fields.”
 
-480
-00:24:51.760 --> 00:24:54.335
+00:24:36.286 --> 00:24:38.901
 Chapter twenty. This one is for agencies.
 
-481
-00:24:54.335 --> 00:24:57.413
+00:24:38.901 --> 00:24:42.089
 If you run only one
 business, you can skip ahead.
 
-482
-00:24:57.933 --> 00:25:02.200
+00:24:42.460 --> 00:24:46.877
 Click the name at the top left to switch
 between your agency and your clients.
 
-483
-00:25:02.720 --> 00:25:04.387
-Sub-accounts are your clients.
+00:24:47.247 --> 00:24:49.596
+Sub-accounts are your clients. To add one,
 
-484
-00:25:04.387 --> 00:25:08.331
-To add one, click, Add sub-account,
-and enter the name of the business.
+00:24:49.596 --> 00:24:53.008
+click “Add sub-account,” and
+enter the name of the business.
 
-485
-00:25:09.059 --> 00:25:12.387
-Click, Create, and they have
+00:24:53.378 --> 00:24:56.784
+Click “Create,” and they have
 their own private workspace.
 
-486
-00:25:12.387 --> 00:25:14.606
+00:24:56.784 --> 00:24:59.075
 No client can see the data of another.
 
-487
-00:25:15.126 --> 00:25:18.212
+00:24:59.445 --> 00:25:03.285
 With a snapshot, you copy
-everything you built for
+everything you built for one client,
 
-488
-00:25:18.212 --> 00:25:20.496
-one client, and load it for the next.
+00:25:03.285 --> 00:25:07.126
+and load it for the next. Pages,
+forms, automations, and all.
 
-489
-00:25:20.496 --> 00:25:22.657
-Pages, forms, automations, and all.
-
-490
-00:25:23.176 --> 00:25:25.887
-Under, White label, you
+00:25:07.496 --> 00:25:10.514
+Under “White label,” you can
 make the system your own.
 
-491
-00:25:25.887 --> 00:25:27.933
+00:25:10.514 --> 00:25:12.638
 Your name, your color, and your logo.
 
-492
-00:25:28.455 --> 00:25:30.512
+00:25:13.009 --> 00:25:17.170
 Look at the preview while you change it.
-
-493
-00:25:30.512 --> 00:25:32.466
 Your clients will only see your brand.
 
-494
-00:25:32.986 --> 00:25:36.079
+00:25:17.540 --> 00:25:20.783
 You can even connect your own
-web address, under, Domains.
+web address, under “Domains.”
 
-495
-00:25:36.859 --> 00:25:39.840
-And in, Plans for clients,
+00:25:21.270 --> 00:25:24.323
+And in “Plans for clients,”
 you set your own prices.
 
-496
-00:25:39.840 --> 00:25:44.283
+00:25:24.323 --> 00:25:28.844
 Clients sign up, pay you every month,
 and their account is ready right away.
 
-497
-00:25:45.080 --> 00:25:47.697
+00:25:29.486 --> 00:25:32.352
 Chapter twenty-one. Using
-Nexus on your phone.
+the CRM on your phone.
 
-498
-00:25:47.697 --> 00:25:50.371
-Everything you have just
+00:25:32.352 --> 00:25:35.097
+Everything you’ve just
 seen works there, too.
 
-499
-00:25:50.891 --> 00:25:54.943
-Open the same web address in the
-browser of your phone, and log in.
+00:25:35.468 --> 00:25:38.839
+Open the same web address in
+the browser of your phone,
 
-500
-00:25:54.943 --> 00:25:57.483
-At the bottom are the pages you need most.
+00:25:38.839 --> 00:25:42.210
+and log in. At the bottom
+are the pages you need most.
 
-501
-00:25:58.004 --> 00:26:01.652
+00:25:42.581 --> 00:25:46.379
 Tables turn into cards, so you
 never have to scroll sideways.
 
-502
-00:26:02.445 --> 00:26:03.577
-Here is the inbox.
+00:25:47.024 --> 00:25:51.867
+Here’s the inbox. Tap a conversation,
+and answer, like in any other chat app.
 
-503
-00:26:03.577 --> 00:26:07.288
-Tap a conversation, and answer,
-like in any other chat app.
-
-504
-00:26:07.807 --> 00:26:12.095
+00:25:52.238 --> 00:25:56.676
 On the pipeline, hold a card with your
 finger, and drag it to the next column.
 
-505
-00:26:12.615 --> 00:26:15.252
-Even the page builder
-works with your fingers.
+00:25:57.047 --> 00:26:00.866
+Even the page builder works with
+your fingers. Let’s open a page.
 
-506
-00:26:15.252 --> 00:26:16.284
-Let’s open a page.
+00:26:01.237 --> 00:26:05.066
+Tap a part to select it. The
+buttons at the bottom belong to it.
 
-507
-00:26:16.805 --> 00:26:18.234
-Tap a part to select it.
-
-508
-00:26:18.234 --> 00:26:20.555
-The buttons at the bottom belong to it.
-
-509
-00:26:20.555 --> 00:26:23.056
+00:26:05.066 --> 00:26:07.638
 Move it up or down, copy it, or delete it.
 
-510
-00:26:23.575 --> 00:26:26.556
-Tap, Edit, and the settings
+00:26:08.008 --> 00:26:11.068
+Tap “Edit,” and the settings
 slide up from the bottom.
 
-511
-00:26:26.556 --> 00:26:28.524
+00:26:11.068 --> 00:26:13.107
 You still see your page above them.
 
-512
-00:26:29.045 --> 00:26:31.690
-Close it, and tap, Add,
+00:26:13.478 --> 00:26:16.273
+Close it, and tap “Add”
 to put in something new.
 
-513
-00:26:32.814 --> 00:26:35.618
+00:26:17.236 --> 00:26:20.053
 The form builder works
 in exactly the same way.
 
-514
-00:26:35.618 --> 00:26:39.257
+00:26:20.053 --> 00:26:23.530
 So you can fix a page, or a
-form, while you are on the train.
+form, while you’re on the go.
 
-515
-00:26:40.040 --> 00:26:40.817
-And that’s it!
+00:26:24.219 --> 00:26:27.624
+And that’s it! You now know your
+way around the whole system.
 
-516
-00:26:40.817 --> 00:26:43.370
-You now know your way
-around the whole system.
-
-517
-00:26:43.370 --> 00:26:46.867
+00:26:27.624 --> 00:26:31.196
 That was a lot, so don’t try to
 do everything on the first day.
 
-518
-00:26:47.387 --> 00:26:48.735
-Here is what I would do.
+00:26:31.565 --> 00:26:34.925
+Here’s what I would do. Today,
+fill in your business profile,
 
-519
-00:26:48.735 --> 00:26:51.880
-Today, fill in your business
-profile, connect your email
+00:26:34.925 --> 00:26:38.670
+connect your email and your phone
+number, and import your contacts.
 
-520
-00:26:51.880 --> 00:26:54.576
-and your phone number,
-and import your contacts.
-
-521
-00:26:55.097 --> 00:26:57.585
+00:26:39.040 --> 00:26:42.024
 This week, set up your
-calendar, put one form
+calendar, put one form online,
 
-522
-00:26:57.585 --> 00:27:00.238
-online, and switch on the
-missed call text-back.
+00:26:42.024 --> 00:26:44.332
+and switch on the missed call text-back.
 
-523
-00:27:00.758 --> 00:27:03.425
+00:26:44.701 --> 00:26:47.518
 After that, add the rest,
 one piece at a time.
 
-524
-00:27:03.944 --> 00:27:07.927
+00:26:47.888 --> 00:26:51.949
 If you ever get stuck, open the
-learning path, and click, Show me.
+guided tour, and click “Show me.”
 
-525
-00:27:07.927 --> 00:27:10.643
+00:26:51.949 --> 00:26:54.822
 Or press the star at
 the top, and ask the AI.
 
-526
-00:27:11.162 --> 00:27:13.154
-Thank you so much for watching.
-
-527
-00:27:13.154 --> 00:27:16.623
-Have fun with Nexus CRM, and
-I will see you next time!
+00:26:55.192 --> 00:27:00.142
+Thank you so much for watching. Enjoy
+your new CRM, and I’ll see you next time!

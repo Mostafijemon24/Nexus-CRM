@@ -17532,7 +17532,7 @@ I18N.ur={
 "Time and money":"وقت اور رقم",
 "Time changed":"وقت تبدیل ہو گیا",
 "Time for each, milliseconds":"ہر ایک کا وقت، ملی سیکنڈ",
-"Time for the next check-up":"اگلے چیک اپ کا وقت",
+"Time for the next checkup":"اگلے چیک اپ کا وقت",
 "Time is blocked":"وقت بلاک ہو گیا",
 "Time left":"باقی وقت",
 "Time of day":"دن کا وقت",

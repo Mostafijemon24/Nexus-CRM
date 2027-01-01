@@ -17532,7 +17532,7 @@ I18N.pt={
 "Time and money":"Horas e dinheiro",
 "Time changed":"Horário alterado",
 "Time for each, milliseconds":"Tempo de cada uma, milissegundos",
-"Time for the next check-up":"Hora do próximo retorno",
+"Time for the next checkup":"Hora do próximo retorno",
 "Time is blocked":"Horário bloqueado",
 "Time left":"Tempo restante",
 "Time of day":"Hora do dia",

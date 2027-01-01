@@ -17532,7 +17532,7 @@ I18N.de={
 "Time and money":"Zeit und Geld",
 "Time changed":"Zeit geändert",
 "Time for each, milliseconds":"Zeit pro Wort, Millisekunden",
-"Time for the next check-up":"Zeit für die nächste Kontrolle",
+"Time for the next checkup":"Zeit für die nächste Kontrolle",
 "Time is blocked":"Zeit ist gesperrt",
 "Time left":"Verbleibende Zeit",
 "Time of day":"Uhrzeit",

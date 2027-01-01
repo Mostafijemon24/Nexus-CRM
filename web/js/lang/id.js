@@ -17532,7 +17532,7 @@ I18N.id={
 "Time and money":"Waktu dan uang",
 "Time changed":"Jam diubah",
 "Time for each, milliseconds":"Waktu untuk masing-masing, milidetik",
-"Time for the next check-up":"Waktunya pemeriksaan berikutnya",
+"Time for the next checkup":"Waktunya pemeriksaan berikutnya",
 "Time is blocked":"Waktu diblokir",
 "Time left":"Sisa waktu",
 "Time of day":"Jam",

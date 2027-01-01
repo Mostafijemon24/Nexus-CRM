@@ -2,6 +2,14 @@
 
 The newest version stands at the top. The screen Updates of the platform shows this file.
 
+## 1.3.3 (2027-01-01)
+Videos
+- The full video guide is filmed again in the new design: 22 chapters in natural American English, with a title for every chapter, a camera that follows the work and a chapter on the phone. The subtitles write the names of buttons in quotation marks.
+
+Language
+- The front desk shows its times with AM and PM in English, as the other screens do.
+- Templates and recipes say "checkup" and "medications", as is usual in the United States.
+
 ## 1.3.2 (2027-01-01)
 Videos
 - The short tour is filmed again in the new design: 12 chapters in American English, with chapter names on the picture and a camera that follows the work.

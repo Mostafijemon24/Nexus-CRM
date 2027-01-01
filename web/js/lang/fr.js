@@ -17532,7 +17532,7 @@ I18N.fr={
 "Time and money":"Temps et argent",
 "Time changed":"Heure modifiée",
 "Time for each, milliseconds":"Durée de chacun, millisecondes",
-"Time for the next check-up":"C'est l'heure du prochain contrôle",
+"Time for the next checkup":"C'est l'heure du prochain contrôle",
 "Time is blocked":"Ce créneau est bloqué",
 "Time left":"Temps restant",
 "Time of day":"Heure",

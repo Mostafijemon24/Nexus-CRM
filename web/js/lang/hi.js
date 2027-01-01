@@ -17532,7 +17532,7 @@ I18N.hi={
 "Time and money":"समय और पैसा",
 "Time changed":"समय बदल गया",
 "Time for each, milliseconds":"हर एक का समय, मिलीसेकंड",
-"Time for the next check-up":"अगली जाँच का समय",
+"Time for the next checkup":"अगली जाँच का समय",
 "Time is blocked":"समय ब्लॉक किया गया",
 "Time left":"बाकी समय",
 "Time of day":"दिन का समय",

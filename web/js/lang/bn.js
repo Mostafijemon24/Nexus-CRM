@@ -17532,7 +17532,7 @@ I18N.bn={
 "Time and money":"সময় ও টাকা",
 "Time changed":"সময় বদলানো হয়েছে",
 "Time for each, milliseconds":"প্রতিটির সময়, মিলিসেকেন্ড",
-"Time for the next check-up":"পরের চেক-আপের সময়",
+"Time for the next checkup":"পরের চেক-আপের সময়",
 "Time is blocked":"সময় ব্লক করা হয়েছে",
 "Time left":"বাকি সময়",
 "Time of day":"দিনের কোন সময়",
