@@ -1,6 +1,6 @@
 // Screens that open at once: the program in one piece, what is kept and what is not, and the first minutes with the guide.
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { after, test } from 'node:test';
 import { brotliDecompressSync } from 'node:zlib';
 const S = await import('./setup.ts');
@@ -39,7 +39,7 @@ test('the welcome is remembered for each level and keeps the rest of the look', 
   await ag.put('/api/me/profile', { part: 'look', pins: ['a-team'] }); await ag.put('/api/me/profile', { part: 'look', hello: ['agency', 'nonsense', 'sub'] }); const l = (await ag.get('/api/boot')).json.me.look; eq([l.hello, l.pins], [['sub', 'agency'], ['a-team']]);
 });
 test('guide: film, subtitles and chapters are there, and every step of the tours leads to a screen', () => {
-  for (const f of ['guide.mp4', 'guide.jpg', 'guide.en.vtt', 'tour.mp4']) assert.ok(existsSync('web/media/' + f), f); assert.match(read('media/guide.en.vtt'), /^WEBVTT\n\n/); assert.ok(!/\d,\d{3} -->/.test(read('media/guide.en.vtt')));
+  for (const f of ['guide.mp4', 'guide.jpg', 'guide.en.vtt', 'tour.mp4']) assert.ok(existsSync('web/media/' + f), f); eq(readdirSync('web/media').filter(f => /\.(mp4|vtt)$/.test(f)).sort(), ['guide.en.vtt', 'guide.mp4', 'tour.mp4'], 'the films speak American English only'); assert.match(read('media/guide.en.vtt'), /^WEBVTT\n\n/); assert.ok(!/\d,\d{3} -->/.test(read('media/guide.en.vtt')));
   const w = read('js/welcome.js'), app = read('js/app.js'), at = [...w.slice(w.indexOf('GDCH='), w.indexOf('GDW=')).matchAll(/\[(\d+),'/g)].map(m => +m[1]!); eq(at.length, 22); eq(at, [...at].sort((a, b) => a - b));
   for (const m of w.slice(0, w.indexOf('const GDCH')).matchAll(/\['((?:a|p)-[a-z]+)',(?:GDANY|'[#.])/g)) assert.ok(app.includes(`'${m[1]}'`), m[1]);
 });

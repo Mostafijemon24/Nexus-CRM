@@ -2,6 +2,10 @@
 
 The newest version stands at the top. The screen Updates of the platform shows this file.
 
+## 1.3.1 (2027-01-01)
+Videos
+- Every video and every voice of the guide is in American English. The short tour has the same voice as the full guide, and its text follows the voice word for word.
+
 ## 1.3 (2027-01-01)
 Speed
 - Screens of the menu open at the moment of the click. What was seen before stands there at once and is refreshed behind it. In accounts with health data nothing is asked for ahead of time.
