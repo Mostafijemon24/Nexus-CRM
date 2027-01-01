@@ -30,10 +30,10 @@
 .mbobar .mo-slide .i{animation:mo-pop .42s var(--mo-spring)}.mbobar .mo-slide::after{content:none}
 @keyframes mo-slide{from{transform:translate(var(--fx),var(--fy)) scale(var(--fw),var(--fh))}to{transform:none}}
 
-/* Going to another screen: the grey shapes hand over to what was loaded. */
-.mo-in>*{animation:mo-up .34s var(--mo-out) backwards}.view.flush.mo-in>*{animation-name:mo-in}.mo-in>.sk{animation:none}
+/* Going to another screen: it stands there at once and only gets its full strength. */
+.mo-in>:not(.phead){animation:mo-come .12s ease-out}@keyframes mo-come{from{opacity:.45}}
 @keyframes mo-up{from{opacity:0;transform:translateY(8px)}}
-.mo-ghost{position:fixed;z-index:1;pointer-events:none;overflow:hidden;animation:mo-gone .26s ease-out forwards}@keyframes mo-gone{to{opacity:0}}
+@keyframes mo-gone{to{opacity:0}}
 img.mo-img{filter:blur(14px);opacity:.35}img.mo-clear{transition:filter .45s var(--mo-out),opacity .3s}
 
 /* Fields */
@@ -48,7 +48,8 @@ img.mo-img{filter:blur(14px);opacity:.35}img.mo-clear{transition:filter .45s var
 .in[type=search]{background-image:var(--mo-glass);background-repeat:no-repeat;background-size:17px;background-position:10px 50%;padding-inline-start:34px;transition:padding .3s var(--mo-out),background-position .3s var(--mo-out)}[dir=rtl] .in[type=search]{background-position:calc(100% - 10px) 50%}
 .in[type=search]:focus{background-position:-24px 50%;padding-inline-start:12px}[dir=rtl] .in[type=search]:focus{background-position:calc(100% + 24px) 50%}
 .mo-cnt{position:absolute;inset-inline-end:0;top:1px;font-size:13px;line-height:20px;color:var(--muted);font-variant-numeric:tabular-nums;pointer-events:none;background:inherit}.mo-cnt.near{color:var(--warn)}.mo-cnt.full{color:var(--bad)}.mo-tick{display:inline-block;animation:mo-tick .22s var(--mo-out)}@keyframes mo-tick{from{transform:translateY(-.5em);opacity:0}}
-@media(min-width:861px){.searchbtn{transition:width .4s var(--mo-out),border-color .2s}.searchbtn:hover,.searchbtn:focus-visible{width:min(420px,100%);border-color:var(--line-strong)}}
+@media(min-width:861px){.searchbtn{transition:border-color .2s,box-shadow .2s}.searchbtn:hover,.searchbtn:focus-visible{border-color:var(--pri);box-shadow:0 0 0 3px var(--pri-soft)}}
+.th-new>.i{animation:mo-pop .3s var(--mo-spring)}
 .sw input{transition:background .25s}.sw input::after{transition:transform .45s var(--mo-spring),width .2s var(--mo-out)}.sw input:active::after{width:20px}.sw input:checked:active::after{transform:translateX(12px)}
 /* Boxes to tick and round ones keep their size and place. Only the mark is ours, so that it can be drawn. */
 @media not (forced-colors:active){:where(input[type=checkbox]:not(.sw input,.fview *),input[type=radio]:not(.fview *)){-webkit-appearance:none;appearance:none;display:inline-grid;place-content:center;flex:none;border:1.5px solid var(--line-strong);border-radius:4px;background:var(--surface);cursor:pointer;vertical-align:-3px;transition:background .2s,border-color .2s,scale .3s var(--mo-back)}:where(input[type=radio]:not(.fview *)){border-radius:50%}
@@ -91,5 +92,5 @@ img.mo-img{filter:blur(14px);opacity:.35}img.mo-clear{transition:filter .45s var
 .plist:not(:empty){transform-origin:top;animation:mo-drop .2s var(--mo-out)}
 
 /* Charts are drawn once, when the screen opens. */
-.mo-in svg.chart .ln{animation:mo-line .9s var(--mo-io) backwards}@keyframes mo-line{from{stroke-dasharray:1;stroke-dashoffset:1}to{stroke-dasharray:1;stroke-dashoffset:0}}.mo-in svg.chart .ar{animation:mo-in .5s .5s backwards}.mo-in svg.chart circle{transform-box:fill-box;transform-origin:center;animation:mo-dot .4s .8s var(--mo-back) backwards}@keyframes mo-dot{from{transform:scale(0)}}.mo-in .bar>i{transform-origin:left;animation:mo-grow .7s var(--mo-out) backwards}[dir=rtl] .mo-in .bar>i{transform-origin:right}@keyframes mo-grow{from{transform:scaleX(0)}}
+.mo-in svg.chart .ln{animation:mo-line .5s var(--mo-io) backwards}@keyframes mo-line{from{stroke-dasharray:1;stroke-dashoffset:1}to{stroke-dasharray:1;stroke-dashoffset:0}}.mo-in svg.chart .ar{animation:mo-in .3s .3s backwards}.mo-in svg.chart circle{transform-box:fill-box;transform-origin:center;animation:mo-dot .3s .35s var(--mo-back) backwards}@keyframes mo-dot{from{transform:scale(0)}}.mo-in .bar>i{transform-origin:left;animation:mo-grow .4s var(--mo-out) backwards}[dir=rtl] .mo-in .bar>i{transform-origin:right}@keyframes mo-grow{from{transform:scaleX(0)}}
 @media(prefers-reduced-motion:reduce){*::before,*::after,::details-content{transition:none!important;animation:none!important}:is(.dcard,.deal,.gpk,.mbotiles button,.plans>.card,.m2kind,.mbkinds label):hover{translate:none}}

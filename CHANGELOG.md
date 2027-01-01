@@ -2,6 +2,19 @@
 
 The newest version stands at the top. The screen Updates of the platform shows this file.
 
+## 1.3 (2027-01-01)
+Speed
+- Screens of the menu open at the moment of the click. What was seen before stands there at once and is refreshed behind it. In accounts with health data nothing is asked for ahead of time.
+- The program comes as one packed file, which the browser keeps until the next version. A language is ready the moment it is chosen.
+
+First steps
+- A welcome on every level with the full video guide (27 minutes, 22 chapters, English voice and subtitles) and a guided tour. Agencies and the platform have tours of their own. Both stay in the menu under "Get started".
+- Platform, Overview: a card shows how agencies join, with the link for new agencies.
+
+Small things
+- The search stands in the middle of the top bar. When nothing is found there is a clear message with a way back to the home page, also for wrong addresses.
+- The button for light and dark shows the sun or the moon.
+
 ## 1.2 (2027-01-01)
 Every device
 - The builders for pages, forms, automations, AI agents, phone menus and documents work with fingers: a bar at the bottom, panels that come up as a sheet, dragging by holding, and two fingers to zoom.

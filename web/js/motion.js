@@ -38,8 +38,7 @@ document.addEventListener('click',e=>{const c=e.target.closest?.('button,a'),b=c
 const m=new MutationObserver(()=>moSlide(w)),end=setTimeout(()=>m.disconnect(),2500);w.off=()=>{m.disconnect();clearTimeout(end)};moWatch=w;m.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['aria-selected','aria-pressed','aria-current']})},true);
 
 /* One screen hands over to the next */
-const moBefore=keep=>{if(keep||moCalm())return null;const s=$('#view>.sk');if(!s)return null;const r=s.getBoundingClientRect(),g=s.cloneNode(true);g.classList.add('mo-ghost');g.style.cssText=`left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px;margin:0`;return g};
-const moAfter=(keep,g)=>{const v=$('#view');if(!v)return;moTicks();moMarks();if(moCalm())return;if(!keep){v.classList.add('mo-in');setTimeout(()=>v.classList.remove('mo-in'),1500);$$('.rpnews',v).forEach(x=>x.classList.add('mo-list'))}if(g){g.setAttribute('aria-hidden','true');document.body.append(g);setTimeout(()=>g.remove(),270)}
+const moAfter=keep=>{const v=$('#view');if(!v)return;moTicks();moMarks();if(moCalm())return;if(!keep){v.classList.add('mo-in');setTimeout(()=>v.classList.remove('mo-in'),1500);$$('.rpnews',v).forEach(x=>x.classList.add('mo-list'))}
 for(const i of $$('img[loading=lazy]',v)){if(i.complete||i.closest('.stage'))continue;i.classList.add('mo-img');const ok=()=>{i.classList.add('mo-clear');i.classList.remove('mo-img');setTimeout(()=>i.classList.remove('mo-clear'),500)};i.addEventListener('load',ok,{once:true});i.addEventListener('error',ok,{once:true})}};
 
 /* Windows come from what was pressed, and leave a short trace when they close */

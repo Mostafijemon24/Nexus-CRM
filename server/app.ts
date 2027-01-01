@@ -2,6 +2,7 @@ import { byKey } from './more2/ext-key.ts';
 import Fastify from 'fastify';
 import { servicesAt } from './selling/services.ts';
 import files from '@fastify/static';
+import assets from './assets.ts';
 import { fileURLToPath } from 'node:url';
 import { baseHost, config, urlFor } from './config.ts';
 import { tx } from './db.ts';
@@ -41,6 +42,9 @@ import { clear } from './shield/net.ts';
 import { shieldFirst } from './shield/core.ts';
 import { checks } from './shield/check.ts';
 import { spam } from './shield/spam.ts';
+import { langIn } from './agencies/base.ts';
+import { esc } from './draw.ts';
+import { t } from './words.ts';
 import { EARLY, FRAMES, HOSTS, ROUTES } from './registry.ts';
 
 const WEB = fileURLToPath(new URL('../web/', import.meta.url));
@@ -83,13 +87,17 @@ export async function build() {
     if (/^(22000|22003|22007|22008|22021|22P02|22P05)$/.test(e.code || '')) { r.log.warn(e); return p.status(400).send({ error: 'This request is not complete' }) }
     failed(r, e); r.log.error(e); if (config.test) console.error(e); return p.status(500).send({ error: 'Something went wrong on the server. Try again.' });
   });
-  app.setNotFoundHandler((r, p) => p.status(404).send({ error: 'Not found' }));
+  app.setNotFoundHandler((r, p) => {
+    // Somebody who types a wrong address gets a page with a way back, not a line of code.
+    if (r.method === 'GET' && !/^\/(api|internal|hooks)\b/.test(r.url) && /text\/html/.test(String(r.headers.accept))) { const l = langIn(r); return html(p, notice(l, 'This page does not exist', 'The address may have a typing mistake, or the page was moved.', `<p><a class="b" href="/" style="text-decoration:none">${esc(t(l, 'Go to the home page'))}</a></p>`), 404) }
+    return p.status(404).send({ error: 'Not found' });
+  });
   // Asked many times at once, the database still answers only once.
   let alive: Promise<unknown> | null = null; app.get('/healthz', async () => { await (alive ??= tx({ scope: 'auth' }, q => q.one('select 1')).finally(() => { alive = null })); return { ok: true } });
   // Caddy asks here before it gets a certificate for an address, so nobody can make it request certificates for random names.
   app.get('/internal/domain', async (r, p) => { const q = r.query as any; if (!config.internalKey || !same(sha(String(r.headers['x-key'] || q.key || '')), sha(config.internalKey))) return p.status(403).send(); const h = String(q.domain || '').toLowerCase(); if (h && [config.video.domain, config.video.turn].includes(h)) return p.status(200).send(); if (await findSite(h)) return p.status(200).send(); for (const f of HOSTS) if (await f(h)) return p.status(200).send(); return p.status(404).send() });
   for (const x of [auth, login, people, tenants, contacts, deals, tasks, calendar, backup, channels, inbox, calls, hooks, designs, flows, sends, ai, chat, money, billing, pay, open, connections, ...ROUTES]) await app.register(x);
-  await app.register(files, { root: WEB, cacheControl: false, setHeaders: (res, path) => { res.header('cache-control', path.includes('/fonts/') ? 'public, max-age=31536000, immutable' : 'no-cache') } });
+  assets(app, WEB); await app.register(files, { root: WEB, cacheControl: false, setHeaders: (res, path) => { res.header('cache-control', path.includes('/fonts/') ? 'public, max-age=31536000, immutable' : 'no-cache') } });
   for (const u of ['/book/:slug', '/booking/:token']) app.get(u, async (r, p) => { await site(r); const to = await servicesAt(r); return to ? p.redirect(to) : p.sendFile('book.html') });
   return app;
 }

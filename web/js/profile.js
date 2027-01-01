@@ -29,7 +29,7 @@ const pfHid=g=>Array.isArray(g)?pfGid(g):'h-'+(g.toLowerCase().replace(/[^a-z0-9
 const pfSort=(l,o,id)=>{if(!o?.length)return l;const heads=o.some(x=>x.startsWith('h-'));let last=-1,sec=-1;return l.map((g,i)=>{const h=id(g);if(h.startsWith('h-'))sec++;const n=o.indexOf(h);if(n>=0)last=n;return{g,i,s:heads?0:sec,n:!heads&&h.startsWith('h-')?-1:n>=0?n:last+.5}}).sort((a,b)=>a.s-b.s||a.n-b.n||a.i-b.i).map(x=>x.g)};
 const pfMenu=(lv,l)=>{const p=ST.look?.menu?.[lv];if(!p)return l;const h=p.hide||[];return pfSort(l,p.order,pfHid).filter(g=>!Array.isArray(g)||!h.includes(pfGid(g)))};
 const pfKeep=o=>{if(!ST.boot?.me)return;ST.look={...ST.look,...o};api('PUT','/api/me/profile',{part:'look',...o}).catch(()=>{})};
-const pfTheme=()=>{const l=ST.look||{},d=ST.boot?.look||{},t=l.theme!==undefined?l.theme:store.get('theme')||d.theme||'',e=document.documentElement.dataset;if(t)e.theme=t;else delete e.theme;if(ST.boot?.me)store.set('theme',t);e.pfsize=l.size||'';e.pfroom=(l.room!==undefined?l.room:d.room)||''};
+const pfTheme=()=>{const l=ST.look||{},d=ST.boot?.look||{},t=l.theme!==undefined?l.theme:store.get('theme')||d.theme||'',e=document.documentElement.dataset;if(t)e.theme=t;else delete e.theme;thSync();if(ST.boot?.me)store.set('theme',t);e.pfsize=l.size||'';e.pfroom=(l.room!==undefined?l.room:d.room)||''};
 const pfBoot=()=>{ST.look=ST.boot.me?.look||{};if(Array.isArray(ST.look.pins))ST.pins=ST.look.pins;pfTheme();if(ST.boot.me)pfFaces()};
 /* Faces of the team: photo and state, by number and by name. A name that two people share shows no photo, so nobody gets the wrong one. */
 const PFF={id:{},name:{}};let pfFT;

@@ -17,7 +17,7 @@ How things move in Nexus CRM. The look (colours, corners, spacing, letters) is s
 | Delete and other steps without a way back | Hold for 0.9 seconds, or press twice. A keyboard or screen reader presses once |
 | Tabs, groups of choices, menus | One mark that slides to the new place |
 | Bar at the bottom of the phone | The icon of the new place jumps once |
-| Going to another screen | Grey shapes fade into the content, which rises 8 pixels |
+| Going to another screen | The screen stands there at once and comes to full strength in a tenth of a second. Nothing waits for a movement |
 | Pictures that load late | From blurred to clear |
 | Window in the middle | Springs up from what was pressed; slides up on a phone |
 | Window at the side | Slides in |
@@ -27,7 +27,8 @@ How things move in Nexus CRM. The look (colours, corners, spacing, letters) is s
 | Password | Eye that opens; a new password also shows how strong it is |
 | Code of 6 digits | Six boxes that fill. Anything else, such as a recovery code, turns it into a plain field |
 | Field with a limit | Counter while you write |
-| Search field | The glass makes room for the text; the search at the top grows a little |
+| Light and dark | The sun turns into the moon, with a small jump |
+| Search field | The glass makes room for the text; the search at the top gets a blue edge |
 | Checkbox, round choice, switch | Tick is drawn, dot grows, switch springs |
 | Short message | Tick is drawn. "Marked as won" also throws a few sparks |
 | Copy | Its icon becomes a tick |

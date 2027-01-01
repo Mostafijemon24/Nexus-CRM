@@ -31,7 +31,7 @@ const PLACE = /^[a-z][a-z0-9-]{1,40}$/, ids = (v: unknown, max = 80) => [...new 
 /** What was not sent stays as it is, so that the menu can save its pins alone. */
 function readLook(b: any, old: any) {
   const n = { ...old }, pick = (k: string, l: readonly string[]) => { if (b[k] !== undefined) n[k] = l.includes(b[k]) ? b[k] : '' };
-  pick('theme', ['light', 'dark']); pick('accent', ACCENTS); pick('size', ['large', 'larger']); pick('room', ['compact', 'roomy']); pick('date', ['dmy', 'mdy', 'ymd']); pick('time', ['12', '24']); pick('cal', ['own']); pick('num', ['en-US', 'de-DE', 'fr-FR', 'en-IN']); if (b.pins !== undefined) n.pins = ids(b.pins);
+  pick('theme', ['light', 'dark']); pick('accent', ACCENTS); pick('size', ['large', 'larger']); pick('room', ['compact', 'roomy']); pick('date', ['dmy', 'mdy', 'ymd']); pick('time', ['12', '24']); pick('cal', ['own']); pick('num', ['en-US', 'de-DE', 'fr-FR', 'en-IN']); if (b.pins !== undefined) n.pins = ids(b.pins); if (b.hello !== undefined) n.hello = ['sub', 'agency', 'platform'].filter(x => Array.isArray(b.hello) && b.hello.includes(x));
   for (const k of ['start', 'menu'] as const) if (b[k] && typeof b[k] === 'object') { n[k] = { ...old?.[k] }; for (const lv of ['sub', 'agency', 'platform']) if (b[k][lv] !== undefined) n[k][lv] = k === 'start' ? (PLACE.test(b[k][lv] || '') ? b[k][lv] : '') : { order: ids(b[k][lv]?.order), hide: ids(b[k][lv]?.hide) } } return n;
 }
 const LK: Record<string, string> = { away: 'Away', busy: 'Busy' };
